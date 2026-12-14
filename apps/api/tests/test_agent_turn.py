@@ -243,6 +243,40 @@ async def test_a_note_is_never_written_under_a_profile_that_is_not_hers():
     assert await _noted(other) == []
 
 
+@pg_only
+async def test_with_no_child_sent_the_tools_read_the_default_child_never_the_account():
+    """The browser sends no profile id (a first load, an old tab). The age was the
+    default child's and the tools got None, which every reader takes as the whole
+    account: the vaccines tool then counted a brother's doses as hers."""
+    from adelia.agent.executor import ToolOutcome
+
+    user_id = await make_user()
+    nora, _ = await _two_children(user_id)
+    seen: dict = {}
+
+    async def _tool(name, args, *, user_id, profile_id, locale, facts):
+        seen.update(name=name, profile_id=profile_id, facts=facts.profile_id)
+        return ToolOutcome(text="ok")
+
+    class _AsksVaccines:
+        def __init__(self):
+            self.calls = 0
+
+        async def stream_step(self, *, system, messages, tools):
+            self.calls += 1
+            if self.calls == 1:
+                yield {"type": "tool_call", "id": "t1", "name": "proximas_vacunas", "args": {}}
+            else:
+                yield {"type": "token", "text": "Listo."}
+
+    provider = _AsksVaccines()
+    with patch("adelia.agent.orchestrator.get_provider", lambda: provider), \
+         patch("adelia.agent.orchestrator.execute_tool", _tool):
+        await _collect(run_turn(user_id=user_id, profile_id=None,
+                                message="¿qué vacunas le tocan?"))
+    assert seen == {"name": "proximas_vacunas", "profile_id": nora.id, "facts": nora.id}
+
+
 # --- the thread, through the real wiring (2026-11-09) ----------------------------
 
 

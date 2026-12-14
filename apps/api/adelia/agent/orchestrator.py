@@ -170,8 +170,12 @@ async def run_turn(*, user_id: UUID, profile_id: UUID | None, message: str,
             effort=effort,
         )
 
+    # The tools and the writes get the child the turn resolved (`pid`), not the
+    # id the browser sent: with none sent, the vaccines tool read the whole
+    # account's vaccination cards while the age was the default child's, so a
+    # brother's doses could cover hers ("no le falta ninguna").
     async def _write_tool(name: str, args: dict) -> WriteOutcome:
-        outcome = await _run_write_tool(name, args, user_id=user_id, profile_id=profile_id,
+        outcome = await _run_write_tool(name, args, user_id=user_id, profile_id=pid,
                                         locale=locale)
         return WriteOutcome(text=outcome.text, card=outcome.card)
 
@@ -179,7 +183,7 @@ async def run_turn(*, user_id: UUID, profile_id: UUID | None, message: str,
         # The tool loop sees this topic too: a new topic starts clean.
         c = state.get("conversation")
         return _track(state, messages=c.model_history if c is not None else messages,
-                      user_id=user_id, profile_id=profile_id, locale=locale, facts=facts,
+                      user_id=user_id, profile_id=pid, locale=locale, facts=facts,
                       now=deps.now())
 
     deps = GraphDeps(
