@@ -559,7 +559,7 @@ export function AgentCanvas({
         </div>
         {/* After an answer the field says it continues the same topic: the
             history of this conversation rides with the next question. */}
-        <AgentInput locale={locale} disabled={busy} onStop={() => abortRef.current?.abort()}
+        <AgentInput disabled={busy} onStop={() => abortRef.current?.abort()}
                     placeholder={messages.length > 0 ? tg("followUpPlaceholder") : undefined}
                     onSubmit={(text) => void drive({ message: text })} />
       </main>

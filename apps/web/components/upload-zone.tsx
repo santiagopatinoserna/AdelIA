@@ -5,22 +5,7 @@ import { useTranslations } from "next-intl";
 import { UploadCloud, Loader2, AlertCircle, CheckCircle2 } from "lucide-react";
 
 import { useActiveProfile } from "@/lib/profile-context";
-
-const MAX_BYTES = 25 * 1024 * 1024; // 25 MB — comfortable for photos, PDFs, voice notes
-const ACCEPT = "application/pdf,image/png,image/jpeg,audio/*";
-
-// A mom can drag-drop anything, so validate type + size client-side before
-// the upload (the `accept` attr only filters the browse dialog, not drops).
-function rejectReason(file: File): "errType" | "errSize" | null {
-  const okType =
-    file.type === "application/pdf" ||
-    file.type === "image/png" ||
-    file.type === "image/jpeg" ||
-    file.type.startsWith("audio/");
-  if (!okType) return "errType";
-  if (file.size > MAX_BYTES) return "errSize";
-  return null;
-}
+import { UPLOAD_ACCEPT, uploadDocument } from "@/lib/upload-document";
 
 export function UploadZone({ locale }: { locale: string }) {
   const t = useTranslations("upload");
@@ -30,50 +15,25 @@ export function UploadZone({ locale }: { locale: string }) {
   const [fileName, setFileName] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
-  // Which child this document belongs to. Without it every upload landed with
-  // profile_id NULL, so a mother of two filed both children's reports into one
-  // undivided pile and the chat answered one child's question out of the
-  // other's lab results (audit 4.1, 4.2).
+  // The child she has open: the document is filed under her (lib/upload-document).
   const { activeId } = useActiveProfile();
 
   async function upload(file: File) {
     if (busy || done) return; // guard against rapid double drops/clicks
-    const reason = rejectReason(file);
-    if (reason) {
-      setError(t(reason));
-      return;
-    }
     setBusy(true);
     setError(null);
     setFileName(file.name);
-    try {
-      const fd = new FormData();
-      fd.append("file", file);
-      if (activeId) fd.append("profile_id", activeId);
-      // Same-origin proxy signs the request server-side — the JWT never
-      // reaches the browser (invariant since the api split).
-      const res = await fetch("/api/backend/documents", {
-        method: "POST",
-        body: fd,
-      });
-      if (res.status === 413) {
-        setError(t("errSize"));
-        return;
-      }
-      if (!res.ok) throw new Error(`status ${res.status}`);
-      // Confirm success and let the mom continue when SHE's ready — show an
-      // explicit button. A gentle auto-redirect is only a slow fallback so a
-      // distracted parent isn't stranded on this screen.
-      setBusy(false);
-      setDone(true);
-      setTimeout(() => router.push(`/${locale}/dashboard`), 5000);
+    const result = await uploadDocument(file, activeId);
+    setBusy(false);
+    if (!result.ok) {
+      setError(t(result.error));
       return;
-    } catch {
-      // Never surface raw "Error: status 500" to a parent — friendly + localized.
-      setError(t("errGeneric"));
-    } finally {
-      setBusy(false);
     }
+    // Confirm success and let the mom continue when SHE's ready: an explicit
+    // button. A gentle auto-redirect is only a slow fallback so a distracted
+    // parent isn't stranded on this screen.
+    setDone(true);
+    setTimeout(() => router.push(`/${locale}/dashboard`), 5000);
   }
 
   // On a phone there is nothing to drag a file onto, so the dashed zone, its
@@ -110,7 +70,7 @@ export function UploadZone({ locale }: { locale: string }) {
             {t("browse")}
             <input
               type="file"
-              accept={ACCEPT}
+              accept={UPLOAD_ACCEPT}
               disabled={busy || done}
               aria-label={t("browse")}
               className="hidden"
