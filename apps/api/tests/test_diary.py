@@ -16,8 +16,9 @@ sibling is now in each of them, with numbers that would change the answer.
 """
 from __future__ import annotations
 
+import re
 import uuid
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from unittest.mock import patch
 
 import pytest
@@ -169,8 +170,37 @@ def test_a_weight_curve_says_the_change_and_its_rate():
     assert "Desde el 10/07: +3 kg en 131 días (+23 g al día)." in r.text
     # Each percentile carries its own day, so the one at birth never reads as
     # today's. (Until 2026-11-25 the WHO table had no row at 4 months and no
-    # percentile was said here at all.)
-    assert "Percentil OMS: 50 el 10/07, 41 el 18/11." in r.text
+    # percentile was said here at all.) 35, not the 41 this line asserted until
+    # 2026-12-14: 41 is 6,2 kg against the row of 4 months, and on 18/11 she is
+    # 131 days old, a third of the way to the row of 5.
+    assert "Percentil OMS: 50 el 10/07, 35 el 18/11." in r.text
+
+
+def test_a_baby_who_barely_gains_does_not_read_as_climbing():
+    """Born at 3,2 kg (P50), 3,3 kg at 29 days. Against the row of the month she
+    had completed the line said «50 el 14/06, 57 el 13/07», and 6 a day later."""
+    born = date(2026, 6, 14)
+    facts = ProfileFacts(None, "Lucía", born, "F", 5)
+    notes = [Note("weight", 3.2, "kg", datetime(2026, 6, 14, 12, tzinfo=LOCAL_TZ), "x",
+                  timed=False),
+             Note("weight", 3.3, "kg", datetime(2026, 7, 13, 10, tzinfo=LOCAL_TZ), "x")]
+    r = summarize("weight", notes, days=None, now=NOW, locale="es", facts=facts)
+    (line,) = [x for x in r.text.splitlines() if x.startswith("Percentil OMS")]
+    first, last = re.findall(r"(<?\d+) el", line)
+    assert first == "50" and int(last) < 15
+
+
+def test_off_the_table_the_line_says_below_3_not_3():
+    """1,9 kg at birth and 5 kg at six months are under WHO's lowest line (2,4
+    and 5,8 kg): «Percentil OMS: 3 el 14/06, 3 hoy» read like a baby on it."""
+    born = (NOW - timedelta(days=183)).date()
+    facts = ProfileFacts(None, "Lucía", born, "F", 6)
+    notes = [Note("weight", 1.9, "kg", datetime.combine(born, time(12), tzinfo=LOCAL_TZ), "x",
+                  timed=False),
+             Note("weight", 5.0, "kg", _at(0, 10), "x")]
+    r = summarize("weight", notes, days=None, now=NOW, locale="es", facts=facts)
+    (line,) = [x for x in r.text.splitlines() if x.startswith("Percentil OMS")]
+    assert line.startswith("Percentil OMS: <3 el ") and line.endswith(", <3 hoy.")
 
 
 def test_a_percentile_is_said_when_the_last_weighing_has_one():

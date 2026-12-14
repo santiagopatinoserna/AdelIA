@@ -15,9 +15,12 @@ from uuid import UUID, uuid4
 from adelia.agent import cards, diary
 from adelia.agent.graph import LOCAL_TZ
 from adelia.agent.pediatrics import (
+    ABOVE_P97,
+    BELOW_P3,
     calendar_meta,
     due_vaccines,
     growth_percentile,
+    months_between,
     resolve_country,
 )
 from adelia.clinical.red_flags import FEVER_AGE_LIMIT_MONTHS, FEVER_THRESHOLD_C
@@ -230,7 +233,14 @@ def _evaluate_lab_tool(args: dict, *, facts: ProfileFacts, locale: str) -> ToolO
 
 
 def _growth_tool(args: dict, *, facts: ProfileFacts) -> ToolOutcome:
-    """Age and sex come from the profile; the model may only fill the gaps."""
+    """Age and sex come from the profile; the model may only fill the gaps.
+
+    With a date of birth the age is exact, to the day (pediatrics._edges_at):
+    the month already completed read a 29-day-old against the newborn row.
+    Outside the table's outer lines the answer says so («por debajo del
+    percentil 3») and the card warns; it used to say "percentil 3" in the tone
+    of good news, because the clamp made the `p < 3` below unreachable.
+    """
     age = args.get("age_months")
     age = facts.age_months if facts.age_months is not None else age
     sex = facts.sex if facts.sex in ("M", "F") else args.get("sex")
@@ -239,12 +249,19 @@ def _growth_tool(args: dict, *, facts: ProfileFacts) -> ToolOutcome:
             "Para calcular el percentil necesito la fecha de nacimiento y el sexo del "
             "bebé. Guárdalos en su perfil y lo calculo."
         ))
-    p = growth_percentile(metric=args["metric"], value=args["value"],
-                          age_months=int(age), sex=sex)
+    exact: float = age
+    if facts.date_of_birth is not None and facts.age_months is not None:
+        exact = months_between(facts.date_of_birth, datetime.now(LOCAL_TZ).date())
+    p = growth_percentile(metric=args["metric"], value=args["value"], age_months=exact, sex=sex)
     if p is None:
         return ToolOutcome(text="No pude calcular el percentil (fuera de tabla).")
     metric_es = "peso" if args["metric"] == "weight" else "talla"
-    body = f"El {metric_es} está en el percentil {p} para {age} meses."
+    if p <= BELOW_P3:
+        body = f"El {metric_es} está por debajo del percentil 3 para {age} meses."
+    elif p >= ABOVE_P97:
+        body = f"El {metric_es} está por encima del percentil 97 para {age} meses."
+    else:
+        body = f"El {metric_es} está en el percentil {p} para {age} meses."
     tone = "warn" if p < 3 or p > 97 else "positive"
     return ToolOutcome(text=body, card=cards.card_insight(_cid(), "Percentil de crecimiento", body, tone=tone))
 

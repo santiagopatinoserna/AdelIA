@@ -39,10 +39,10 @@ from datetime import date, datetime, time, timedelta, tzinfo
 from uuid import uuid4
 
 from adelia.agent import cards, record
-from adelia.agent.pediatrics import growth_percentile
+from adelia.agent.pediatrics import growth_percentile, months_between, percentile_label
 from adelia.agent.route import asks_about_notes, names_her_reports, read_shorthand
 from adelia.clinical.red_flags import normalize
-from adelia.enrichment.profile_service import UNKNOWN_PROFILE, ProfileFacts, age_in_months
+from adelia.enrichment.profile_service import UNKNOWN_PROFILE, ProfileFacts
 from adelia.models import OBSERVATION_KINDS
 from adelia.services.scope import Scope
 
@@ -675,19 +675,25 @@ def _days_after(first: Note, note: Note) -> float:
     return round((note.observed_at - first.observed_at).total_seconds() / 86400, 3)
 
 
-def _percentiles(notes: list[Note], facts: ProfileFacts, now: datetime) -> list[tuple[int, date]]:
-    """The WHO weight percentile at each weighing's age, where the table has it."""
+def _percentiles(notes: list[Note], facts: ProfileFacts, now: datetime) -> list[tuple[str, date]]:
+    """The WHO weight percentile at each weighing's age, where the table has it.
+
+    At her age to the day, and «<3» or «>97» off the table's outer lines
+    (agent/pediatrics, 2026-12-14): the month she had completed read a baby who
+    gained 100 g in her first month as climbing from 50 to 57, and a weight
+    under the lowest line as "percentil 3".
+    """
     if facts.date_of_birth is None or facts.sex not in ("M", "F"):
         return []
-    out: list[tuple[int, date]] = []
+    out: list[tuple[str, date]] = []
     for note in notes:
         day = _local_day(note, now)
-        months = age_in_months(facts.date_of_birth, today=day)
-        if months is None or note.value is None:
+        if note.value is None or day < facts.date_of_birth:
             continue
-        p = growth_percentile(metric="weight", value=note.value, age_months=months, sex=facts.sex)
+        p = growth_percentile(metric="weight", value=note.value, sex=facts.sex,
+                              age_months=months_between(facts.date_of_birth, day))
         if p is not None:
-            out.append((p, day))
+            out.append((percentile_label(p), day))
     return out
 
 

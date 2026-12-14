@@ -158,6 +158,43 @@ async def test_percentil_tool_takes_age_and_sex_from_the_profile():
     assert out.card and out.card["type"] == "insight"
 
 
+async def test_percentil_tool_says_below_the_table_and_warns():
+    """5 kg at 6 months is under P3 (5,8 for girls). The tool said "percentil 3"
+    on a card in the tone of good news: the clamp made its own `p < 3` dead."""
+    out = await execute_tool("percentil_crecimiento", {"metric": "weight", "value": 5.0},
+                             user_id=uuid4(), profile_id=None, facts=_child(6, "F"))
+    assert "por debajo del percentil 3" in out.text
+    assert out.card["payload"]["tone"] == "warn"
+    high = await execute_tool("percentil_crecimiento", {"metric": "weight", "value": 11.0},
+                              user_id=uuid4(), profile_id=None, facts=_child(6, "F"))
+    assert "por encima del percentil 97" in high.text
+    assert high.card["payload"]["tone"] == "warn"
+    mid = await execute_tool("percentil_crecimiento", {"metric": "weight", "value": 7.3},
+                             user_id=uuid4(), profile_id=None, facts=_child(6, "F"))
+    assert "en el percentil 50" in mid.text and mid.card["payload"]["tone"] == "positive"
+
+
+async def test_percentil_tool_reads_the_exact_age_when_it_knows_the_birthday():
+    from datetime import date, datetime, timedelta
+
+    from adelia.agent.graph import LOCAL_TZ
+    from adelia.enrichment.profile_service import ProfileFacts
+
+    seen = {}
+
+    def _capture(**kwargs):
+        seen.update(kwargs)
+        return 50
+
+    born = datetime.now(LOCAL_TZ).date() - timedelta(days=45)
+    assert isinstance(born, date)
+    facts = ProfileFacts(None, "Nora", born, "F", 1)
+    with patch("adelia.agent.executor.growth_percentile", _capture):
+        await execute_tool("percentil_crecimiento", {"metric": "weight", "value": 4.5},
+                           user_id=uuid4(), profile_id=None, facts=facts)
+    assert round(seen["age_months"], 2) == round(45 / 30.4375, 2)
+
+
 async def test_percentil_tool_without_a_profile_asks_for_the_data():
     out = await execute_tool("percentil_crecimiento",
                              {"metric": "weight", "value": 5.6},
