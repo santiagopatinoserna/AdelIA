@@ -33,15 +33,22 @@ export function TrendCard({ card }: { card: AgentCard; onAction: CardActionHandl
   );
 }
 
+// How many bars keep the 4 px gap. The API sends up to 60 days
+// (diary.MAX_POINTS): at 4 px apart and 3 px wide that is 416 px in a card
+// with 334 px of room on a 390 px phone, and the chart pushed the page
+// sideways. Past this count the gap is 1 px and the bars share what is left.
+const WIDE_GAP_MAX = 40;
+
 function Bars({ points }: { points: Point[] }) {
   const max = Math.max(...points.map((pt) => pt.value)) || 1;
+  const dense = points.length > WIDE_GAP_MAX;
   return (
-    <div className="flex h-24 items-end gap-1">
+    <div className={`flex h-24 items-end ${dense ? "gap-px" : "gap-1"}`}>
       {points.map((pt, i) => (
         <div
           key={i}
           title={`${pt.label} · ${pt.text}`}
-          className={`min-w-[3px] flex-1 rounded-t-sm ${
+          className={`${dense ? "min-w-px" : "min-w-[3px]"} flex-1 rounded-t-sm ${
             i === points.length - 1 ? "bg-primary-text" : "bg-primary-text/35"
           }`}
           style={{ height: `${Math.max((pt.value / max) * 100, 3)}%` }}
