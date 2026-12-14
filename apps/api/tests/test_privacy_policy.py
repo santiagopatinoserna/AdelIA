@@ -123,8 +123,8 @@ def test_cloudflare_is_declared_with_its_real_role_and_transfer_basis(locale):
     assert not missing, f"the Cloudflare passage ({locale}) lacks {missing}"
 
 
-#: The month the policy carries after the Anthropic change, per locale.
-UPDATED_MONTH = {"es": "noviembre", "en": "November", "fr": "novembre"}
+#: The month the policy carries after its latest change, per locale.
+UPDATED_MONTH = {"es": "diciembre", "en": "December", "fr": "décembre"}
 
 
 @pytest.mark.parametrize("locale", LOCALES)
@@ -133,12 +133,47 @@ def test_the_policy_date_moves_with_the_policy(locale):
     # Anthropic one on 2026-11-03, and on 2026-11-08 the AI usage counter, the
     # consented visitor journeys with their cookies section and the clicks on
     # our short links. On 2026-11-24 the recording started to be kept on her
-    # device until it uploads (lib/consulta-draft). A policy that changes under
-    # an older "last updated" date is itself a misstatement.
+    # device until it uploads (lib/consulta-draft). On 2026-12-14 the baby
+    # screen started to ask what she measured at birth and the weeks of the
+    # pregnancy (services/birth.py). A policy that changes under an older
+    # "last updated" date is itself a misstatement.
     updated = _catalog(locale)["privacy"]["updated"]
-    assert re.search(r"\b24\b", updated) and "2026" in updated and UPDATED_MONTH[locale] in updated, (
-        f"privacy.updated ({locale}) does not carry the 2026-11-24 change: {updated}"
+    assert re.search(r"\b14\b", updated) and "2026" in updated and UPDATED_MONTH[locale] in updated, (
+        f"privacy.updated ({locale}) does not carry the 2026-12-14 change: {updated}"
     )
+
+
+#: What the baby screen asks about the day she was born, as the policy says it.
+#: The weeks are the sensitive one: they say she was premature.
+AT_BIRTH = {
+    "es": ("si los das", "las semanas de gestación", "peso, talla y perímetro craneal"),
+    "en": ("if you give them", "the weeks of gestation", "weight, length and head circumference"),
+    "fr": ("si tu les donnes", "semaines d'aménorrhée", "poids, taille et périmètre crânien"),
+}
+#: The notes of her days, which the list of what is kept did not name until
+#: 2026-12-14 although the diary had been storing them for months.
+DAILY_NOTES = {
+    "es": "lo que anotas de su día a día",
+    "en": "what you note about their days",
+    "fr": "ce que tu notes de ses journées",
+}
+
+#: Where the profile's own list starts in `privacy.whatBody`.
+PROFILE_OPENING = {"es": "los perfiles de tus bebés", "en": "your baby's profiles",
+                   "fr": "les profils de tes bébés"}
+
+
+@pytest.mark.parametrize("locale", LOCALES)
+def test_the_policy_lists_what_is_asked_at_birth_and_the_notes_of_her_days(locale):
+    what = _catalog(locale)["privacy"]["whatBody"]
+    # Inside the parenthesis of the profile, where the other facts about the
+    # child are: a reader looking for "what do you know about my baby" finds
+    # them together, and reads that they are optional.
+    profile = what[what.index("(", what.index(PROFILE_OPENING[locale])):]
+    profile = profile[: profile.index(")")]
+    for phrase in AT_BIRTH[locale]:
+        assert phrase in profile, (locale, phrase)
+    assert DAILY_NOTES[locale] in what, locale
 
 
 @pytest.mark.parametrize("locale", LOCALES)
@@ -205,6 +240,19 @@ def test_the_dpia_dates_the_offsite_backup_and_keeps_the_audio_out_of_it():
     assert re.search(r"cifrados con age\b", row)
     assert "El audio de las consultas y las notas de voz no entran nunca en la copia" in row
     assert "excluye todo blob con tombstone y todo documento `source=consulta`" in row
+
+
+def test_the_dpia_dates_the_birth_data_and_says_where_it_is_kept():
+    updates = DPIA.read_text(encoding="utf-8").split(
+        "## 7. Actualizaciones posteriores al cierre")[-1]
+    (row,) = [line for line in updates.splitlines() if "services/birth.py" in line]
+    assert row.startswith("| 2026-12-14 |")
+    for datum in ("peso, talla, perímetro craneal y semanas de gestación",
+                  "`profiles.gestational_weeks`", "edad corregida hasta los 24 meses"):
+        assert datum in row, datum
+    # It adds no processor, and it leaves with the rest when she exports or deletes.
+    assert "No hay ningún encargado nuevo" in row
+    assert "`services/data_export.py`" in row and "el borrado de la cuenta" in row
 
 
 @pytest.mark.parametrize("locale", LOCALES)
