@@ -197,10 +197,12 @@ export function makeApi(fetcher: Fetcher) {
       return res.json();
     },
 
-    /** The default child's record for `month` ("2026-07"); omitted, her newest month. */
-    async history(locale: string, month?: string): Promise<HistoryDTO> {
+    /** One child's record for `month` ("2026-07"); omitted, her newest month.
+     * `profileId` omitted is the account's default child. */
+    async history(locale: string, month?: string, profileId?: string): Promise<HistoryDTO> {
       const q = new URLSearchParams({ locale });
       if (month) q.set("month", month);
+      if (profileId) q.set("profile_id", profileId);
       const res = await fetcher(`/history?${q}`);
       if (!res.ok) throw new Error(`history: ${res.status}`);
       return res.json();

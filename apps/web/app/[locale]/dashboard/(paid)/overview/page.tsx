@@ -4,8 +4,10 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { Link } from "@/lib/navigation";
 import { getTranslations } from "next-intl/server";
-import { history, type HistoryDTO } from "@/lib/api-client";
+import { enrichment, history } from "@/lib/api-client";
+import type { Profile } from "@/lib/enrichment-types";
 import { DocumentCard } from "@/components/document-card";
+import { HistoryChildren } from "@/components/history-children";
 import { InstallPrompt } from "@/components/install-prompt";
 import { CheckInPrompt } from "@/components/check-in-prompt";
 import { CHECKIN_COOKIE, checkinIndexFromCookie } from "@/lib/checkin";
@@ -29,17 +31,20 @@ export async function generateMetadata({
   return { title: t("title") };
 }
 
-const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+// The API's own pattern (routers/history MONTH_PATTERN): a year it refuses is
+// not sent, so a month typed by hand reads as the newest one, not as an error.
+const MONTH = /^(19|20)\d{2}-(0[1-9]|1[0-2])$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export default async function DashboardOverview({
   params,
   searchParams,
 }: {
   params: Promise<{ locale: string }>;
-  searchParams: Promise<{ month?: string | string[] }>;
+  searchParams: Promise<{ month?: string | string[]; profile?: string | string[] }>;
 }) {
   const { locale } = await params;
-  const { month } = await searchParams;
+  const { month, profile } = await searchParams;
   const session = await auth();
   if (!session) redirect(`/${locale}/signin`);
 
@@ -53,13 +58,24 @@ export default async function DashboardOverview({
   // read back through a question and nowhere else. A month typed by hand that
   // is not one reads as the newest month, not as an error page.
   const wanted = typeof month === "string" && MONTH.test(month) ? month : undefined;
-  let record: HistoryDTO | null = null;
-  try {
-    record = await history(locale, wanted);
-  } catch {
-    // Backend unreachable or 401: treat as empty, as the document list did.
-    record = null;
-  }
+  // Whose record: the child in the address (the pills below put her there), or
+  // the account's default. The API checks the id is hers and reads nothing for
+  // one that is not.
+  const child = typeof profile === "string" && UUID.test(profile) ? profile : undefined;
+  // No catch around the record. A failed read used to become "no record", and
+  // the page then told a mother with months of notes "Bienvenida a AdelIA,
+  // sube tu primer informe" whenever the API restarted. An error is the error
+  // page (app/[locale]/error.tsx), which says so and offers to try again.
+  const [record, profiles] = await Promise.all([
+    history(locale, wanted, child),
+    enrichment.listProfiles().catch((): Profile[] => []),
+  ]);
+  // An id in the address that is not a child of hers reads as no id at all.
+  if (child && !record.profile_id) redirect(`/${locale}/dashboard/overview`);
+  const siblings = profiles.length > 1;
+  // In the order she added them. The list comes default first, and the default
+  // is the one she tapped last: the pills would swap places under her thumb.
+  const byAge = [...profiles].sort((a, b) => a.created_at.localeCompare(b.created_at));
 
   // What she can do WITH her records. Upload and Modo Consulta used to head
   // this list too, as big cards, but the tab bar (phone) and the header
@@ -84,7 +100,9 @@ export default async function DashboardOverview({
   // First run (nothing noted, nothing filed): a calm, guided welcome, one
   // clear path, no jargon nav. A mom who has never done this should know
   // exactly what to do.
-  if (!record || record.months.length === 0) {
+  // With more than one child an empty record is that child's, not a first
+  // run: the page below says whose it is and keeps the way to the other one.
+  if (record.months.length === 0 && !siblings) {
     return (
       <main className="mx-auto max-w-2xl px-6 py-12">
         <InstallPrompt />
@@ -153,6 +171,15 @@ export default async function DashboardOverview({
           {record.name ? t("historyTitle", { name: record.name }) : t("title")}
         </h1>
 
+        {siblings && (
+          <HistoryChildren
+            profiles={byAge.map((p) => ({ id: p.id, display_name: p.display_name }))}
+            current={record.profile_id}
+            locale={locale}
+            label={t("childrenLabel")}
+          />
+        )}
+
         {/* One row: wrapped, the five pills took three rows (300 px) of a
             390 px phone. It scrolls sideways under the gutter, so the cut
             pill at the edge says there is more; from sm up it wraps. From
@@ -189,7 +216,7 @@ export default async function DashboardOverview({
             {record.months.map((m) => (
               <a
                 key={m}
-                href={`/${locale}/dashboard/overview?month=${m}`}
+                href={`/${locale}/dashboard/overview?month=${m}${child ? `&profile=${child}` : ""}`}
                 aria-current={m === shown ? "page" : undefined}
                 className={`ad-pill shrink-0 ${m === shown ? "!border-primary-text font-semibold" : ""}`}
               >
