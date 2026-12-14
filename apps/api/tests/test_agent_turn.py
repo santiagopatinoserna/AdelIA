@@ -321,3 +321,79 @@ async def test_a_new_topic_after_noting_a_fever_reaches_the_model_without_it():
     assert seen["embedded"][0][0] == "¿Cuándo puede empezar a comer huevo?"
     assert seen["history"] == []
     assert "38" not in seen["user"]
+
+
+@pg_only
+async def test_a_check_up_line_is_one_card_and_three_notes_of_the_same_child():
+    """«Peso 7,2 kg, talla 68 cm, PC 43 cm»: one card, one «Sí», three rows, each
+    of its kind, all of the child the card was for and at the same moment
+    (docs/specs/ADELIA_SIMPLE.md, point 2). No model anywhere."""
+    user_id = await make_user()
+    nora, adel = await _two_children(user_id)
+    with patch("adelia.agent.orchestrator.get_provider", _exploding_provider):
+        events = await _collect(run_turn(
+            user_id=user_id, profile_id=nora.id,
+            message="En la revisión: peso 7,2 kg, talla 68 cm, PC 43 cm"))
+        (card,) = [e.card for e in events if e.type == "card"]
+        assert card["payload"]["body"].startswith(
+            "Peso: 7,2 kg · Talla: 68 cm · Perímetro craneal: 43 cm, hoy")
+        assert await _noted(user_id) == []  # nothing before she confirms
+        action = {"intent": "confirm", "tool_name": card["payload"]["tool_name"],
+                  "tool_args": card["payload"]["tool_args"]}
+        confirmed = await _collect(run_turn(user_id=user_id, profile_id=adel.id, message="",
+                                            card_action=action))
+    reply = "".join(e.content for e in confirmed if e.type == "token")
+    assert reply.startswith("Anotado: peso 7,2 kg, talla 68 cm, perímetro craneal 43 cm, hoy")
+    assert sorted(await _noted(user_id)) == sorted([
+        ("weight", 7.2, nora.id), ("length", 68.0, nora.id), ("head", 43.0, nora.id)])
+    async with AsyncSessionLocal() as session:
+        moments = (await session.execute(
+            sa.select(Observation.observed_at, Observation.unit, Observation.source)
+            .where(Observation.user_id == user_id))).all()
+    assert len({m.observed_at for m in moments}) == 1
+    assert sorted(m.unit for m in moments) == ["cm", "cm", "kg"]
+    assert {m.source for m in moments} == {"agent"}
+
+
+@pg_only
+async def test_a_tampered_check_up_card_writes_nothing_at_all():
+    user_id = await make_user()
+    nora, _ = await _two_children(user_id)
+    with patch("adelia.agent.orchestrator.get_provider", _exploding_provider):
+        events = await _collect(run_turn(
+            user_id=user_id, profile_id=nora.id, message="pesa 7,2 kg y mide 68 cm"))
+        (card,) = [e.card for e in events if e.type == "card"]
+        args = {**card["payload"]["tool_args"],
+                "also": [{"kind": "length", "value": 680, "unit": "cm"}]}
+        refused = await _collect(run_turn(
+            user_id=user_id, profile_id=nora.id, message="",
+            card_action={"intent": "confirm", "tool_name": card["payload"]["tool_name"],
+                         "tool_args": args}))
+    assert "No he podido anotarlo" in "".join(e.content for e in refused if e.type == "token")
+    assert await _noted(user_id) == []
+
+
+@pg_only
+async def test_the_weeks_she_was_born_at_are_saved_through_the_profile_card():
+    """«Nació en la semana 32», said later: the profile tool keeps it, and a
+    number no pregnancy has is refused in words, never stored."""
+    from adelia.agent.orchestrator import _run_write_tool
+    from adelia.enrichment import profile_service
+
+    user_id = await make_user()
+    nora, adel = await _two_children(user_id)
+    saved = await _run_write_tool("completar_perfil",
+                                  {"field": "gestational_weeks", "value": "32"},
+                                  user_id=user_id, profile_id=nora.id, locale="es")
+    assert saved.text == "Dato guardado en el perfil."
+    for bad in ("9", "52", "treinta y dos"):
+        refused = await _run_write_tool("completar_perfil",
+                                        {"field": "gestational_weeks", "value": bad},
+                                        user_id=user_id, profile_id=adel.id, locale="es")
+        assert "de 22 a 44" in refused.text
+    async with AsyncSessionLocal() as session:
+        hers = await profile_service.get_profile_facts(session, user_id=user_id,
+                                                       profile_id=nora.id)
+        his = await profile_service.get_profile_facts(session, user_id=user_id,
+                                                      profile_id=adel.id)
+    assert hers.gestational_weeks == 32 and his.gestational_weeks is None
