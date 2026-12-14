@@ -78,11 +78,11 @@ class FakeGitHub:
         self.next_id += 1
         return self.next_id
 
-    def add_release(self, tag: str, draft: bool = False) -> dict:
+    def add_release(self, tag: str, draft: bool = False, body: str = "") -> dict:
         rid = self._id()
         now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         release = {
-            "id": rid, "tag_name": tag, "draft": draft, "assets": [],
+            "id": rid, "tag_name": tag, "draft": draft, "assets": [], "body": body,
             "created_at": COMMIT_DATE, "published_at": None if draft else now,
             "upload_url": f"{self.base}/uploads/repos/{REPO}/releases/{rid}/assets{{?name,label}}",
         }
@@ -144,7 +144,8 @@ class FakeGitHub:
                 body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
                 if url.path == f"/repos/{REPO}/releases":
                     data = json.loads(body)
-                    rel = fake.add_release(data["tag_name"], draft=data.get("draft", False))
+                    rel = fake.add_release(data["tag_name"], draft=data.get("draft", False),
+                                           body=data.get("body", ""))
                     return self._send(201, rel)
                 m = re.fullmatch(rf"/uploads/repos/{REPO}/releases/(\d+)/assets", url.path)
                 if m:
@@ -270,7 +271,7 @@ def test_a_file_is_split_under_the_limit_and_comes_back_whole(tmp_path):
 # ---------------------------------------------------------------- full round trip
 
 
-def _blobs_tar(path: Path, files: dict[str, bytes]) -> None:
+def _blobs_tar(path: Path, files: dict[str, bytes], missing: int = 0) -> None:
     import hashlib
 
     with tarfile.open(path, mode="w", format=tarfile.PAX_FORMAT) as tar:
@@ -281,7 +282,9 @@ def _blobs_tar(path: Path, files: dict[str, bytes]) -> None:
                 blob_archive.PAX_SHA256: digest, blob_archive.PAX_TYPE: "application/pdf"}),
                 io.BytesIO(data))
             listed.append({"key": key, "bytes": len(data), "sha256": digest})
-        raw = json.dumps({"format": 1, "files": listed, "missing": []}).encode()
+        absent = [{"key": f"users/1/lost-{i}.pdf", "document_id": str(i)}
+                  for i in range(missing)]
+        raw = json.dumps({"format": 1, "files": listed, "missing": absent}).encode()
         tar.addfile(blob_archive._member(blob_archive.MANIFEST, raw), io.BytesIO(raw))
 
 
@@ -321,9 +324,13 @@ def test_a_backup_comes_back_exactly_as_it_was_sealed(github, configured, tmp_pa
     assert [r["tag_name"] for r in published] == [tag]
     names = [a["name"] for a in published[0]["assets"]]
     assert names[-1] == "SHA256SUMS" and len(names) > 2  # split in parts
-    # Ciphertext only: nothing of the dump or the files is readable on GitHub.
-    assert not any(b"PDF" in github.blobs[a["id"]] or b"PGDMP" in github.blobs[a["id"]]
-                   for a in published[0]["assets"])
+    # Ciphertext only: nothing of the dump or the files is readable on GitHub. Whole
+    # stretches of the clear text, not b"PDF": three given bytes turn up by chance
+    # in 30 KB of ciphertext about once in 500 runs.
+    assert not any(FILES["users/1/a-analitica.pdf"] in github.blobs[a["id"]]
+                   or DB[:32] in github.blobs[a["id"]] for a in published[0]["assets"])
+    # What a human, or `check`, reads without the key: how many originals it holds.
+    assert "Originales: 2; ausentes en el almacenamiento: 0." in published[0]["body"]
 
     manifest = backup.fetch(_client(github), "backup-", None, tmp_path / "out", configured)
 
@@ -332,6 +339,9 @@ def test_a_backup_comes_back_exactly_as_it_was_sealed(github, configured, tmp_pa
     assert manifest["blobs"]["files"] == 2
     with tarfile.open(tmp_path / "out" / "blobs.tar") as tar:
         assert tar.extractfile("objects/users/1/a-analitica.pdf").read() == b"%PDF-1.4 uno"
+    # The whole database in clear on the operator's disk: hers alone to read.
+    for name in backup.BUNDLE:
+        assert (tmp_path / "out" / name).stat().st_mode & 0o077 == 0, name
 
 
 @needs_age
@@ -387,3 +397,241 @@ def test_missing_configuration_is_its_own_exit_code(monkeypatch, capsys):
     assert backup.main(["backup"]) == backup.CONFIG
     err = capsys.readouterr().err
     assert "ADELIA_BACKUP_REPO" in err and TOKEN not in err
+
+
+# ------------------------------------------- review of 2026-12-14 (PR #84)
+#
+# None of these needs the `age` binary: they stop before anything is sealed, or
+# never seal. So they run in CI, where the round trip above is skipped.
+
+
+@pytest.fixture
+def keyless(configured, monkeypatch):
+    """`configured`, with a recipient even where age is not installed."""
+    monkeypatch.setenv("ADELIA_BACKUP_RECIPIENT", "age1onlyfortestsneverusedtoencrypt")
+    return configured
+
+
+def _no_blobs(missing: int):
+    def export(cmd, out):
+        _blobs_tar(out, {}, missing=missing)
+        return backup.verify_blobs(out)
+    return export
+
+
+def test_an_export_with_no_file_in_it_is_not_a_backup(github, keyless, tmp_path):
+    """An empty bucket (the MinIO volume recreated, S3_BUCKET changed, a restore
+    whose import was skipped) made every key "missing", which is listed and not
+    fatal: the run published a backup with no original in it, logged "archivos 0"
+    to a journal nobody reads, exited 0 and pruned one good backup. Thirty nights
+    later no backup held a single file, and the monitor had been green throughout."""
+    now = datetime.now(timezone.utc)
+    github.add_release(_tag(now - timedelta(days=40)))
+    github.add_release(_tag(now - timedelta(days=1)))
+    before = [r["tag_name"] for r in github.releases]
+
+    with pytest.raises(backup.BackupError, match="ningún archivo.*3") as refused:
+        backup.run_backup(dump=_fake_dump, blobs=_no_blobs(missing=3))
+
+    assert "users/" not in str(refused.value)  # counts, never keys
+    assert [r["tag_name"] for r in github.releases] == before  # nothing published, nothing pruned
+    work = tmp_path / "work"
+    assert not (work / "last-success").exists()
+    assert [p for p in work.iterdir() if p.is_dir()] == []
+
+
+def test_a_database_with_no_originals_yet_is_still_backed_up(github, keyless, monkeypatch):
+    """The refusal is for files the database cites and storage does not return. A
+    new install with no upload yet has neither."""
+    def sealed(files, recipients, out):
+        out.write_bytes(b"age-encryption.org/v1 (fake ciphertext)")
+
+    monkeypatch.setattr(backup, "encrypt", sealed)
+
+    tag = backup.run_backup(dump=_fake_dump, blobs=_no_blobs(missing=0))
+
+    (release,) = github.releases
+    assert release["tag_name"] == tag and release["draft"] is False
+    assert "Originales: 0; ausentes en el almacenamiento: 0." in release["body"]
+
+
+def test_check_says_how_many_originals_the_newest_backup_holds(github, keyless, capsys):
+    github.add_release(
+        _tag(datetime.now(timezone.utc) - timedelta(hours=2)),
+        body="Copia cifrada (age) de AdelIA. Originales: 41; ausentes en el almacenamiento: 3.")
+    assert backup.main(["check"]) == 0
+    assert "41 originales, 3 ausentes en el almacenamiento" in capsys.readouterr().out
+
+
+def test_check_refuses_a_backup_stamped_in_the_future(github, keyless, capsys):
+    """A server clock 45 days ahead for one night leaves a backup whose age is
+    negative for 45 days: `check` said "ok" all that time, with backups stopped."""
+    github.add_release(_tag(datetime.now(timezone.utc) - timedelta(hours=3)))
+    github.add_release(_tag(datetime.now(timezone.utc) + timedelta(days=45)))
+
+    assert backup.main(["check", "--max-age-hours", "30"]) == backup.FAILED
+    assert "futuro" in capsys.readouterr().out
+
+    # A draft from that night blocks the pruning just the same: it is said too.
+    github.releases[-1]["draft"] = True
+    assert backup.main(["check", "--max-age-hours", "30"]) == backup.FAILED
+    assert "futuro" in capsys.readouterr().out
+
+    # A few minutes between two clocks is not the future.
+    github.releases.pop()
+    github.add_release(_tag(datetime.now(timezone.utc) + timedelta(minutes=5)))
+    assert backup.main(["check", "--max-age-hours", "30"]) == 0
+    assert "hace 0 h" in capsys.readouterr().out
+
+
+def test_nothing_is_pruned_while_a_backup_is_stamped_in_the_future():
+    """The ages below are measured against a clock that one of the two machines has
+    wrong. Deleting on that evidence is how 29 of 29 backups went in the probe."""
+    now = datetime(2026, 12, 31, 12, tzinfo=timezone.utc)
+
+    def rel(name, when, draft=False):
+        return {"id": name, "name": name, "draft": draft, "tag_name": _tag(when)}
+
+    releases = [rel("ahead", now + timedelta(days=45)), rel("old", now - timedelta(days=40)),
+                rel("recent", now - timedelta(days=3)),
+                rel("killed-run", now - timedelta(days=1), draft=True)]
+    assert backup.select_expired(releases, "backup-", 30, now) == []
+
+    on_time = [r for r in releases if r["name"] != "ahead"]
+    assert {r["name"] for r in backup.select_expired(on_time, "backup-", 30, now)} == {
+        "old", "killed-run"}
+
+
+@pytest.mark.parametrize("days", ["0", "-3", "treinta"])
+def test_keep_days_below_one_is_refused(github, keyless, monkeypatch, capsys, days):
+    """0 or a negative number deletes every backup but the newest on the next run."""
+    github.add_release(_tag(datetime.now(timezone.utc) - timedelta(days=2)))
+    monkeypatch.setenv("ADELIA_BACKUP_KEEP_DAYS", days)
+    # `main` runs the real steps: stand-ins, so that no regression of this check
+    # ever reaches docker from a test.
+    monkeypatch.setitem(backup.run_backup.__kwdefaults__, "dump", _fake_dump)
+    monkeypatch.setitem(backup.run_backup.__kwdefaults__, "blobs", _fake_blobs)
+
+    assert backup.main(["backup"]) == backup.CONFIG
+    assert "ADELIA_BACKUP_KEEP_DAYS" in capsys.readouterr().err
+    assert len(github.releases) == 1
+
+
+def _pg_writes(data: bytes, returncode: int = 0, stderr: bytes = b""):
+    def fake(container, command, *, stdin=None, stdout=None, timeout=3600):
+        stdout.write(data)
+        return subprocess.CompletedProcess([], returncode, b"", stderr)
+    return fake
+
+
+def test_what_pg_dump_wrote_must_be_a_dump(monkeypatch, tmp_path):
+    """`dump_database` itself, which no test ran: the one above it hands run_backup a
+    stand-in that raises by its own hand. A pg_dump that exits 0 with an error page
+    on stdout, or dies half way, must stop the backup before it is sealed."""
+    monkeypatch.setattr(backup, "_pg", _pg_writes(b"not a dump"))
+    with pytest.raises(backup.BackupError, match="no escribió un volcado"):
+        backup.dump_database("c", None, tmp_path / "db.dump")
+
+    monkeypatch.setattr(backup, "_pg", _pg_writes(b"PGDMP half", 1, b"FATAL: terminating\n"))
+    with pytest.raises(backup.BackupError, match=r"pg_dump falló \(1\): FATAL"):
+        backup.dump_database("c", None, tmp_path / "db.dump")
+
+    monkeypatch.setattr(backup, "_pg", _pg_writes(DB))
+    backup.dump_database("c", None, tmp_path / "db.dump")
+    assert (tmp_path / "db.dump").read_bytes() == DB
+
+
+def _dump_that_fails(container, database, out):
+    out.write_bytes(DB)
+    raise backup.BackupError("pg_dump falló (1): connection refused")
+
+
+def test_what_a_killed_run_left_is_removed_before_the_next_backup(github, keyless, tmp_path):
+    """SIGKILL, a power cut: no handler runs. The scratch directory stayed under
+    /var/tmp, which survives reboots, with the whole database in clear, outside the
+    14 and 30 day retentions and outside account erasure, and no later run looked."""
+    work = tmp_path / "work"
+    left = work / "20261101-033000-abcd1234"
+    left.mkdir(parents=True)
+    (left / "db.dump").write_bytes(DB)
+    (work / "last-success").write_text("backup-20261031-033000\n")
+    # A work directory pointed at a shared place: only a run's own scratch goes.
+    (work / "otra-cosa").mkdir()
+
+    with pytest.raises(backup.BackupError, match="pg_dump"):
+        backup.run_backup(dump=_dump_that_fails, blobs=_fake_blobs)
+
+    assert not left.exists()
+    assert list(work.rglob("db.dump")) == []
+    assert (work / "last-success").read_text() == "backup-20261031-033000\n"
+    assert (work / "otra-cosa").is_dir()
+
+
+def test_a_second_backup_does_not_start_while_one_runs(github, keyless, tmp_path):
+    """Removing every scratch directory is only safe if none belongs to a live run."""
+    import fcntl
+
+    work = tmp_path / "work"
+    running = work / "20261214-033000-live"
+    running.mkdir(parents=True)
+    with (work / "lock").open("w") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        with pytest.raises(backup.BackupError, match="otra copia"):
+            backup.run_backup(dump=_fake_dump, blobs=_fake_blobs)
+        assert running.exists()
+    assert github.releases == []
+
+
+HARNESS = """
+import importlib.util, sys, time
+
+spec = importlib.util.spec_from_file_location("adelia_backup", sys.argv[1])
+backup = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(backup)
+
+def stuck(container, database, out):
+    out.write_bytes(b"PGDMP the whole database, in clear")
+    print("dumping", flush=True)
+    time.sleep(120)
+
+backup.run_backup.__kwdefaults__["dump"] = stuck
+sys.exit(backup.main(["backup"]))
+"""
+
+
+@pytest.mark.parametrize("name", ["SIGTERM", "SIGHUP"])
+def test_a_stopped_backup_leaves_no_clear_dump_on_disk(tmp_path, name):
+    """`systemctl stop`, a reboot or the unit's 6 h timeout send SIGTERM; a closed
+    terminal sends SIGHUP. Python dies on both where it stands, `finally` does not
+    run, and the dump stayed in clear in the work directory for good."""
+    import os
+    import signal
+
+    harness = tmp_path / "harness.py"
+    harness.write_text(HARNESS)
+    work = tmp_path / "work"
+    env = {
+        "PATH": os.environ.get("PATH", ""),
+        "ADELIA_BACKUP_REPO": REPO, "GITHUB_TOKEN": TOKEN,
+        "ADELIA_BACKUP_RECIPIENT": "age1onlyfortestsneverusedtoencrypt",
+        "ADELIA_BACKUP_WORKDIR": str(work),
+        # Never reached: the run is stopped before anything is uploaded.
+        "ADELIA_BACKUP_GITHUB_API": "http://127.0.0.1:9",
+    }
+    proc = subprocess.Popen(
+        [sys.executable, str(harness), str(REPO_ROOT / "scripts" / "adelia_backup.py")],
+        env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        assert proc.stdout.readline().strip() == "dumping", proc.stderr.read()
+        assert len(list(work.rglob("db.dump"))) == 1  # the clear dump is on disk now
+        proc.send_signal(getattr(signal, name))
+        code = proc.wait(timeout=20)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+        proc.stdout.close()
+        proc.stderr.close()
+
+    assert code == 128 + getattr(signal, name)
+    assert list(work.rglob("db.dump")) == []
+    assert [p for p in work.iterdir() if p.is_dir()] == []

@@ -24,7 +24,8 @@ the backup of all the others.
 
 Only counts are printed, to stderr, never keys, names or content. stdout carries the
 tar and nothing else. Exit codes: 0 done, 1 the archive does not match its manifest,
-2 bad arguments.
+2 bad arguments, 3 storage could not be reached or refused (the kind of error only:
+its message holds the URL of a file, which is the account and the name she gave it).
 """
 from __future__ import annotations
 
@@ -51,6 +52,7 @@ PAX_SHA256 = "ADELIA.sha256"
 PAX_TYPE = "ADELIA.content_type"
 PAX_DOCUMENT = "ADELIA.document_id"
 MISMATCH = 1
+STORAGE_DOWN = 3
 
 
 class ArchiveMismatch(Exception):
@@ -67,11 +69,20 @@ async def kept_originals(only_users: list[uuid.UUID] | None = None) -> list[tupl
 
     from adelia.db import AsyncSessionLocal
     from adelia.models import BlobTombstone, Document
+    from adelia.storage import BLOB_KEY_PREFIX, NO_FILE_FLAGS
 
     on_clock = sa.exists().where(BlobTombstone.s3_key == Document.s3_key)
+    # Rows with no file behind them (a guest's demo documents, an import's batch
+    # row, a voice note already swept) are not "missing": listing them every night
+    # hid the one count that says storage lost something.
+    has_file = [Document.s3_key.like(BLOB_KEY_PREFIX + "%")] + [
+        sa.func.coalesce(Document.document_metadata[flag].astext, "") != "true"
+        for flag in NO_FILE_FLAGS
+    ]
     query = (
         sa.select(Document.s3_key, Document.mime_type, Document.id)
-        .where(Document.deleted_at.is_(None), Document.source != "consulta", ~on_clock)
+        .where(Document.deleted_at.is_(None), Document.source != "consulta", *has_file,
+               ~on_clock)
         .order_by(Document.created_at, Document.id)
     )
     if only_users:
@@ -189,11 +200,18 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     imp = sub.add_parser("import", help="store the files of an archive read from stdin")
     imp.add_argument("--bucket", help="another bucket than the app's (a restore drill)")
     imp.add_argument("--create-bucket", action="store_true")
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if getattr(args, "bucket", None) is not None and not args.bucket.strip():
+        # S3Storage("") is the app's own bucket: `--bucket "$DRILL"` with the
+        # variable unset would store a backup's files over the live ones.
+        parser.error("--bucket is empty: name the bucket, or leave the option out")
+    return args
 
 
 async def run(argv: list[str], *, stdin: IO[bytes] | None = None,
               stdout: IO[bytes] | None = None, stderr: IO[str] = sys.stderr) -> int:
+    from botocore.exceptions import BotoCoreError, ClientError
+
     args = parse_args(argv)
     source = stdin if stdin is not None else sys.stdin.buffer
     sink = stdout if stdout is not None else sys.stdout.buffer
@@ -212,6 +230,13 @@ async def run(argv: list[str], *, stdin: IO[bytes] | None = None,
     except ArchiveMismatch as exc:
         print(f"blob archive {args.command}: {exc}", file=stderr)
         return MISMATCH
+    except (BotoCoreError, ClientError) as exc:
+        # Never str(exc): "Could not connect to the endpoint URL: .../users/<id>/<name>".
+        # The caller (scripts/adelia_backup.py) copies this line into the journal.
+        code = exc.response.get("Error", {}).get("Code") if isinstance(exc, ClientError) else None
+        print(f"blob archive {args.command}: storage failed, {type(exc).__name__}"
+              f"{f' ({code})' if code else ''}", file=stderr)
+        return STORAGE_DOWN
     if args.command == "export":
         sink.flush()
     print(f"blob archive {args.command}: {report['files']} files, {report['bytes']} bytes,"
