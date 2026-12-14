@@ -135,8 +135,9 @@ def test_the_policy_date_moves_with_the_policy(locale):
     # our short links. On 2026-11-24 the recording started to be kept on her
     # device until it uploads (lib/consulta-draft). On 2026-12-14 the baby
     # screen started to ask what she measured at birth and the weeks of the
-    # pregnancy (services/birth.py). A policy that changes under an older
-    # "last updated" date is itself a misstatement.
+    # pregnancy (services/birth.py), and the panel's microphone to send her
+    # voice to the transcriber (POST /agent/dictation). A policy that changes
+    # under an older "last updated" date is itself a misstatement.
     updated = _catalog(locale)["privacy"]["updated"]
     assert re.search(r"\b14\b", updated) and "2026" in updated and UPDATED_MONTH[locale] in updated, (
         f"privacy.updated ({locale}) does not carry the 2026-12-14 change: {updated}"
@@ -240,6 +241,45 @@ def test_the_dpia_dates_the_offsite_backup_and_keeps_the_audio_out_of_it():
     assert re.search(r"cifrados con age\b", row)
     assert "El audio de las consultas y las notas de voz no entran nunca en la copia" in row
     assert "excluye todo blob con tombstone y todo documento `source=consulta`" in row
+
+
+#: The dictation of the panel's field, as `privacy.retentionBody` promises it:
+#: (not kept, what happens to the audio, what remains) and, next to it, the one
+#: audio that IS kept, so the first sentence is not read as "no audio ever".
+DICTATION = {
+    "es": ("Lo que dictas con el micro del panel no se guarda en ningún momento",
+           "el audio se transcribe y se descarta", "solo queda el texto que tú envías",
+           "Un audio que subes tú como archivo se guarda como cualquier otro documento"),
+    "en": ("What you dictate with the panel's microphone is never stored",
+           "the audio is transcribed and discarded", "only the text you send remains",
+           "An audio you upload yourself as a file is kept like any other document"),
+    "fr": ("Ce que tu dictes avec le micro du panneau n’est jamais conservé",
+           "l’audio est transcrit puis supprimé", "il ne reste que le texte que tu envoies",
+           "Un audio que tu envoies toi-même comme fichier est conservé"),
+}
+
+
+@pytest.mark.parametrize("locale", LOCALES)
+def test_the_policy_says_dictation_is_transcribed_and_dropped(locale):
+    body = _catalog(locale)["privacy"]["retentionBody"]
+    for sentence in DICTATION[locale]:
+        assert sentence in body, (locale, sentence)
+    # The transcriber it goes to is one the policy already names, inside the EU.
+    assert "Mistral" in _catalog(locale)["privacy"]["whereBody"]
+
+
+def test_the_dpia_dates_the_dictation_and_says_the_audio_is_not_kept():
+    updates = DPIA.read_text(encoding="utf-8").split(
+        "## 7. Actualizaciones posteriores al cierre")[-1]
+    (row,) = [line for line in updates.splitlines() if "`POST /agent/dictation`" in line]
+    assert row.startswith("| 2026-12-14 |")
+    assert "El audio del dictado no se guarda" in row
+    for place in ("no se escribe en MinIO", "ni en la base de datos",
+                  "ni en un fichero temporal", "no entra en ninguna copia"):
+        assert place in row, place
+    assert "Mistral AI (UE" in row
+    # The clip is the old upload, and an audio sent through it is a document.
+    assert "`source=web`" in row and "sin fecha de borrado" in row
 
 
 def test_the_dpia_dates_the_birth_data_and_says_where_it_is_kept():
