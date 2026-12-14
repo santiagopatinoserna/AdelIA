@@ -116,7 +116,13 @@ async def test_notes_documents_and_recordings_in_one_list_by_day_newest_first(cl
     assert [d["id"] for d in day20["documents"]] == [str(report.id)]
     assert [d["id"] for d in day19["documents"]] == [str(consult.id)]
     # A row of the list, not the document: its text stays on its own page.
+    # Named here and not only compared with DOCUMENT_FIELDS, which is imported
+    # from the route: a field added there would move both sides of that line.
     assert set(day20["documents"][0]) == DOCUMENT_FIELDS
+    for row in (day20["documents"][0], day19["documents"][0]):
+        assert not {"raw_text", "summary", "extraction", "speaker_names", "s3_key",
+                    "user_id"} & set(row)
+        assert "texto de la analítica" not in str(row)
     assert day20["documents"][0]["file_name"] == "analitica.pdf"
     assert day20["documents"][0]["status"] == "ready"
     assert day19["documents"][0]["source"] == "consulta"
@@ -171,6 +177,12 @@ async def test_a_sibling_never_shares_the_list(client):
     await _note(user_id, adel.id, _madrid(2026, 11, 20, 10, 0), value=39.0, text="39")
     # Filed before profiles existed: every child shows it, as GET /documents does.
     legacy = await _document(user_id, None, _madrid(2026, 11, 18, 11, 0))
+    # Adel's own report, and a month only he has something in. Without these the
+    # test passed with the documents and the months read for the whole account:
+    # the only document was the shared one and both notes sat in one month.
+    adels = await _document(user_id, adel.id, _madrid(2026, 11, 19, 11, 0), name="adel.pdf")
+    await _note(user_id, adel.id, _madrid(2026, 10, 3, 10, 0), value=38.2, text="38,2")
+    await _document(user_id, adel.id, _madrid(2026, 9, 2, 10, 0), name="adel-sept.pdf")
 
     default = (await client.get("/history", headers=_auth(user_id))).json()
     as_adel = (await client.get("/history", params={"profile_id": str(adel.id)},
@@ -185,7 +197,10 @@ async def test_a_sibling_never_shares_the_list(client):
     # No profile is the default child, the one she picked last, not the account.
     assert (default["name"], lines(default)) == ("Nora", ["Temperatura: 37,1 °C"])
     assert (as_adel["name"], lines(as_adel)) == ("Adel", ["Temperatura: 39 °C"])
-    assert docs(default) == docs(as_adel) == [str(legacy.id)]
+    assert docs(default) == [str(legacy.id)]
+    assert docs(as_adel) == [str(adels.id), str(legacy.id)]
+    assert default["months"] == ["2026-11"]
+    assert as_adel["months"] == ["2026-11", "2026-10", "2026-09"]
 
 
 async def test_another_mothers_child_reads_nothing(client):
@@ -231,7 +246,8 @@ async def test_the_paywall_does_not_lock_her_own_record(client):
     assert (await client.post("/agent/turn", headers=_auth(lapsed), json={})).status_code == 402
 
 
-@pytest.mark.parametrize("month", ["2026-13", "2026-00", "nov", "2026-1", "2026-11-01"])
+@pytest.mark.parametrize("month", ["2026-13", "2026-00", "nov", "2026-1", "2026-11-01",
+                                   "0000-01", "9999-12", "1899-12", "2100-01"])
 async def test_a_month_that_is_not_one_is_refused(client, month):
     user_id = await make_user()
     res = await client.get("/history", params={"month": month}, headers=_auth(user_id))
