@@ -54,12 +54,14 @@ async def _seed(
     raw_text: str | None = None,
     expires_in: timedelta | None = None,
     stored: bool = True,
+    key: str | None = None,
+    metadata: dict | None = None,
 ) -> uuid.UUID:
     """A processed document (processed_at set, so a boot never requeues it).
     raw_text None means the pipeline could not read it: status "failed"."""
     from adelia.db import AsyncSessionLocal
 
-    s3_key = f"users/{user_id}/{uuid.uuid4()}-{name}"
+    s3_key = key or f"users/{user_id}/{uuid.uuid4()}-{name}"
     if stored:
         await S3Storage().put_object(s3_key, io.BytesIO(body), content_type=mime)
     doc_id = uuid.uuid4()
@@ -73,6 +75,7 @@ async def _seed(
                 s3_key=s3_key,
                 raw_text=raw_text,
                 processed_at=datetime.now(timezone.utc),
+                document_metadata=metadata,
             )
         )
         if expires_in is not None:
@@ -198,6 +201,39 @@ async def test_a_blob_on_a_deletion_clock_is_not_served():
 
     assert detail.json()["original"] is False
     assert resp.status_code == 404
+    # The date is the consultation's alone: a voice note's page offers no retry.
+    assert detail.json()["audio_until"] is None
+
+
+@pytest.mark.parametrize("name, mime, key, metadata", [
+    # What services/guest.py seeds for Lucía: text, a key shaped like a real one, no blob.
+    ("Informe del pediatra.txt", "text/plain", None, {"demo_seed": True, "summary": "x"}),
+    # routers/ingestion.py: one batch row per import, its key outside users/.
+    ("export.xml", "application/xml", "apple-health-import/{id}.xml", None),
+    ("ccd.xml", "application/xml", "ccd-import/{id}.xml", None),
+    # A Telegram voice note after its sweep: the tombstone went with the blob, and
+    # the flag the pipeline left on the row is what still says it was on the clock.
+    ("diario.ogg", "audio/ogg", None, {"audio_deleted_scheduled": True}),
+])
+async def test_a_row_that_has_no_file_does_not_offer_one(name, mime, key, metadata):
+    """Review of 2026-12-14: `original` was "no tombstone", so every row written
+    with no blob behind it said "Abrir el archivo original". Every guest saw the
+    link on Lucía's demo reports and got a 404 in JSON in a new tab; the same rows
+    filled the backup's `missing` count every night, which made it useless as a
+    sign that storage had lost something."""
+    user_id = await make_user()
+    doc_id = await _seed(
+        user_id, name=name, mime=mime, raw_text="texto", stored=False,
+        key=key.format(id=uuid.uuid4()) if key else None, metadata=metadata,
+    )
+
+    async with _client_as(user_id) as client:
+        detail = await client.get(f"/documents/{doc_id}")
+        resp = await client.get(f"/documents/{doc_id}/file")
+
+    assert detail.status_code == 200
+    assert detail.json()["original"] is False
+    assert resp.status_code == 404
 
 
 async def test_another_parents_file_is_the_same_404_as_none_at_all():
@@ -211,6 +247,41 @@ async def test_another_parents_file_is_the_same_404_as_none_at_all():
 
     assert theirs.status_code == missing.status_code == 404
     assert theirs.json() == missing.json()
+
+
+async def test_without_a_session_there_is_no_file(monkeypatch):
+    """Every other test here signs in by overriding the dependency, so none of them
+    would notice the route losing it: her PDF, served to whoever has the id."""
+    from adelia.config import settings
+
+    monkeypatch.setattr(settings, "auth_secret", "test-secret")
+    user_id = await make_user()
+    doc_id = await _seed(user_id)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as anon:
+        resp = await anon.get(f"/documents/{doc_id}/file")
+        forged = await anon.get(f"/documents/{doc_id}/file",
+                                headers={"Authorization": "Bearer not-a-token"})
+
+    assert resp.status_code == 401 and forged.status_code == 401
+    assert PDF not in resp.content and PDF not in forged.content
+
+
+async def test_a_document_she_erased_is_not_served_even_with_its_blob_still_there():
+    from adelia.db import AsyncSessionLocal
+
+    user_id = await make_user()
+    doc_id = await _seed(user_id)
+    async with AsyncSessionLocal() as session:
+        doc = await session.get(Document, doc_id)
+        doc.deleted_at = datetime.now(timezone.utc)
+        await session.commit()
+
+    async with _client_as(user_id) as client:
+        resp = await client.get(f"/documents/{doc_id}/file")
+
+    assert resp.status_code == 404
+    assert PDF not in resp.content
 
 
 async def test_a_blob_storage_lost_is_a_404_not_a_500():

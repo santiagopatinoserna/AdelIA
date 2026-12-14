@@ -8,6 +8,16 @@ from botocore.response import StreamingBody
 
 from adelia.config import settings
 
+#: Where every writer of a blob puts it (routers/documents.upload_document,
+#: services/telegram_diary). A key anywhere else names a row that never had a
+#: file: the batch row of an Apple Health or CCD import, a demo document.
+BLOB_KEY_PREFIX = "users/"
+#: `documents.metadata` flags of a row whose file does not exist or is leaving.
+#: Here, next to the storage client, and not in the router that reads them:
+#: scripts/blob_archive.py runs every night inside the backup and must not
+#: import the whole API (OCR, speech and chat clients) to learn two strings.
+NO_FILE_FLAGS = ("demo_seed", "audio_deleted_scheduled")
+
 
 class S3Storage:
     def __init__(self, bucket: str | None = None) -> None:

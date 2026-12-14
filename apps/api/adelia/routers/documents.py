@@ -29,7 +29,7 @@ from adelia.models import BlobTombstone, Chunk, ConsentEvent, Document, Entity, 
 from adelia.schemas import DocumentOut, ExtractedEntity, ExtractionReport, derive_status
 from adelia.services import briefing_repo, usage
 from adelia.services.scope import Scope
-from adelia.storage import S3Storage
+from adelia.storage import BLOB_KEY_PREFIX, NO_FILE_FLAGS, S3Storage
 from adelia.workers.chunker import ChunkConfig, chunk_hierarchical
 from adelia.workers.embed import embed_texts
 from adelia.workers.extract import extract_entities, locate_quote
@@ -856,8 +856,24 @@ async def _original_is_kept(db: AsyncSession, doc: Document) -> bool:
     it would turn it into an archive. Nor any blob already on a deletion clock
     (a Telegram voice note expires the same way): one rule, read from the
     tombstone the retention code writes, not from a second list of types.
+
+    Nor a row that has no file behind it (review of 2026-12-14). "No tombstone"
+    alone said yes to three kinds of row: the demo documents a guest account is
+    seeded with (text only, `demo_seed`), the batch row of an Apple Health or
+    CCD import (its key is a label outside `users/`, where every writer of a
+    blob puts it), and a voice note after its sweep, which drops the tombstone
+    with the blob (`audio_deleted_scheduled` is what the pipeline left on the
+    row). Every guest saw "Abrir el archivo original" on Lucía's reports and
+    got a 404; the same rows filled the backup's `missing` count every night.
+
+    scripts/blob_archive.kept_originals and KEPT_ORIGINALS_SQL in
+    scripts/adelia_backup.py are this rule in SQL (tests/test_blob_archive.py
+    holds the three together).
     """
-    if doc.source == "consulta":
+    if doc.source == "consulta" or not doc.s3_key.startswith(BLOB_KEY_PREFIX):
+        return False
+    meta = doc.document_metadata if isinstance(doc.document_metadata, dict) else {}
+    if any(meta.get(flag) is True or meta.get(flag) == "true" for flag in NO_FILE_FLAGS):
         return False
     return await db.get(BlobTombstone, doc.s3_key) is None
 
