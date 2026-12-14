@@ -37,6 +37,8 @@ from adelia.models import (
 )
 
 EXPORT_FORMAT = "adelia-export-v1"
+#: The Patient extension that carries `profiles.gestational_weeks`.
+GESTATIONAL_WEEKS_URN = "urn:adelia:gestational-weeks-at-birth"
 
 _CODING_SYSTEM_URIS = {
     "ICD-10": "http://hl7.org/fhir/sid/icd-10",
@@ -236,6 +238,16 @@ async def build_export(db: AsyncSession, user_id: uuid.UUID) -> dict[str, Any]:
                 **(
                     {"gender": {"M": "male", "F": "female"}.get((p.sex or "").upper(), "unknown")}
                     if p.sex
+                    else {}
+                ),
+                # The weeks she was born at, when her mother said (migration
+                # 0030): hers to take away like the rest (GDPR art. 20). FHIR's
+                # Patient has no field for it, so it travels as an extension
+                # under our own URN, as the default-profile reference does.
+                **(
+                    {"extension": [{"url": GESTATIONAL_WEEKS_URN,
+                                    "valueInteger": p.gestational_weeks}]}
+                    if p.gestational_weeks is not None
                     else {}
                 ),
             }

@@ -28,6 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from adelia.auth import get_current_user_id, require_active_subscription
 from adelia.db import get_db
 from adelia.models import GenomicVariant
+from adelia.services.birth import BirthFields, needs_birth_date, save_at_birth
 from adelia.enrichment import (
     drug_interactions as drug_svc,
     genomics as gen_svc,
@@ -370,7 +371,10 @@ async def genomics_saved(
 # ============================================================================
 
 
-class ProfileCreateRequest(BaseModel):
+class ProfileCreateRequest(BirthFields):
+    """A profile, and for a child the optional measurements at birth and weeks
+    of pregnancy her sign-up form asks for (services/birth)."""
+
     display_name: str = Field(min_length=1, max_length=128)
     relationship: str = "self"  # validated against enum below
     date_of_birth: date | None = None
@@ -386,6 +390,8 @@ class ProfileOut(BaseModel):
     sex: str | None = None
     is_default: bool
     created_at: object  # datetime — JSON serializes via Pydantic
+    #: Completed weeks of pregnancy at birth, when she said (migration 0030).
+    gestational_weeks: int | None = None
 
 
 _VALID_RELATIONSHIPS = {"self", "child", "parent", "spouse", "sibling", "other"}
@@ -400,6 +406,7 @@ def _profile_to_out(p) -> ProfileOut:
         sex=p.sex,
         is_default=p.is_default,
         created_at=p.created_at,
+        gestational_weeks=p.gestational_weeks,
     )
 
 
@@ -428,6 +435,13 @@ async def create_user_profile(
             status_code=422,
             detail=f"relationship must be one of {sorted(_VALID_RELATIONSHIPS)}",
         )
+    # The same two checks as the baby screen (routers/users.complete_onboarding):
+    # a second child is registered here.
+    if payload.date_of_birth is not None and payload.date_of_birth > date.today():
+        raise HTTPException(status_code=422, detail="date_of_birth is in the future")
+    if needs_birth_date(payload, payload.date_of_birth):
+        raise HTTPException(
+            status_code=422, detail="date_of_birth is required to save measurements at birth")
     created = await profile_service.create_profile(
         db,
         user_id=user_id,
@@ -437,8 +451,12 @@ async def create_user_profile(
             date_of_birth=payload.date_of_birth,
             sex=payload.sex,
             is_default=payload.is_default,
+            gestational_weeks=payload.gestational_weeks,
         ),
     )
+    if payload.date_of_birth is not None:
+        await save_at_birth(db, user_id=user_id, profile_id=created.id,
+                            born=payload.date_of_birth, fields=payload)
     await db.commit()
     return _profile_to_out(created)
 
