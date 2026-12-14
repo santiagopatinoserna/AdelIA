@@ -18,6 +18,7 @@ from mistralai.client.errors import MistralError
 from openai import APIError as OpenAIAPIError
 from pydantic import BaseModel, field_validator
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from adelia.auth import get_current_user_id, require_active_subscription
@@ -105,13 +106,26 @@ AUDIO_GRACE_PROCESSED = timedelta(hours=48)
 
 
 async def schedule_audio_deletion(session, s3_key: str, grace: timedelta) -> None:
-    """Upsert the blob's tombstone at now + grace.
+    """Put the blob on the deletion clock at now + grace, or leave an earlier date.
 
-    merge(), never add(): the row already exists from upload time, and the
-    end of the pipeline only ever brings the date forward.
+    One statement, so the rule holds for every caller and against the hourly
+    sweep: a new key gets its row, an existing date only ever comes forward
+    (LEAST), and the NULL an erasure wrote (delete now) is never given a date
+    back. Until 2026-12-14 this was a merge() at now + grace whatever the row
+    said, while this docstring already promised "only ever brings the date
+    forward": a consultation that failed on day 0 and was retried on day 6 moved
+    its deletion from day 7 to day 13, and each retry after that bought the
+    audio another week the DPIA does not have.
     """
-    await session.merge(
-        BlobTombstone(s3_key=s3_key, not_before=datetime.now(timezone.utc) + grace)
+    due = datetime.now(timezone.utc) + grace
+    insert = pg_insert(BlobTombstone).values(s3_key=s3_key, not_before=due)
+    await session.execute(
+        insert.on_conflict_do_update(
+            index_elements=[BlobTombstone.s3_key],
+            set_={"not_before": sa.func.least(BlobTombstone.not_before,
+                                              insert.excluded.not_before)},
+            where=BlobTombstone.not_before.is_not(None),
+        )
     )
 
 
@@ -407,10 +421,13 @@ async def _process_document_inner(document_id: uuid.UUID, mime_type: str, is_con
     extraction_report: ExtractionReport | None = None
     entities: list[Entity] = []
     chunks: list[Chunk] = []
+    # Whether storage still had the file in this run (the retention write below).
+    blob_read = False
 
     try:
         body_stream = await storage.get_object(s3_key)
         body = await asyncio.to_thread(body_stream.read)
+        blob_read = True
 
         # Stage 1: raw text via transcribe (audio) or OCR (pdf/image)
         if _is_audio(mime_type):
@@ -560,10 +577,9 @@ async def _process_document_inner(document_id: uuid.UUID, mime_type: str, is_con
             session, user_id=user_id, since=datetime.now(timezone.utc)
         )
         doc.processed_at = datetime.now(timezone.utc)
-        # ONLY brings an existing tombstone forward, never creates one, which
-        # is exactly what schedule_audio_deletion's docstring promises. The
-        # ingestion paths that must expire wrote theirs already: the consulta
-        # recording at upload, the Telegram voice note in
+        # Brings an existing tombstone forward and creates none, with one
+        # exception below. The ingestion paths that must expire wrote theirs
+        # already: the consulta recording at upload, the Telegram voice note in
         # telegram_diary.ingest_bytes. An audio a parent filed through the
         # ordinary upload zone (upload-zone.tsx accepts audio/*, and its
         # FormData sends no `source`, so it lands as "web") has none, and
@@ -574,12 +590,25 @@ async def _process_document_inner(document_id: uuid.UUID, mime_type: str, is_con
         existing_tombstone = (
             await session.get(BlobTombstone, s3_key) if _is_audio(mime_type) else None
         )
-        if existing_tombstone is not None and existing_tombstone.not_before is not None:
+        on_clock = existing_tombstone is not None and existing_tombstone.not_before is not None
+        # The exception: a consultation with no row at all. Recordings made
+        # before the tombstone was written at upload (audit 1.9) never got one,
+        # and since this write only moved an existing date, reprocessing such a
+        # visit left its audio in storage with no end (review of 2026-12-14).
+        # Only when the file was read in this run: the sweep drops the row with
+        # the blob, and a fresh +7 days on a recording already deleted would
+        # make its page say the audio still waits for a retry.
+        unscheduled_consultation = (
+            doc.source == "consulta" and _is_audio(mime_type)
+            and existing_tombstone is None and blob_read
+        )
+        if on_clock or unscheduled_consultation:
             # Transcription succeeded (raw_text non-empty): bring the deletion
             # forward to 48h, the window the privacy policy promises (there is
             # no playback UI, the access is to the transcript).
-            # Transcription failed (raw_text empty): leave the upload-time 7
-            # days, enough to retry/inspect before the source audio is gone.
+            # Transcription failed (raw_text empty): the upload-time 7 days,
+            # enough to retry/inspect before the source audio is gone. Never
+            # later than the date already there (schedule_audio_deletion).
             grace = AUDIO_GRACE_PROCESSED if raw_text else AUDIO_GRACE_UNPROCESSED
             await schedule_audio_deletion(session, s3_key, grace)
             doc.document_metadata = {
