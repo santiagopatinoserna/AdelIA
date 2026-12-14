@@ -17,6 +17,7 @@ import {
   draftAppend,
   draftClear,
   draftLoad,
+  draftMarkComplete,
   draftStart,
   type DraftMeta,
 } from "@/lib/consulta-draft";
@@ -70,7 +71,10 @@ const DRAFT_CHECK_FALLBACK_MS = 3000;
 // memory of what the doctor said. Gated behind an explicit informed-consent
 // checkbox (the professional must be told, per the legal note); a kill switch
 // discards audio client-side and never uploads it.
-export function ConsultaRecorder() {
+//
+// `accountId` is the signed-in account (the page reads it from the session):
+// the owner of the device draft, see DraftMeta.accountId.
+export function ConsultaRecorder({ accountId = null }: { accountId?: string | null }) {
   const t = useTranslations("consulta.record");
   const tDash = useTranslations("dashboard");
   const locale = useLocale();
@@ -152,10 +156,15 @@ export function ConsultaRecorder() {
     draft(async () => {
       try {
         const found = await draftLoad();
-        // Only her own child's recording, and only if she has not started a
-        // new one in the meantime (possible only after the fallback).
+        // Only this account's recording, and only if she has not started a
+        // new one in the meantime (possible only after the fallback). The
+        // account decides when the draft carries one; a draft from an older
+        // build has only its child, checked against her profiles as before.
         if (!alive || !found || startedRef.current) return;
-        if (!profiles.some((p) => p.id === found.meta.profileId)) return;
+        const hers = found.meta.accountId
+          ? found.meta.accountId === accountId
+          : profiles.some((p) => p.id === found.meta.profileId);
+        if (!hers) return;
         setInterrupted(found);
       } finally {
         clearTimeout(fallback);
@@ -166,7 +175,8 @@ export function ConsultaRecorder() {
       alive = false;
       clearTimeout(fallback);
     };
-    // Read once, on mount: `profiles` comes from the server with the page.
+    // Read once, on mount: `profiles` and `accountId` come from the server
+    // with the page.
   }, []);
   // Kill switch in two taps, and the same for dropping an interrupted visit:
   // both erase a recording that cannot be made again.
@@ -337,6 +347,7 @@ export function ConsultaRecorder() {
       draft(() =>
         draftStart({
           mime: rec.mimeType || mime,
+          ...(accountId ? { accountId } : {}),
           profileId: activeId,
           startedAt: uploadStartedAtRef.current,
           policyVersion: CONSENT_POLICY_VERSION,
@@ -362,6 +373,10 @@ export function ConsultaRecorder() {
         }
         // Not her tap: the browser ended it, so the visit may have been cut mid-sentence.
         uploadInterruptedRef.current = uploadInterruptedRef.current || !stoppedByUserRef.current;
+        // Her tap: the device now holds the whole visit. Said on the draft
+        // before the upload starts, so that if the upload fails and the tab
+        // dies, the visit recovered later is not sent as cut.
+        if (stoppedByUserRef.current) draft(draftMarkComplete);
         void upload();
       };
       // A chunk every second, each also written to the device draft: a
@@ -509,16 +524,28 @@ export function ConsultaRecorder() {
   // That child also becomes the active one. After a reload the active child
   // is the default one, and the done screen's "Preguntar sobre esta consulta"
   // and "Preparar resumen" read the active child: for a sibling's visit they
-  // asked the other child's record what the pediatrician said. The id was
-  // checked against `profiles` when the draft was read.
+  // asked the other child's record what the pediatrician said.
+  //
+  // The draft is offered by account, so its child is checked here: still one
+  // of hers, it is the upload's child. Gone since (or the draft has none), the
+  // upload goes to the active child, as a new recording would; the API answers
+  // 404 to a profile that is no longer hers and the visit could never go up.
+  // With no list at all (it failed to load) the draft's child stands, and the
+  // server checks it.
+  //
+  // Cut or whole: a visit she stopped herself (DraftMeta.complete) is whole,
+  // only its upload failed. Sending it as interrupted made the server leave
+  // its last sentence out of the summary and mark the transcript as cut.
   function uploadInterrupted() {
     if (!interrupted) return;
     const { meta, blob } = interrupted;
-    if (meta.profileId) setActiveId(meta.profileId);
-    uploadProfileRef.current = meta.profileId;
+    const stillHers = profiles.some((p) => p.id === meta.profileId);
+    if (meta.profileId && stillHers) setActiveId(meta.profileId);
+    uploadProfileRef.current =
+      stillHers || profiles.length === 0 ? meta.profileId : activeId;
     uploadPolicyRef.current = meta.policyVersion ?? CONSENT_POLICY_VERSION;
     uploadStartedAtRef.current = meta.startedAt;
-    uploadInterruptedRef.current = true;
+    uploadInterruptedRef.current = meta.complete !== true;
     setInterrupted(null);
     void upload(blob);
   }
@@ -681,11 +708,16 @@ export function ConsultaRecorder() {
       minute: "2-digit",
     });
     // Named, so a mother of two knows whose visit she is about to upload.
+    // A draft with no child on it (recorded while the profile list could not
+    // be read) has no name to say: the sentence that needs one would read
+    // "la consulta de  (...)", so it gets the plain one of a failed upload.
     const name = profiles.find((p) => p.id === interrupted.meta.profileId)?.display_name ?? "";
     return (
       <div className="ad-card space-y-4 p-6">
         <h1 className="text-title text-ink">{t("title")}</h1>
-        <p className="text-ink">{t("interruptedBody", { name, when })}</p>
+        <p className="text-ink">
+          {name ? t("interruptedBody", { name, when }) : t("uploadError")}
+        </p>
         <button
           type="button"
           className="ad-btn ad-btn-primary ad-btn-lg w-full"

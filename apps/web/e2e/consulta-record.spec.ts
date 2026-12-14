@@ -378,9 +378,17 @@ test.describe("interrupted recording", () => {
   // A draft as the recorder leaves it after a killed tab, written straight
   // into the device store: the tests below are about what the recorder does
   // with it, not about MediaRecorder, so they need no recording.
+  // `accountId` and `complete` are what the recorder writes since 2026-12-14;
+  // a draft seeded without them is one an older build left on the device.
   async function seedDraft(
     page: Page,
-    meta: { profileId: string; startedAt: number; policyVersion?: string },
+    meta: {
+      profileId: string | null;
+      startedAt: number;
+      policyVersion?: string;
+      accountId?: string;
+      complete?: boolean;
+    },
   ) {
     await page.evaluate(
       (m) =>
@@ -658,6 +666,193 @@ test.describe("interrupted recording", () => {
     expect(form.interrupted).toBe("true");
 
     // Uploaded: nothing stays on the device and nothing is offered again.
+    await expect.poll(() => draftCount(page)).toBe(0);
+  });
+
+  // What the recorder wrote about the draft on the device (lib/consulta-draft
+  // DraftMeta), read straight from the store.
+  async function draftMeta(page: Page): Promise<Record<string, unknown> | null> {
+    return page.evaluate(
+      () =>
+        new Promise<Record<string, unknown> | null>((resolve, reject) => {
+          const req = indexedDB.open("adelia-consulta", 1);
+          req.onupgradeneeded = () => req.result.createObjectStore("draft");
+          req.onerror = () => reject(req.error);
+          req.onsuccess = () => {
+            const db = req.result;
+            const get = db.transaction("draft").objectStore("draft").get("meta");
+            get.onsuccess = () => {
+              db.close();
+              resolve((get.result as Record<string, unknown> | undefined) ?? null);
+            };
+          };
+        }),
+    );
+  }
+
+  // The fields of each POST /documents the recorder sent, in order. The
+  // backend is simulated, as everywhere in this file: `outcomes` is the status
+  // it answers to each upload in turn (the last one repeats).
+  async function simulateUploads(page: Page, outcomes: number[]) {
+    const forms: Record<string, string>[] = [];
+    const id = "00000000-0000-0000-0000-0000000000d3";
+    await page.route("**/api/backend/documents", async (route) => {
+      const text = (route.request().postDataBuffer() ?? Buffer.alloc(0)).toString("latin1");
+      const form: Record<string, string> = {};
+      for (const field of ["source", "profile_id", "consent_policy_version", "interrupted"]) {
+        const m = text.match(new RegExp(`name="${field}"\\r\\n\\r\\n([^\\r]+)`));
+        if (m) form[field] = m[1];
+      }
+      forms.push(form);
+      const status = outcomes[Math.min(forms.length, outcomes.length) - 1];
+      if (status !== 201) return route.fulfill({ status });
+      return route.fulfill({
+        status: 201,
+        contentType: "application/json",
+        body: JSON.stringify({ id, status: "processing" }),
+      });
+    });
+    await page.route("**/api/backend/documents/*", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ id, status: "ready" }),
+      }),
+    );
+    return forms;
+  }
+
+  // Web review 2026-12-14: every recovered draft went up as "interrupted",
+  // also the visit she had stopped herself and whose upload failed (no
+  // coverage in the consulting room, then the tab dies). The server then left
+  // its last sentence, usually the doctor's closing instruction, out of the
+  // summary and marked the transcript as cut. Her own stop is now written on
+  // the draft, and a whole visit goes up as whole.
+  test("a visit she finished, whose upload failed, is recovered whole and not as cut", async ({
+    page,
+    context,
+  }) => {
+    const { cookie, userId } = await seedUserAndSessionCookie(
+      `e2e-consulta-draft-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@adelia.test`,
+    );
+    const profileId = await seedProfile(userId, {
+      displayName: "Leo",
+      dateOfBirth: isoMonthsAgo(9),
+    });
+    await context.addCookies([cookie]);
+    // Simulated backend: the first upload fails, the one after the reload lands.
+    const forms = await simulateUploads(page, [503, 201]);
+
+    await recordPastOneChunk(page);
+    await page.getByRole("button", { name: "Terminar y guardar" }).click();
+    await expect(page.getByText("No se pudo subir la grabación", { exact: false })).toBeVisible({
+      timeout: 15_000,
+    });
+    expect(forms).toHaveLength(1);
+    expect(forms[0].interrupted).toBeUndefined();
+    // The device knows the visit is whole, and whose it is.
+    await expect.poll(async () => (await draftMeta(page))?.complete).toBe(true);
+    expect((await draftMeta(page))?.accountId).toBe(userId);
+
+    // The tab dies with the upload still failed; she comes back later.
+    page.on("dialog", (dialog) => void dialog.accept());
+    await page.reload();
+    await expect(page.getByText("la consulta de Leo", { exact: false })).toBeVisible();
+    await page.getByRole("button", { name: "Subir la grabación interrumpida" }).click();
+    await expect(page.getByText("Consulta guardada", { exact: false })).toBeVisible({
+      timeout: 15_000,
+    });
+    expect(forms).toHaveLength(2);
+    expect(forms[1].source).toBe("consulta");
+    expect(forms[1].profile_id).toBe(profileId);
+    expect(forms[1].interrupted).toBeUndefined();
+    await expect.poll(() => draftCount(page)).toBe(0);
+  });
+
+  // The other half: a draft with no "complete" on it was cut (a reload, a
+  // killed tab) or comes from a build that did not say, and still goes up
+  // flagged, for the child it carries. The real reload is the test above
+  // ("a reload mid-visit ..."); this is the draft an older build left.
+  test("a draft that does not say she finished it still goes up as cut", async ({
+    page,
+    context,
+  }) => {
+    const [leo] = await seedAccount(page, context, ["Leo"]);
+    await seedDraft(page, { profileId: leo, startedAt: Date.now() - 60_000 });
+    const forms = await simulateUploads(page, [201]);
+    await page.reload();
+    await page.getByRole("button", { name: "Subir la grabación interrumpida" }).click();
+    await expect(page.getByText("Consulta guardada", { exact: false })).toBeVisible({
+      timeout: 15_000,
+    });
+    expect(forms).toHaveLength(1);
+    expect(forms[0].profile_id).toBe(leo);
+    expect(forms[0].interrupted).toBe("true");
+  });
+
+  // A shared phone: the draft on the device is another account's. It is not
+  // offered here, nothing of it is uploaded, and opening the recorder does not
+  // delete it (its owner may still come back for it within the 7 days). The
+  // check in the recorder was the only guard and no test held it.
+  test("another account's draft is not offered, and stays on the device", async ({
+    page,
+    context,
+  }) => {
+    await seedAccount(page, context, ["Leo"]);
+    const forms = await simulateUploads(page, [201]);
+    await seedDraft(page, {
+      accountId: crypto.randomUUID(),
+      profileId: crypto.randomUUID(),
+      startedAt: Date.now() - 60_000,
+    });
+    await page.reload();
+    // The gate, not the offer to upload: were the draft offered, there would
+    // be no consent box to tick.
+    await page.getByRole("checkbox").check({ timeout: 30_000 });
+    // Enabled only once the device check has answered: the draft was read.
+    await expect(page.getByRole("button", { name: "Grabar", exact: true })).toBeEnabled({
+      timeout: 60_000,
+    });
+    await expect(page.getByText("se cortó antes de subirse", { exact: false })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Subir la grabación interrumpida" })).toHaveCount(0);
+    expect(forms).toHaveLength(0);
+    expect(await draftCount(page)).toBe(3);
+  });
+
+  // The draft's owner is the account. Its only identity used to be the child,
+  // checked against the profile list: a visit recorded while that list could
+  // not be read (it fails open to empty) carried no child, was never offered
+  // again, and the next "Grabar" erased it. The draft is seeded as that
+  // recording left it: her account, no child.
+  test("a draft with no child on it goes back to the account that recorded it", async ({
+    page,
+    context,
+  }) => {
+    const { cookie, userId } = await seedUserAndSessionCookie(
+      `e2e-consulta-draft-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@adelia.test`,
+    );
+    await context.addCookies([cookie]);
+    await page.goto("/es/dashboard/consulta/grabar");
+    await expect(page.getByRole("button", { name: "Grabar", exact: true })).toBeVisible();
+    await seedDraft(page, { accountId: userId, profileId: null, startedAt: Date.now() - 60_000 });
+    const forms = await simulateUploads(page, [201]);
+    await page.reload();
+
+    const upload = page.getByRole("button", { name: "Subir la grabación interrumpida" });
+    await expect(upload).toBeVisible();
+    // No child to name: the plain sentence, never "la consulta de  (...)".
+    await expect(page.getByText("la consulta de", { exact: false })).toHaveCount(0);
+    await expect(page.getByText("No se pudo subir la grabación", { exact: false })).toBeVisible();
+    expect(await draftCount(page)).toBe(3);
+
+    await upload.click();
+    await expect(page.getByText("Consulta guardada", { exact: false })).toBeVisible({
+      timeout: 15_000,
+    });
+    expect(forms).toHaveLength(1);
+    expect(forms[0].source).toBe("consulta");
+    // It was cut (nothing says she finished it), and it goes up as such.
+    expect(forms[0].interrupted).toBe("true");
     await expect.poll(() => draftCount(page)).toBe(0);
   });
 
