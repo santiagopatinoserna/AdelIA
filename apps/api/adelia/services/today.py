@@ -114,19 +114,16 @@ async def _latest_reading(session: AsyncSession, scope: Scope, now: datetime) ->
     )
 
 
-_DAY = {
-    "es": {0: "hoy", 1: "ayer", "on": "el", "at": "a las"},
-    "en": {0: "today", 1: "yesterday", "on": "on", "at": "at"},
-    "fr": {0: "aujourd’hui", 1: "hier", "on": "le", "at": "à"},
-}
-
-
 def _day_word(at: datetime, now: datetime, lang: str, *, with_time: bool) -> str:
-    """"ayer", "hoy", "el 17/10", and the clock when two readings share a day."""
-    local = at.astimezone(now.tzinfo)
-    days = (now.date() - local.date()).days
-    word = _DAY[lang].get(days) or f"{_DAY[lang]['on']} {local.day:02d}/{local.month:02d}"
-    return f"{word} {_DAY[lang]['at']} {record._clock(local, lang)}" if with_time else word
+    """"ayer", "hoy", "el 17/10", and the clock when two readings share a day.
+
+    The record node's own words (`record._when_text`), not a copy of them. The
+    copy that lived here never learned the year: once the record went back to
+    birth (2026-11-24) the reading before today's weight could be a year old,
+    and the card said «el 10/11 3,2 kg, hoy 9,8 kg» where the reply to the same
+    note said «el 10/11/25».
+    """
+    return record._when_text(at, now, lang, with_time=with_time)
 
 
 def _observation_item(latest: Observation, previous: Observation | None, lang: str,

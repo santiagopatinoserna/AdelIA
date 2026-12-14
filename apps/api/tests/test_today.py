@@ -46,11 +46,12 @@ async def _child(user_id, name="Nora", *, months: int | None = None, default=Tru
         return profile
 
 
-async def _observe(user_id, profile_id, value, at, kind="temperature", unit="°C", text=None):
+async def _observe(user_id, profile_id, value, at, kind="temperature", unit="°C", text=None,
+                   timed=True):
     async with AsyncSessionLocal() as session:
         await add_observation(
             session, user_id=user_id, profile_id=profile_id, kind=kind, value=value, unit=unit,
-            text=text or f"ha tenido {value}", observed_at=at, source="agent",
+            text=text or f"ha tenido {value}", observed_at=at, source="agent", timed=timed,
         )
         await session.commit()
 
@@ -171,6 +172,26 @@ async def test_a_first_reading_stands_alone_and_an_old_one_does_not_show():
     await _observe(user_id, child.id, 150, NOW - timedelta(days=1), kind="feed", unit="ml")
     payload = await build_today(user_id=user_id, profile_id=child.id, locale="es", now=NOW)
     assert payload["items"][0]["text"] == "Toma: ayer 150 ml."
+
+
+async def test_a_reading_from_another_year_says_its_year():
+    """Since the record goes back to birth (agent/record, 2026-11-24) the reading
+    before today's weight can be the one at birth, a year ago. The card printed
+    «el 10/11 3,2 kg, hoy 9,8 kg»: last month's weight, to anyone reading it. The
+    record's own reply already said «el 10/11/25»; the card now uses its words."""
+    user_id = await make_user()
+    child = await _well_vaccinated_child(user_id)
+    born = datetime(2025, 11, 10, 12, 0, tzinfo=timezone.utc)
+    await _observe(user_id, child.id, 3.2, born, kind="weight", unit="kg", timed=False)
+    await _observe(user_id, child.id, 9.8, NOW - timedelta(hours=2), kind="weight", unit="kg")
+    payload = await build_today(user_id=user_id, profile_id=child.id, locale="es", now=NOW)
+    assert payload["items"][0]["text"] == "Peso: el 10/11/25 3,2 kg, hoy 9,8 kg."
+    en = await build_today(user_id=user_id, profile_id=child.id, locale="en", now=NOW)
+    assert en["items"][0]["text"] == "Weight: on 10/11/25 3.2 kg, today 9.8 kg."
+    # This year's readings keep the short date.
+    await _observe(user_id, child.id, 9.9, NOW - timedelta(hours=1), kind="weight", unit="kg")
+    payload = await build_today(user_id=user_id, profile_id=child.id, locale="es", now=NOW)
+    assert payload["items"][0]["text"] == "Peso: hoy a las 14:10 9,8 kg, hoy a las 15:10 9,9 kg."
 
 
 async def test_a_siblings_reading_never_appears_under_this_child():

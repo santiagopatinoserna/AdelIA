@@ -8,6 +8,11 @@ What these tests hold the module to: counting is code, a day with nothing
 noted is not a day of zero, her words never turn into Markdown, a sibling's
 notes never answer, a birth weight from a report sits at birth, and a
 question the rules can read is answered without any model.
+
+The stack review of 2026-12-14 found several of these claims held by seeds that
+could not fail: every DB test of the agent turn, the tool and the report
+weights had one child, so dropping the scope from any of the three passed. The
+sibling is now in each of them, with numbers that would change the answer.
 """
 from __future__ import annotations
 
@@ -104,10 +109,36 @@ def test_feeds_are_summed_per_day_newest_first():
 
 
 def test_a_day_with_nothing_noted_is_not_a_day_of_zero():
-    """A week with feeds noted on two days draws two bars, not seven."""
-    r = summarize("feed", [_feed(6, 9, 120), _feed(0, 9, 110)], days=7, now=NOW, locale="es")
+    """A week with feeds noted on two days draws two bars, not seven. Nor does the
+    day she only noted minutes at the breast: it has no ml to draw, and a 0 ml
+    bar would say she took nothing (the review of 2026-12-14: with ml on every
+    seeded day, drawing zeros passed this test)."""
+    notes = [_feed(6, 9, 120), _feed(1, 9, 15, "min"), _feed(0, 9, 110)]
+    r = summarize("feed", notes, days=7, now=NOW, locale="es")
     assert [p["label"] for p in r.card["payload"]["points"]] == ["15/11", "21/11"]
     assert "0 tomas" not in r.text
+    assert "- ayer: 1 toma, 15 min" in r.text  # the day is still in the list
+
+
+def test_a_zero_she_noted_keeps_its_place_on_the_chart():
+    """«Ayer 0 cacas» is a fact she wrote down, the one that matters when counting
+    days without a stool. It was in the list and missing from the chart, which
+    drew the day before and the day after side by side as if nothing lay between."""
+    notes = [Note("stool", 2, "count", _at(2, 9), "2 cacas"),
+             Note("stool", 0, "count", _at(1, 21), "0 cacas"),
+             Note("stool", 1, "count", _at(0, 9), "1 caca")]
+    r = summarize("stool", notes, days=7, now=NOW, locale="es")
+    assert "- ayer: 0" in r.text
+    points = r.card["payload"]["points"]
+    assert [(p["label"], p["value"]) for p in points] == [("19/11", 2), ("20/11", 0), ("21/11", 1)]
+
+
+def test_a_night_awake_is_not_a_day_of_zero_sleep():
+    """Hours awake are not hours slept: a day with only those has no sleep bar."""
+    notes = [Note("sleep", 9, "h", _at(2, 8), "x"), Note("sleep", 2, "h_awake", _at(1, 4), "x"),
+             Note("sleep", 10, "h", _at(0, 8), "x")]
+    r = summarize("sleep", notes, days=7, now=NOW, locale="es")
+    assert [p["label"] for p in r.card["payload"]["points"]] == ["19/11", "21/11"]
 
 
 def test_one_reading_is_a_number_not_a_chart():
@@ -151,6 +182,47 @@ def test_a_percentile_is_said_when_the_last_weighing_has_one():
     assert "Percentil OMS: " in r.text and r.text.rstrip().endswith("hoy.")
 
 
+def test_a_percentile_is_not_said_when_the_last_weighing_has_none():
+    """The other branch: past the WHO table (24 months) today's weight has no
+    percentile, and the one at birth alone, next to today's weight, would read
+    as today's. No line at all."""
+    born = date(2024, 7, 10)  # 28 months old on NOW
+    facts = ProfileFacts(None, "Lucía", born, "F", 28)
+    notes = [Note("weight", 3.2, "kg", datetime(2024, 7, 10, 12, tzinfo=LOCAL_TZ), "x",
+                  timed=False),
+             Note("weight", 12.4, "kg", _at(0, 10), "x")]
+    r = summarize("weight", notes, days=None, now=NOW, locale="es", facts=facts)
+    assert "- hoy: 12,4 kg" in r.text and "Percentil OMS" not in r.text
+
+
+def test_two_weighings_on_one_day_say_one_percentile():
+    """«Percentil OMS: 41 hoy, 50 hoy.» was the line for a weight at the health
+    centre and another at home the same day: two numbers and no way to tell which
+    is which. One day, one percentile, the later weighing's."""
+    import re
+
+    notes = [Note("weight", 6.2, "kg", _at(0, 9), "x"), Note("weight", 6.4, "kg", _at(0, 17), "x")]
+    r = summarize("weight", notes, days=None, now=NOW, locale="es", facts=LUCIA)
+    assert len(re.findall(r"\bhoy\b", r.text.split("Percentil OMS: ")[1])) == 1
+    assert re.search(r"Percentil OMS: \d+ hoy\.$", r.text)
+
+
+@pytest.mark.parametrize("first, last, line", [
+    # 4 g in 13 days: nothing at the two decimals a scale reads. Was «-0 kg ... (-0 g al día)».
+    (7.0, 6.996, "Desde el 08/11: 0 kg en 13 días (0 g al día)."),
+    (7.0, 7.0, "Desde el 08/11: 0 kg en 13 días (0 g al día)."),
+    (7.0, 6.9, "Desde el 08/11: -0,1 kg en 13 días (-8 g al día)."),
+    (7.0, 7.26, "Desde el 08/11: +0,26 kg en 13 días (+20 g al día)."),
+])
+def test_a_change_that_rounds_to_nothing_has_no_sign(first, last, line):
+    """A minus in front of a zero tells a mother her baby lost weight, and how
+    much: none. The sign goes with a figure only when the figure is not zero."""
+    notes = [Note("weight", first, "kg", _at(13, 10), "x"),
+             Note("weight", last, "kg", _at(0, 10), "x")]
+    r = summarize("weight", notes, days=None, now=NOW, locale="es")
+    assert line in r.text
+
+
 def test_a_day_she_named_without_an_hour_reads_without_one():
     """«el 12 tuvo 38,5» (agent/record, 2026-11-24) is kept at midday with timed
     false: her notes read back say the day, never a 12:00 she did not say."""
@@ -161,6 +233,9 @@ def test_a_day_she_named_without_an_hour_reads_without_one():
     assert "- el 12/11, 38,5 °C" in r.text
     assert "La más alta: 38,5 °C, el 12/11." in r.text
     assert "12:00" not in r.text and "- hoy a las 07:00, 37,9 °C" in r.text
+    # The chart is read too: its point said «12/11 12:00» while the text above
+    # it said the day alone (the review of 2026-12-14; only r.text was asserted).
+    assert [p["label"] for p in r.card["payload"]["points"]] == ["12/11", "21/11 07:00"]
 
 
 def test_nothing_noted_says_so_and_offers_the_last_one():
@@ -246,6 +321,38 @@ async def _report_weight(user_id, profile_id, name, value, unit, day):
         await session.commit()
 
 
+async def _report_values(user_id, profile_id, names, *, value=11.0, unit="g/dL"):
+    """One report holding many values that are not weights (a long lab panel)."""
+    from adelia.db import AsyncSessionLocal
+    from adelia.models import Document, Entity
+
+    async with AsyncSessionLocal() as session:
+        doc_id = uuid.uuid4()
+        session.add(Document(id=doc_id, user_id=user_id, profile_id=profile_id, source="web",
+                             mime_type="application/pdf", s3_key=f"users/{user_id}/{doc_id}.pdf",
+                             raw_text="analítica", processed_at=datetime.now(LOCAL_TZ)))
+        await session.flush()
+        session.add_all([
+            Entity(user_id=user_id, profile_id=profile_id, document_id=doc_id,
+                   entity_type="observation", name=name, value={"value": value, "unit": unit},
+                   event_date=date(2026, 10, 1), status="final",
+                   provenance="extracted_from_clinician_doc")
+            for name in names
+        ])
+        await session.commit()
+
+
+class _Clock(datetime):
+    """The module's `datetime`, stopped at NOW: a test that seeds «a second ago»
+    on the real clock and asserts «hoy» fails in the seconds after Madrid's
+    midnight (the review of 2026-12-14), and one seeded «yesterday» at the
+    spring clock change lands on the wrong day."""
+
+    @classmethod
+    def now(cls, tz=None):
+        return NOW if tz is None else NOW.astimezone(tz)
+
+
 @pg
 async def test_a_sibling_notes_never_answer():
     from adelia.services.scope import Scope
@@ -272,10 +379,20 @@ async def test_the_weight_curve_starts_at_birth_from_her_report():
 
     user_id = await make_user()
     lucia = await _child(user_id, "Lucía")
+    adel = await _child(user_id, "Adel", dob=date(2025, 1, 15), default=False)
     facts = ProfileFacts(lucia.id, "Lucía", lucia.date_of_birth, "F", 4)
     await _report_weight(user_id, lucia.id, "Peso al nacer", 3200, "g", date(2026, 10, 1))
     await _report_weight(user_id, lucia.id, "Peso", 5.1, "kg", date(2026, 10, 1))
     await _report_weight(user_id, lucia.id, "Peso percentil", 50, "p", date(2026, 10, 1))
+    # One guard each (the review of 2026-12-14: the seed above is refused twice,
+    # by its unit and by its range, so neither guard was proven). A percentile
+    # in range, kept out by its unit alone; her mother's weight, by the range
+    # alone; and a percentile with no unit at all, which was drawn as 15 kg.
+    await _report_weight(user_id, lucia.id, "Peso percentil", 15, "p", date(2026, 10, 1))
+    await _report_weight(user_id, lucia.id, "Peso materno", 62, "kg", date(2026, 10, 1))
+    await _report_weight(user_id, lucia.id, "Peso percentil", 15, None, date(2026, 10, 1))
+    # Her brother's report, in the same account: never on her curve.
+    await _report_weight(user_id, adel.id, "Peso", 9.9, "kg", date(2026, 10, 15))
     await _note(user_id, lucia.id, "weight", 5.1, "kg", datetime(2026, 10, 1, 9, tzinfo=LOCAL_TZ))
     await _note(user_id, lucia.id, "weight", 6.2, "kg", _at(3, 10))
 
@@ -285,7 +402,109 @@ async def test_the_weight_curve_starts_at_birth_from_her_report():
     assert "- 10/07: 3,2 kg (informe)" in text
     assert text.count("5,1 kg") == 1  # her note and the report, the same day: once
     assert "50 kg" not in text
+    assert "15 kg" not in text and "62 kg" not in text and "9,9 kg" not in text
     assert [p["value"] for p in readings[0].card["payload"]["points"]] == [3.2, 5.1, 6.2]
+
+
+@pg
+async def test_a_report_filed_under_no_child_is_on_no_childs_curve():
+    """An Apple Health or CCD import, or an upload from before profiles, carries
+    no child (profile_id NULL), and the scoped read took it for every child
+    (services/scope keeps those rows visible on purpose). On a growth curve that
+    meant the same «Peso al nacer» drawn on both siblings, each at her own date
+    of birth and with her own WHO percentile, and a 7,7 kg of nobody knows whom
+    in the middle of both lines. A number on the wrong child's curve is worse
+    than a missing point: the curve takes only the reports filed under her."""
+    from adelia.services.scope import Scope
+    from tests.db_helpers import make_user
+
+    user_id = await make_user()
+    nora = await _child(user_id, "Nora")
+    adel = await _child(user_id, "Adel", dob=date(2025, 1, 15), default=False)
+    await _report_weight(user_id, None, "Peso al nacer", 3100, "g", date(2026, 9, 1))
+    await _report_weight(user_id, None, "Peso", 7.7, "kg", date(2026, 9, 1))
+    await _report_weight(user_id, nora.id, "Peso", 5.1, "kg", date(2026, 10, 1))
+    await _note(user_id, nora.id, "weight", 6.2, "kg", _at(3, 10))
+    await _note(user_id, adel.id, "weight", 11.4, "kg", _at(5, 10))
+
+    async def curve(child):
+        facts = ProfileFacts(child.id, child.display_name, child.date_of_birth, "F", None)
+        (reading,) = await diary.read_notes(Scope(user_id, child.id), NotesAsk(("weight",)),
+                                            now=NOW, locale="es", facts=facts)
+        return reading
+
+    noras, adels = await curve(nora), await curve(adel)
+    assert [p["value"] for p in noras.card["payload"]["points"]] == [5.1, 6.2]
+    assert adels.card is None and "- 16/11: 11,4 kg" in adels.text
+    for reading in (noras, adels):
+        assert "3,1 kg" not in reading.text and "7,7 kg" not in reading.text
+    # A read with no child at all is the whole account, as before profiles.
+    (whole,) = await diary.read_notes(Scope(user_id, None), NotesAsk(("weight",)),
+                                      now=NOW, locale="es")
+    assert "7,7 kg (informe)" in whole.text
+
+
+@pg
+async def test_the_same_weight_in_three_reports_is_one_point():
+    """The discharge report, the first check-up and the health booklet all say
+    3,2 kg at birth. Reports were deduplicated against her notes and not against
+    each other: three lines «10/07: 3,2 kg (informe)» and three points at x=0."""
+    from adelia.services.scope import Scope
+    from tests.db_helpers import make_user
+
+    user_id = await make_user()
+    lucia = await _child(user_id, "Lucía")
+    facts = ProfileFacts(lucia.id, "Lucía", lucia.date_of_birth, "F", 4)
+    await _report_weight(user_id, lucia.id, "Peso al nacer", 3200, "g", date(2026, 7, 12))
+    await _report_weight(user_id, lucia.id, "Peso al nacimiento", 3.2, "kg", date(2026, 8, 10))
+    await _report_weight(user_id, lucia.id, "Peso al nacer", 3.2, "kg", date(2026, 10, 1))
+    await _note(user_id, lucia.id, "weight", 6.2, "kg", _at(3, 10))
+
+    (reading,) = await diary.read_notes(Scope(user_id, lucia.id), NotesAsk(("weight",)),
+                                        now=NOW, locale="es", facts=facts)
+    assert reading.text.count("3,2 kg (informe)") == 1
+    assert [p["value"] for p in reading.card["payload"]["points"]] == [3.2, 6.2]
+
+
+@pg
+async def test_a_report_weight_from_before_she_was_born_is_left_out():
+    """«Peso fetal estimado: 2,9 kg» in the last ultrasound report is a weight by
+    its name, and it opened the curve: «Desde el 20/05: +3,3 kg en 182 días» for
+    a baby born on 10 July."""
+    from adelia.services.scope import Scope
+    from tests.db_helpers import make_user
+
+    user_id = await make_user()
+    lucia = await _child(user_id, "Lucía")
+    facts = ProfileFacts(lucia.id, "Lucía", lucia.date_of_birth, "F", 4)
+    await _report_weight(user_id, lucia.id, "Peso fetal estimado", 2.9, "kg", date(2026, 5, 20))
+    await _report_weight(user_id, lucia.id, "Peso al nacer", 3.2, "kg", date(2026, 7, 12))
+    await _note(user_id, lucia.id, "weight", 6.2, "kg", _at(3, 10))
+
+    (reading,) = await diary.read_notes(Scope(user_id, lucia.id), NotesAsk(("weight",)),
+                                        now=NOW, locale="es", facts=facts)
+    assert "2,9 kg" not in reading.text and "Desde el 10/07" in reading.text
+    assert [p["value"] for p in reading.card["payload"]["points"]] == [3.2, 6.2]
+
+
+@pg
+async def test_her_weights_are_read_whatever_else_her_reports_hold():
+    """The read took 500 `observation` entities in no order and looked for the
+    weights among them afterwards. A baby with a few long lab panels has more
+    than 500, and which of her weights made the curve was up to the database."""
+    from adelia.services.scope import Scope
+    from tests.db_helpers import make_user
+
+    user_id = await make_user()
+    lucia = await _child(user_id, "Lucía")
+    facts = ProfileFacts(lucia.id, "Lucía", lucia.date_of_birth, "F", 4)
+    await _report_values(user_id, lucia.id, [f"Hemoglobina {i}" for i in range(520)])
+    await _report_weight(user_id, lucia.id, "Peso al nacer", 3200, "g", date(2026, 7, 12))
+    await _report_weight(user_id, lucia.id, "Peso", 5.1, "kg", date(2026, 10, 1))
+
+    (reading,) = await diary.read_notes(Scope(user_id, lucia.id), NotesAsk(("weight",)),
+                                        now=NOW, locale="es", facts=facts)
+    assert [p["value"] for p in reading.card["payload"]["points"]] == [3.2, 5.1]
 
 
 @pg
@@ -295,17 +514,23 @@ async def test_the_tool_reads_the_same_notes_for_the_model():
 
     user_id = await make_user()
     nora = await _child(user_id, "Nora")
+    adel = await _child(user_id, "Adel", default=False)
     facts = ProfileFacts(nora.id, "Nora", nora.date_of_birth, "F", 4)
-    now = datetime.now(LOCAL_TZ)
-    await _note(user_id, nora.id, "temperature", 38.1, "°C", now - timedelta(seconds=2))
-    await _note(user_id, nora.id, "temperature", 38.6, "°C", now - timedelta(seconds=1))
+    await _note(user_id, nora.id, "temperature", 38.1, "°C", NOW - timedelta(seconds=2))
+    await _note(user_id, nora.id, "temperature", 38.6, "°C", NOW - timedelta(seconds=1))
+    # Her brother's fever, higher and later: «la más alta» if the tool read both.
+    await _note(user_id, adel.id, "temperature", 40.1, "°C", NOW - timedelta(seconds=1))
 
-    out = await execute_tool("consultar_anotaciones", {"kind": "temperature", "days": 1},
-                             user_id=user_id, profile_id=nora.id, locale="es", facts=facts)
-    assert "38,6 °C" in out.text and "La más alta: 38,6 °C" in out.text
-    assert out.card is not None and out.card["type"] == "trend"
-    unknown = await execute_tool("consultar_anotaciones", {"kind": "baños"},
+    with patch("adelia.agent.executor.datetime", _Clock):
+        out = await execute_tool("consultar_anotaciones", {"kind": "temperature", "days": 1},
                                  user_id=user_id, profile_id=nora.id, locale="es", facts=facts)
+        unknown = await execute_tool("consultar_anotaciones", {"kind": "baños"},
+                                     user_id=user_id, profile_id=nora.id, locale="es",
+                                     facts=facts)
+    assert "38,6 °C" in out.text and "La más alta: 38,6 °C" in out.text
+    assert "40,1" not in out.text
+    assert out.card is not None and out.card["type"] == "trend"
+    assert [p["value"] for p in out.card["payload"]["points"]] == [38.1, 38.6]
     assert unknown.card is None and "desconocido" in unknown.text
 
 
@@ -325,18 +550,52 @@ async def test_the_agent_answers_from_her_notes_without_a_model():
 
     user_id = await make_user()
     nora = await _child(user_id, "Nora")
-    now = datetime.now(LOCAL_TZ)
-    await _note(user_id, nora.id, "feed", 130, "ml", now - timedelta(days=1))
-    await _note(user_id, nora.id, "feed", 110, "ml", now - timedelta(seconds=2))
-    await _note(user_id, nora.id, "feed", 90, "ml", now - timedelta(seconds=1))
+    await _family_feeds(user_id, nora)
 
-    with patch("adelia.agent.orchestrator.get_provider", _exploding_provider):
+    with patch("adelia.agent.orchestrator.get_provider", _exploding_provider), \
+         patch("adelia.agent.graph.datetime", _Clock):
         events = [e async for e in run_turn(user_id=user_id, profile_id=nora.id,
                                             message="¿Cuántas tomas lleva esta semana?")]
     text = "".join(e.content or "" for e in events if e.type == "token")
     assert "- hoy: 2 tomas, 200 ml" in text
     assert "- ayer: 1 toma, 130 ml" in text
+    assert "250" not in text and "300" not in text
     trend = [e.card for e in events if e.type == "card"]
     assert len(trend) == 1 and trend[0]["type"] == "trend"
+    assert [p["value"] for p in trend[0]["payload"]["points"]] == [130, 200]
     assert events[-1].type == "final"
     assert events[-1].citations == [] and events[-1].evidence_citations == []
+
+
+async def _family_feeds(user_id, nora):
+    """Nora's three feeds and, in the same account, her brother's two: more ml
+    than hers on both days, so a read that took the whole account changes every
+    number the tests below assert."""
+    adel = await _child(user_id, "Adel", default=False)
+    await _note(user_id, nora.id, "feed", 130, "ml", NOW - timedelta(days=1))
+    await _note(user_id, nora.id, "feed", 110, "ml", NOW - timedelta(seconds=2))
+    await _note(user_id, nora.id, "feed", 90, "ml", NOW - timedelta(seconds=1))
+    await _note(user_id, adel.id, "feed", 300, "ml", NOW - timedelta(days=1, seconds=5))
+    await _note(user_id, adel.id, "feed", 250, "ml", NOW - timedelta(seconds=3))
+    return adel
+
+
+@pg
+async def test_a_turn_that_names_no_child_reads_the_default_one_never_both():
+    """The tool's own docstring (agent/executor._notes_tool): a turn with no
+    explicit child reads the default child's notes, never both. No test sent a
+    turn without a child to an account with two."""
+    from adelia.agent.orchestrator import run_turn
+    from tests.db_helpers import make_user
+
+    user_id = await make_user()
+    nora = await _child(user_id, "Nora")  # the default child
+    await _family_feeds(user_id, nora)
+
+    with patch("adelia.agent.orchestrator.get_provider", _exploding_provider), \
+         patch("adelia.agent.graph.datetime", _Clock):
+        events = [e async for e in run_turn(user_id=user_id, profile_id=None,
+                                            message="¿Cuántas tomas lleva esta semana?")]
+    text = "".join(e.content or "" for e in events if e.type == "token")
+    assert "- hoy: 2 tomas, 200 ml" in text and "- ayer: 1 toma, 130 ml" in text
+    assert "250" not in text and "300" not in text

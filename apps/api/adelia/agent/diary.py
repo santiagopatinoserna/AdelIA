@@ -23,7 +23,9 @@ What this module keeps:
 * Her whole record. A weight also comes from her reports (the `observation`
   entities the extractor read), so the curve starts at birth when the
   discharge report is in, not at the first weight she typed.
-* Scoped like every read (services/scope): a sibling's notes never answer.
+* Scoped like every read (services/scope): a sibling's notes never answer. A
+  report's weight is held to more than that: it must be filed under this very
+  child, because a number on the wrong child's curve is worse than a gap.
 
 Two doors: `parse_question` reads the common questions by rule and the agent
 answers them with no model (agent/orchestrator._track); the
@@ -244,9 +246,14 @@ def _note(row) -> Note:
 
 
 _WEIGHT_NAME = re.compile(r"^(?:peso|weight|poids)\b")
+#: The same test as a SQL prefix, so the cap below counts weights and not every
+#: value of every lab panel. `_WEIGHT_NAME` still decides, on the folded name.
+_WEIGHT_PREFIXES = ("peso", "weight", "poids")
 _AT_BIRTH = re.compile(r"\b(?:nacer|nacimiento|birth|naissance)\b")
 _KG_UNITS = {"kg", "kgs", "kilo", "kilos", "kilogramos", "kilograms"}
 _G_UNITS = {"g", "gr", "grs", "gramos", "grams", "grammes"}
+#: Weights read from her reports for one curve: far more than a baby has.
+MAX_REPORT_WEIGHTS = 500
 
 
 async def _report_weights(session, scope: Scope, facts: ProfileFacts, since: datetime | None,
@@ -257,16 +264,37 @@ async def _report_weights(session, scope: Scope, facts: ProfileFacts, since: dat
     discharge report read at two months must not put 3,2 kg at two months.
     A value that is not a plausible baby weight in kg or g (a percentile, a
     weight-for-age ratio) is left out rather than drawn.
+
+    Stricter than `Scope.where` on whose report it is (review of 2026-12-14).
+    A scoped read also returns rows filed under no profile, which is right for
+    a list of documents and wrong for a growth curve: an Apple Health or CCD
+    import (always profile_id NULL) put the same weight on both siblings'
+    curves, and its «Peso al nacer» was dated at each one's own birth and given
+    each one's WHO percentile. With a child in the scope only her own reports
+    count. With none (an account from before profiles) it is the whole account,
+    as it always was.
+
+    A weight from before she was born (an estimated fetal weight in the last
+    ultrasound) is not hers to plot either: it opened the curve two months
+    early. And the name is filtered and the rows ordered in SQL: the read used
+    to take 500 `observation` entities in whatever order the table gave them
+    and look for weights afterwards, so past 500 lab values the weights that
+    made the curve were an accident.
     """
     import sqlalchemy as sa
 
     from adelia.models import Entity
 
+    whose = ([Entity.user_id == scope.user_id, Entity.profile_id == scope.profile_id]
+             if scope.profile_id is not None else scope.where(Entity))
+    folded = sa.func.lower(sa.func.ltrim(Entity.name))
     rows = (await session.execute(
         sa.select(Entity.name, Entity.value, Entity.event_date)
-        .where(*scope.where(Entity), Entity.entity_type == "observation",
-               Entity.deleted_at.is_(None))
-        .limit(500)
+        .where(*whose, Entity.entity_type == "observation", Entity.deleted_at.is_(None),
+               sa.or_(*(folded.like(f"{prefix}%") for prefix in _WEIGHT_PREFIXES)))
+        # The newest are kept, as for her notes (MAX_ROWS); the id settles ties.
+        .order_by(Entity.event_date.desc().nulls_last(), Entity.id)
+        .limit(MAX_REPORT_WEIGHTS)
     )).all()
     out: list[Note] = []
     for name, value, day in rows:
@@ -280,6 +308,8 @@ async def _report_weights(session, scope: Scope, facts: ProfileFacts, since: dat
             day = facts.date_of_birth
         if day is None:
             continue
+        if facts.date_of_birth is not None and day < facts.date_of_birth:
+            continue
         at = datetime.combine(day, time(12, 0), tzinfo=tz)
         if since is not None and at < since:
             continue
@@ -288,9 +318,14 @@ async def _report_weights(session, scope: Scope, facts: ProfileFacts, since: dat
 
 
 def _kg(value) -> float | None:
+    """A report's value as kilos, or None when it is not a weight we can plot.
+
+    The unit must be there and be one of weight. It used to default to kg, so
+    «Peso percentil: 15» with no unit (in range for a baby) was drawn as 15 kg.
+    """
     if not isinstance(value, dict):
         return None
-    raw, unit = value.get("value"), str(value.get("unit") or "kg").strip().lower().rstrip(".")
+    raw, unit = value.get("value"), str(value.get("unit") or "").strip().lower().rstrip(".")
     try:
         number = float(str(raw).replace(",", "."))
     except (TypeError, ValueError):
@@ -304,9 +339,19 @@ def _kg(value) -> float | None:
 
 
 def _merge(noted: list[Note], reported: list[Note], now: datetime) -> list[Note]:
-    """Her weights and her reports' in one curve; the same weight the same day once."""
+    """Her weights and her reports' in one curve; the same weight the same day once.
+
+    Once whoever says it: her note wins over a report, and of three reports that
+    repeat the birth weight (discharge, first check-up, health booklet) one
+    stays. They were only compared with her notes, never with each other.
+    """
     seen = {(_local_day(n, now), round(n.value or 0, 2)) for n in noted}
-    extra = [r for r in reported if (_local_day(r, now), round(r.value or 0, 2)) not in seen]
+    extra: list[Note] = []
+    for r in sorted(reported, key=lambda n: n.observed_at):
+        key = (_local_day(r, now), round(r.value or 0, 2))
+        if key not in seen:
+            seen.add(key)
+            extra.append(r)
     return sorted([*noted, *extra], key=lambda n: n.observed_at)
 
 
@@ -496,7 +541,11 @@ def _daily(kind: str, notes: list[Note], title: str, now: datetime, lang: str) -
     for day in sorted(by_day):
         text, value = _DAY_TOTAL[kind](by_day[day], lang, unit)
         lines.append(f"- {_day_word(day, now, lang)}{_COLON[lang]}{text}")
-        if value:
+        # None: nothing of the chart's unit that day (only minutes at the breast
+        # on a chart of ml), so no bar. A zero she noted («0 cacas») is a bar:
+        # it was dropped with the days that had nothing, and the chart closed
+        # the gap as if the day had not been.
+        if value is not None:
             points.append({"label": _short_date(day, now), "value": round(value, 2), "text": text})
     lines.reverse()
     body = [f"**{title}**", *_lines(lines, lang), "", _last_line(notes[-1], now, lang)]
@@ -512,7 +561,9 @@ def _chart_unit(kind: str, notes: list[Note]) -> str:
     return "count"
 
 
-def _feed_day(notes: list[Note], lang: str, unit: str) -> tuple[str, float]:
+def _feed_day(notes: list[Note], lang: str, unit: str) -> tuple[str, float | None]:
+    """A day's feeds as text, and the day's value on the chart: None when the day
+    holds nothing of the chart's unit."""
     count = sum(int(n.value) if n.unit == "count" and n.value else 1 for n in notes)
     one, many = _FEEDS[lang]
     parts = [f"{count} {one if count == 1 else many}"]
@@ -521,10 +572,12 @@ def _feed_day(notes: list[Note], lang: str, unit: str) -> tuple[str, float]:
         if total:
             word = record._UNIT_WORD[lang].get(u, u)
             parts.append(f"{record._number(total, lang)} {word}")
-    return ", ".join(parts), (totals["ml"] if unit == "ml" else count)
+    if unit == "ml":
+        return ", ".join(parts), (totals["ml"] or None)
+    return ", ".join(parts), count
 
 
-def _sleep_day(notes: list[Note], lang: str, unit: str) -> tuple[str, float]:
+def _sleep_day(notes: list[Note], lang: str, unit: str) -> tuple[str, float | None]:
     hours = sum(n.value or 0 for n in notes if n.unit == "h")
     hours += sum(n.value or 0 for n in notes if n.unit == "min") / 60
     awake = sum(n.value or 0 for n in notes if n.unit == "h_awake")
@@ -533,10 +586,12 @@ def _sleep_day(notes: list[Note], lang: str, unit: str) -> tuple[str, float]:
         parts.append(f"{record._number(round(hours, 1), lang)} h")
     if awake:
         parts.append(f"{record._number(awake, lang)} {record._UNIT_WORD[lang]['h_awake']}")
-    return ", ".join(parts), round(hours, 1)
+    # Hours awake are not hours slept: a day with only those has no sleep to draw.
+    return ", ".join(parts), (round(hours, 1) or None)
 
 
-def _count_day(notes: list[Note], lang: str, unit: str) -> tuple[str, float]:
+def _count_day(notes: list[Note], lang: str, unit: str) -> tuple[str, float | None]:
+    """Stools or wet nappies of a day. Zero is a count she noted, not an absence."""
     count = sum(n.value if n.value is not None else 1 for n in notes)
     return record._number(count, lang), count
 
@@ -551,11 +606,21 @@ def _temperatures(notes: list[Note], title: str, now: datetime, lang: str) -> Re
     if len(readings) > 1:
         top = max(readings, key=lambda n: (n.value, n.observed_at))
         body += ["", f"{_HIGHEST[lang]}{_value(top, lang)}, {_when(top, now, lang)}."]
-    points = [{"label": f"{_short_date(_local_day(n, now), now)} "
-                        f"{n.observed_at.astimezone(now.tzinfo):%H:%M}",
-               "value": n.value, "text": _value(n, lang), "x": _days_after(readings[0], n)}
-              for n in readings]
+    points = [{"label": _point_label(n, now), "value": n.value, "text": _value(n, lang),
+               "x": _days_after(readings[0], n)} for n in readings]
     return Reading("temperature", "\n".join(body), _trend(title, "°C", "line", points))
+
+
+def _point_label(note: Note, now: datetime) -> str:
+    """«21/11 07:00», or «12/11» for a day she named without an hour.
+
+    Such a reading is stored at midday (record.MIDDAY) and the chart printed
+    that as hers, «12/11 12:00», right under a text that said the day alone.
+    """
+    day = _short_date(_local_day(note, now), now)
+    if not note.timed:
+        return day
+    return f"{day} {note.observed_at.astimezone(now.tzinfo):%H:%M}"
 
 
 def _weights(notes: list[Note], title: str, now: datetime, lang: str,
@@ -570,15 +635,18 @@ def _weights(notes: list[Note], title: str, now: datetime, lang: str,
     tail: list[str] = []
     if len(weights) > 1 and span >= 1:
         diff = (last.value or 0.0) - (first.value or 0.0)
-        sign = "+" if diff >= 0 else "-"
-        grams = round(abs(diff) * 1000 / span)
+        kilos = _signed(diff, record._number(abs(diff), lang))
+        grams = _signed(diff, str(round(abs(diff) * 1000 / span)))
         per_day = {"es": "al día", "en": "a day", "fr": "par jour"}[lang]
         in_word = {"es": "en", "en": "in", "fr": "en"}[lang]
         tail.append(
-            f"{_since(first_day, now, lang)}{_COLON[lang]}{sign}{record._number(abs(diff), lang)} kg "
-            f"{in_word} {_plural_days(span, lang)} ({sign}{grams} g {per_day})."
+            f"{_since(first_day, now, lang)}{_COLON[lang]}{kilos} kg "
+            f"{in_word} {_plural_days(span, lang)} ({grams} g {per_day})."
         )
-    percentiles = _percentiles([first, last] if len(weights) > 1 else [last], facts, now)
+    # Two weighings the same day (the health centre's scale and hers) said two
+    # percentiles with the same day word, «41 hoy, 50 hoy»: one day, one
+    # percentile, the later weighing's.
+    percentiles = _percentiles([first, last] if first_day != last_day else [last], facts, now)
     # The latest weighing decides whether the line is said at all: a lone
     # percentile at birth next to today's weight would read as today's.
     if percentiles and percentiles[-1][1] == last_day:
@@ -589,6 +657,15 @@ def _weights(notes: list[Note], title: str, now: datetime, lang: str,
     points = [{"label": _short_date(_local_day(n, now), now), "value": n.value,
                "text": _value(n, lang), "x": _days_after(first, n)} for n in weights]
     return Reading("weight", "\n".join(body), _trend(title, "kg", "line", points))
+
+
+def _signed(change: float, figure: str) -> str:
+    """«+0,3», «-0,1», and a bare «0». A change that rounds to nothing has no
+    direction: 7,000 to 6,996 kg read «-0 kg (-0 g al día)», a minus sign that
+    tells a mother her baby lost weight in front of a number that says none."""
+    if figure == "0":
+        return figure
+    return ("+" if change >= 0 else "-") + figure
 
 
 def _days_after(first: Note, note: Note) -> float:
