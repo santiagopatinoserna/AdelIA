@@ -97,8 +97,38 @@ Otros comandos: `list` (las copias en GitHub), `check --max-age-hours 30` (lo us
 6. RGPD: la copia es de una fecha. Si alguien borró su cuenta o un documento después, vuelve a
    estar: hay que volver a borrarlo antes de abrir el servicio.
 
+## Cuándo una copia no se publica ni se borra nada
+
+Desde la revisión del 14 de diciembre de 2026 el script se para antes de publicar o de podar en
+estos casos, y lo dice en el diario (`journalctl -u adelia-backup`):
+
+- **El almacenamiento no devuelve ningún archivo y la base cita alguno** (cubo vacío tras recrear
+  el volumen de MinIO, `S3_BUCKET` cambiado, una restauración sin el `import`). Antes se publicaba
+  una copia con cero archivos, con código 0, y la poda borraba las que sí los tenían. Un archivo
+  suelto que falte no para la copia: se cuenta como ausente.
+- **Hay una copia con fecha más de una hora en el futuro**: uno de los relojes está mal y todas
+  las edades se miden contra un reloj. No se poda nada hasta que alguien borre esa copia o el
+  tiempo la alcance. `check` falla mientras tanto.
+- **Otra copia está en marcha** en la misma máquina (cerrojo en el directorio de trabajo).
+- **`ADELIA_BACKUP_KEEP_DAYS` no es un número de días, 1 o más.**
+
+Parada con `systemctl stop`, un reinicio o el límite de 6 h (SIGTERM, SIGHUP), la copia borra
+antes sus archivos en claro. Lo que deje una muerte sin aviso (SIGKILL, un corte de luz) lo borra
+la copia siguiente al empezar.
+
+Cada copia lleva en sus notas cuántos originales contiene y cuántos faltaban en el
+almacenamiento, y `check` lo imprime: `ok: adelia-..., hace 3 h; 412 originales, 0 ausentes en el
+almacenamiento`. Un salto en los ausentes es el almacenamiento perdiendo archivos.
+
+`blob_archive.py` sale con código 3 cuando no puede hablar con el almacenamiento, y escribe solo
+el tipo de error, nunca una clave ni un nombre de archivo. `--bucket ""` se rechaza: vacío era el
+cubo de la aplicación.
+
 ## Vigilancia
 
 `scripts/monitor-adelia.sh` (el monitor del Mac) comprueba una vez por hora que la última copia de
 GitHub tiene menos de 30 h y avisa por Telegram una vez cuando no, y otra cuando vuelve a haberla.
 Necesita `ADELIA_BACKUP_REPO` y `gh` en el PATH del plist (`scripts/com.godi.adelia-monitor.plist`).
+Si durante seis comprobaciones seguidas no consigue preguntar a GitHub (sin red, `gh` sin sesión,
+`python3` fuera del PATH de launchd) también avisa, y repite cada seis: antes se callaba para
+siempre y un monitor muerto no decía nada el día que las copias paraban.
