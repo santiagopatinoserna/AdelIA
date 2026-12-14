@@ -173,6 +173,40 @@ async def test_resolve_profile_id_falls_back_to_default():
         assert resolved == default.id
 
 
+@pytest.mark.skipif(not PG_AVAILABLE, reason="PG required")
+@pytest.mark.asyncio
+async def test_children_and_no_default_resolve_to_the_oldest_never_to_the_whole_account():
+    """None is "the whole account" to every reader. Two children created with no
+    default (the API allows it, the web never does) used to resolve to None, and
+    Historial, the Hoy card and the agent then read both children as one."""
+    from datetime import datetime, timedelta, timezone
+
+    from adelia.db import AsyncSessionLocal
+    from adelia.enrichment import profile_service
+    from adelia.models import Profile
+
+    user_id, nobody = await make_user(), await make_user()
+    now = datetime.now(timezone.utc)
+    async with AsyncSessionLocal() as session:
+        nora = Profile(user_id=user_id, display_name="Nora", relationship="child",
+                       created_at=now - timedelta(days=30))
+        adel = Profile(user_id=user_id, display_name="Adel", relationship="child",
+                       created_at=now - timedelta(days=2))
+        gone = Profile(user_id=user_id, display_name="Antes", relationship="child",
+                       created_at=now - timedelta(days=90), deleted_at=now)
+        session.add_all([nora, adel, gone])
+        await session.commit()
+        resolve = profile_service.resolve_profile_id
+        assert await resolve(session, user_id=user_id, profile_id=None) == nora.id
+        facts = await profile_service.get_profile_facts(session, user_id=user_id)
+        assert (facts.profile_id, facts.display_name) == (nora.id, "Nora")
+        # A default still wins, and an account with no profile is still None.
+        await profile_service.set_default_profile(session, profile_id=adel.id, user_id=user_id)
+        await session.commit()
+        assert await resolve(session, user_id=user_id, profile_id=None) == adel.id
+        assert await resolve(session, user_id=nobody, profile_id=None) is None
+
+
 def test_profile_create_dataclass():
     """ProfileCreate is the input shape — verify it accepts expected fields."""
     p = ProfileCreate(display_name="Test", relationship="child", sex="F")

@@ -251,22 +251,32 @@ async def resolve_profile_id(
 ) -> UUID | None:
     """Resolve a requested profile_id to a real one (with isolation check).
 
-    If profile_id is None, returns the user's default profile id (or None if
-    no default exists yet — v0.1 legacy users may have none).
+    If profile_id is None, returns the user's default profile id, and None only
+    for an account with no profile at all (a v0.1 legacy user).
+
+    An account that has profiles and no default gets its oldest one, never
+    None. None means "the whole account" to every reader (services/scope), so
+    for a mother of two created through the API without a default, GET /history,
+    GET /today and the agent summed both children under no name, and a note
+    was stored with no child and then counted for both, against what each of
+    those docstrings promises. The web never leaves an account in that state
+    (onboarding, delete and the switcher all keep a default); the API can.
+    Review of the #83-#86 stack, 2026-12-14.
     """
     if profile_id is not None:
         p = await get_profile(session, profile_id=profile_id, user_id=user_id)
         return p.id if p else None
 
-    stmt = (
+    live = (
         select(Profile.id)
         .where(Profile.user_id == user_id)
-        .where(Profile.is_default.is_(True))
         .where(Profile.deleted_at.is_(None))
     )
-    result = await session.execute(stmt)
-    row = result.scalar_one_or_none()
-    return row
+    default = (await session.execute(live.where(Profile.is_default.is_(True)))).scalar_one_or_none()
+    if default is not None:
+        return default
+    oldest = await session.execute(live.order_by(Profile.created_at, Profile.id).limit(1))
+    return oldest.scalar_one_or_none()
 
 
 # ---------------------------------------------------------------------------
