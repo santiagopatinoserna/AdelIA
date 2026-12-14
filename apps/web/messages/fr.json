@@ -291,7 +291,6 @@
     "nameLabel": "Prénom du bébé",
     "namePlaceholder": "Adel",
     "dobLabel": "Date de naissance",
-    "dobHint": "Elle sert à calculer l’âge en mois. Sans elle, les règles liées à l’âge ne s’appliquent pas.",
     "sexLabel": "Sexe",
     "sexUnset": "Je préfère ne pas le dire",
     "sexMale": "Garçon",
@@ -304,6 +303,19 @@
     "errorFutureDob": "La date ne peut pas être dans le futur.",
     "errorGeneric": "L’enregistrement n’a pas fonctionné. Réessaie.",
     "privacy": "Conservé uniquement dans ton compte. Tu peux le modifier ou le supprimer quand tu veux."
+  },
+  "birth": {
+    "summary": "À la naissance (facultatif)",
+    "weight": "Poids (g)",
+    "length": "Taille (cm)",
+    "head": "Périmètre crânien (cm)",
+    "weeks": "Semaines d’aménorrhée",
+    "hint": "Ils figurent sur le compte rendu de sortie ou dans le carnet de santé. Ils sont enregistrés à la date de naissance.",
+    "errorWeight": "Le poids de naissance se donne en grammes, entre 300 et 7000.",
+    "errorLength": "La taille de naissance se donne en centimètres, entre 20 et 65.",
+    "errorHead": "Le périmètre crânien de naissance se donne en centimètres, entre 15 et 45.",
+    "errorWeeks": "Les semaines d’aménorrhée vont de 22 à 44, sans décimales.",
+    "errorNeedsDob": "Pour enregistrer les mesures de naissance, il faut la date de naissance."
   },
   "upload": {
     "title": "Importer un document",
@@ -909,6 +921,7 @@
     "profileSwitch": "Profil",
     "growthMarkMonths": "{months, plural, =1 {# mois} other {# mois}}",
     "growthMarkDays": "{days, plural, =1 {# jour} other {# jours}}",
+    "growthMarkCorrected": "{age} · {corrected} d’âge corrigé",
     "citationSourceEvidence": "Preuves cliniques",
     "citationSourceUserData": "De son dossier"
   },

@@ -291,7 +291,6 @@
     "nameLabel": "Nombre del bebé",
     "namePlaceholder": "Adel",
     "dobLabel": "Fecha de nacimiento",
-    "dobHint": "Sirve para calcular la edad en meses. Sin ella, las reglas por edad no se aplican.",
     "sexLabel": "Sexo",
     "sexUnset": "Prefiero no decirlo",
     "sexMale": "Niño",
@@ -304,6 +303,19 @@
     "errorFutureDob": "La fecha no puede estar en el futuro.",
     "errorGeneric": "No se pudo guardar. Inténtalo otra vez.",
     "privacy": "Solo se guarda en tu cuenta. Puedes cambiarlo o borrarlo cuando quieras."
+  },
+  "birth": {
+    "summary": "Datos al nacer (opcional)",
+    "weight": "Peso (g)",
+    "length": "Talla (cm)",
+    "head": "Perímetro craneal (cm)",
+    "weeks": "Semanas de gestación",
+    "hint": "Están en el informe de alta o en la cartilla de salud. Se guardan con la fecha en que nació.",
+    "errorWeight": "El peso al nacer va en gramos, entre 300 y 7000.",
+    "errorLength": "La talla al nacer va en centímetros, entre 20 y 65.",
+    "errorHead": "El perímetro craneal al nacer va en centímetros, entre 15 y 45.",
+    "errorWeeks": "Las semanas de gestación van de 22 a 44, sin decimales.",
+    "errorNeedsDob": "Para guardar lo que midió al nacer hace falta la fecha de nacimiento."
   },
   "upload": {
     "title": "Subir documento",
@@ -909,6 +921,7 @@
     "profileSwitch": "Perfil",
     "growthMarkMonths": "{months, plural, =1 {# mes} other {# meses}}",
     "growthMarkDays": "{days, plural, =1 {# día} other {# días}}",
+    "growthMarkCorrected": "{age} · {corrected} de edad corregida",
     "citationSourceEvidence": "Evidencia clínica",
     "citationSourceUserData": "De su historial"
   },

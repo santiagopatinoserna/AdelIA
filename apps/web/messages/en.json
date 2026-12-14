@@ -291,7 +291,6 @@
     "nameLabel": "Baby's name",
     "namePlaceholder": "Adel",
     "dobLabel": "Date of birth",
-    "dobHint": "Used to work out the age in months. Without it, the age-based rules do not apply.",
     "sexLabel": "Sex",
     "sexUnset": "Prefer not to say",
     "sexMale": "Boy",
@@ -304,6 +303,19 @@
     "errorFutureDob": "The date cannot be in the future.",
     "errorGeneric": "That did not save. Please try again.",
     "privacy": "Kept in your account only. You can change or delete it whenever you like."
+  },
+  "birth": {
+    "summary": "At birth (optional)",
+    "weight": "Weight (g)",
+    "length": "Length (cm)",
+    "head": "Head circumference (cm)",
+    "weeks": "Weeks of gestation",
+    "hint": "They are on the discharge report or in the health booklet. They are saved under the day of birth.",
+    "errorWeight": "The birth weight goes in grams, between 300 and 7000.",
+    "errorLength": "The birth length goes in centimetres, between 20 and 65.",
+    "errorHead": "The head circumference at birth goes in centimetres, between 15 and 45.",
+    "errorWeeks": "The weeks of gestation go from 22 to 44, with no decimals.",
+    "errorNeedsDob": "Saving what was measured at birth needs the date of birth."
   },
   "upload": {
     "title": "Upload document",
@@ -909,6 +921,7 @@
     "profileSwitch": "Profile",
     "growthMarkMonths": "{months, plural, =1 {# month} other {# months}}",
     "growthMarkDays": "{days, plural, =1 {# day} other {# days}}",
+    "growthMarkCorrected": "{age} · {corrected} corrected age",
     "citationSourceEvidence": "Clinical evidence",
     "citationSourceUserData": "From their records"
   },

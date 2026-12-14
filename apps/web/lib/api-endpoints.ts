@@ -99,6 +99,13 @@ export type BabyOnboarding = {
   display_name: string;
   date_of_birth?: string | null;
   sex?: "M" | "F" | "other" | null;
+  /** From the discharge report, all optional (services/birth.py). The three
+   *  measurements become notes dated on the day of birth, which is why the
+   *  API answers 422 to one that comes without `date_of_birth`. */
+  birth_weight_g?: number;
+  birth_length_cm?: number;
+  birth_head_cm?: number;
+  gestational_weeks?: number;
 };
 
 export type BillingStatus = {
