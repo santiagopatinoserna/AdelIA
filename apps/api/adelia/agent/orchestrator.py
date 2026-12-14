@@ -68,6 +68,43 @@ def _system_prompt(locale: str) -> str:
     return agent_system_prompt(locale)
 
 
+def card_child(card_action: dict | None) -> UUID | None:
+    """The child a confirmation card was asked about, as the card carries it."""
+    if not card_action or card_action.get("intent") != "confirm":
+        return None
+    raw = (card_action.get("tool_args") or {}).get("profile_id")
+    try:
+        return UUID(str(raw)) if raw else None
+    except ValueError:
+        return None
+
+
+def turn_child(profile_id: UUID | None, card_action: dict | None) -> UUID | None:
+    """Whose turn this is: the card's child when she is confirming a card, else
+    the child the browser says is active.
+
+    A card used to be saved for whichever child was active at the tap. She
+    notes a feed with Nora active, the card appears, she taps her other child's
+    chip (the thread stays on screen) and confirms: the feed was written on the
+    brother's record, counted in his "Tomas, hoy" and drawn on his chart, and
+    nothing on screen named either child. The same held for a date of birth the
+    agent offered to save (`completar_perfil`), which gates every age rule, and
+    for a briefing. Review of the #83-#86 stack, 2026-12-14.
+    """
+    return card_child(card_action) or profile_id
+
+
+def _for_child(card: dict, profile_id: UUID | None) -> dict:
+    """A confirmation card names its child, so the write cannot change hands.
+    The id comes back from the browser with the rest of the args and is checked
+    like any other profile id (routers/agent.post_turn, `_DbRecordStore.save`)."""
+    if card.get("type") != "confirm" or profile_id is None:
+        return card
+    payload = card.get("payload") or {}
+    args = {**(payload.get("tool_args") or {}), "profile_id": str(profile_id)}
+    return {**card, "payload": {**payload, "tool_args": args}}
+
+
 async def run_turn(*, user_id: UUID, profile_id: UUID | None, message: str,
                    history: list[dict] | None = None, card_action: dict | None = None,
                    locale: str = "es",
@@ -94,6 +131,8 @@ async def run_turn(*, user_id: UUID, profile_id: UUID | None, message: str,
     from adelia.services import chat_orchestrator
 
     messages = sanitize_history(history)
+    # A confirmed card is about the child it was asked about (turn_child).
+    profile_id = turn_child(profile_id, card_action)
     # Who the turn is about, once. Every clinical tool needs the age and the
     # sex, and none of them should open a session to ask (audit 3.5, 3.9).
     facts = await load_profile_facts(user_id=user_id, profile_id=profile_id)
@@ -160,7 +199,7 @@ async def run_turn(*, user_id: UUID, profile_id: UUID | None, message: str,
             if kind == "token":
                 yield AgentEvent(type="token", content=event["content"])
             elif kind == "card":
-                yield AgentEvent(type="card", card=event["card"])
+                yield AgentEvent(type="card", card=_for_child(event["card"], pid))
             elif kind == "tool_call":
                 yield AgentEvent(type="tool_call", tool_name=event["tool_name"])
             elif kind == "status":
@@ -269,6 +308,10 @@ async def _track(state, *, messages: list[dict], user_id: UUID, profile_id: UUID
     yield _result()
 
 
+class ProfileNotHers(Exception):
+    """A write was aimed at a profile that is not a live profile of this account."""
+
+
 class _DbRecordStore:
     """Observations for one child of one account (agent/record, migration 0023)."""
 
@@ -277,9 +320,18 @@ class _DbRecordStore:
 
     async def save(self, draft) -> None:
         from adelia.db import AsyncSessionLocal
+        from adelia.enrichment.profile_service import get_profile
         from adelia.services.observations import add_observation
 
         async with AsyncSessionLocal() as session:
+            # The last door before the row. `run_turn` falls back to the id the
+            # browser sent when the profile did not resolve, and the foreign key
+            # is to profiles.id alone: without this check a note could be filed
+            # under another account's child, or under one she had deleted in
+            # another tab, where no Historial would ever show it again.
+            if self.profile_id is not None and await get_profile(
+                    session, profile_id=self.profile_id, user_id=self.user_id) is None:
+                raise ProfileNotHers(self.profile_id)
             await add_observation(
                 session, user_id=self.user_id, profile_id=self.profile_id, kind=draft.kind,
                 value=draft.value, unit=draft.unit, text=draft.text,

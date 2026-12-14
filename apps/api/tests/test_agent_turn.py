@@ -9,7 +9,7 @@ question with buttons.
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from unittest.mock import patch
 from uuid import uuid4
 from zoneinfo import ZoneInfo
@@ -144,6 +144,103 @@ async def test_confirming_the_card_writes_one_row_for_that_child_and_compares():
     assert [(r.value, r.profile_id, r.source) for r in rows] == [
         (37.2, child.id, "agent"), (37.8, child.id, "agent"),
     ]
+
+
+# --- whose card it is (review of the #83-#86 stack, 2026-12-14) -----------------
+
+
+async def _two_children(user_id):
+    async with AsyncSessionLocal() as session:
+        nora = Profile(user_id=user_id, display_name="Nora", relationship="child",
+                       is_default=True)
+        adel = Profile(user_id=user_id, display_name="Adel", relationship="child")
+        session.add_all([nora, adel])
+        await session.commit()
+        await session.refresh(nora)
+        await session.refresh(adel)
+    return nora, adel
+
+
+async def _noted(user_id):
+    async with AsyncSessionLocal() as session:
+        rows = (await session.execute(
+            sa.select(Observation).where(Observation.user_id == user_id)
+        )).scalars().all()
+    return [(r.kind, r.value, r.profile_id) for r in rows]
+
+
+@pg_only
+async def test_a_card_confirmed_after_she_switched_child_is_saved_for_the_child_it_asked_about():
+    """Nora is active, she notes a feed and the card appears. She taps Adel's chip
+    (the thread stays on screen) and then «Sí». The browser sends Adel as the
+    active child: the feed used to be written on Adel's record, counted in his
+    «Tomas, hoy» and drawn on his chart. The card now names its child and the
+    confirmation is that child's turn."""
+    user_id = await make_user()
+    nora, adel = await _two_children(user_id)
+    with patch("adelia.agent.orchestrator.get_provider", _exploding_provider):
+        events = await _collect(run_turn(user_id=user_id, profile_id=nora.id,
+                                         message="ha tomado 120 ml a las 4"))
+        (card,) = [e.card for e in events if e.type == "card"]
+        assert card["payload"]["tool_args"]["profile_id"] == str(nora.id)
+        action = {"intent": "confirm", "tool_name": card["payload"]["tool_name"],
+                  "tool_args": card["payload"]["tool_args"]}
+        confirmed = await _collect(run_turn(user_id=user_id, profile_id=adel.id, message="",
+                                            card_action=action))
+    assert "".join(e.content for e in confirmed if e.type == "token").startswith("Anotado")
+    assert await _noted(user_id) == [("feed", 120.0, nora.id)]
+
+
+@pg_only
+async def test_a_card_of_the_tool_loop_names_its_child_too():
+    """`completar_perfil` and `generar_briefing` pause on the same kind of card: a
+    date of birth offered for Nora must not be saved on Adel because she switched."""
+    user_id = await make_user()
+    nora, adel = await _two_children(user_id)
+
+    class _AsksToSave:
+        async def stream_step(self, *, system, messages, tools):
+            yield {"type": "tool_call", "id": "t1", "name": "completar_perfil",
+                   "args": {"field": "date_of_birth", "value": "2026-07-10"}}
+
+    # A question about her own data goes to the tool loop, where the model may
+    # offer to save the fact it is missing.
+    with patch("adelia.agent.orchestrator.get_provider", lambda: _AsksToSave()):
+        events = await _collect(run_turn(user_id=user_id, profile_id=nora.id,
+                                         message="¿en qué percentil está?"))
+        (card,) = [e.card for e in events if e.type == "card" and e.card["type"] == "confirm"]
+        assert card["payload"]["tool_args"]["profile_id"] == str(nora.id)
+        action = {"intent": "confirm", "tool_name": "completar_perfil",
+                  "tool_args": card["payload"]["tool_args"]}
+        await _collect(run_turn(user_id=user_id, profile_id=adel.id, message="",
+                                card_action=action))
+    async with AsyncSessionLocal() as session:
+        born = dict((await session.execute(
+            sa.select(Profile.display_name, Profile.date_of_birth)
+            .where(Profile.user_id == user_id))).all())
+    assert born == {"Nora": date(2026, 7, 10), "Adel": None}
+
+
+@pg_only
+async def test_a_note_is_never_written_under_a_profile_that_is_not_hers():
+    """`run_turn` carries on with the id the browser sent when the profile does not
+    resolve, and the foreign key is to profiles.id alone: the row was accepted
+    under another account's child. The writer checks, whatever the door."""
+    user_id, other = await make_user(), await make_user()
+    theirs, _ = await _two_children(other)
+    draft = rec.RecordDraft("feed", 120.0, "ml", datetime.now(MADRID) - timedelta(minutes=5),
+                            "120 ml")
+    for sent, in_card in ((theirs.id, None), (None, theirs.id)):
+        args = rec.draft_args(draft)
+        if in_card is not None:
+            args["profile_id"] = str(in_card)
+        action = {"intent": "confirm", "tool_name": rec.RECORD_TOOL, "tool_args": args}
+        with patch("adelia.agent.orchestrator.get_provider", _exploding_provider):
+            events = await _collect(run_turn(user_id=user_id, profile_id=sent, message="",
+                                             card_action=action))
+        assert [e.type for e in events] == ["error"], (sent, in_card)
+    assert await _noted(user_id) == []
+    assert await _noted(other) == []
 
 
 # --- the thread, through the real wiring (2026-11-09) ----------------------------
