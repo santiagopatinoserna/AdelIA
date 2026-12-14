@@ -19,8 +19,8 @@ from adelia.agent.pediatrics import (
     BELOW_P3,
     calendar_meta,
     due_vaccines,
+    growth_age,
     growth_percentile,
-    months_between,
     resolve_country,
 )
 from adelia.clinical.red_flags import FEVER_AGE_LIMIT_MONTHS, FEVER_THRESHOLD_C
@@ -232,8 +232,20 @@ def _evaluate_lab_tool(args: dict, *, facts: ProfileFacts, locale: str) -> ToolO
     )
 
 
+_OFF_TABLE = "No pude calcular el percentil (fuera de tabla)."
+_BEFORE_TERM = (
+    "Nació antes de término y todavía no ha llegado a la fecha en que se le esperaba: "
+    "las tablas de la OMS empiezan ahí, así que no le doy un percentil. Hasta entonces "
+    "su pediatra usa otras curvas, hechas para prematuros."
+)
+_METRIC_ES = {"weight": "El peso", "height": "La talla", "head": "El perímetro craneal"}
+
+
 def _growth_tool(args: dict, *, facts: ProfileFacts) -> ToolOutcome:
     """Age and sex come from the profile; the model may only fill the gaps.
+
+    Born before 37 weeks, the table is read at her corrected age until she is
+    two, and the answer says so (docs/specs/ADELIA_SIMPLE.md, point 2).
 
     With a date of birth the age is exact, to the day (pediatrics._edges_at):
     the month already completed read a 29-day-old against the newborn row.
@@ -250,18 +262,28 @@ def _growth_tool(args: dict, *, facts: ProfileFacts) -> ToolOutcome:
             "bebé. Guárdalos en su perfil y lo calculo."
         ))
     exact: float = age
+    at = f"{age} meses"
     if facts.date_of_birth is not None and facts.age_months is not None:
-        exact = months_between(facts.date_of_birth, datetime.now(LOCAL_TZ).date())
+        weeks = facts.gestational_weeks
+        read_at = growth_age(facts.date_of_birth, datetime.now(LOCAL_TZ).date(), weeks)
+        if read_at is None:
+            # Born preterm and not yet at the day she was due (pediatrics.growth_age).
+            return ToolOutcome(text=_BEFORE_TERM if weeks is not None else _OFF_TABLE)
+        exact = read_at.months
+        if read_at.corrected:
+            # Said in the answer: the number is not the one her calendar age gives.
+            at = (f"{int(exact)} meses de edad corregida (nació en la semana {weeks}; "
+                  f"por calendario tiene {age})")
     p = growth_percentile(metric=args["metric"], value=args["value"], age_months=exact, sex=sex)
     if p is None:
-        return ToolOutcome(text="No pude calcular el percentil (fuera de tabla).")
-    metric_es = "peso" if args["metric"] == "weight" else "talla"
+        return ToolOutcome(text=_OFF_TABLE)
+    metric_es = _METRIC_ES.get(args["metric"], "talla")
     if p <= BELOW_P3:
-        body = f"El {metric_es} está por debajo del percentil 3 para {age} meses."
+        body = f"{metric_es} está por debajo del percentil 3 para {at}."
     elif p >= ABOVE_P97:
-        body = f"El {metric_es} está por encima del percentil 97 para {age} meses."
+        body = f"{metric_es} está por encima del percentil 97 para {at}."
     else:
-        body = f"El {metric_es} está en el percentil {p} para {age} meses."
+        body = f"{metric_es} está en el percentil {p} para {at}."
     tone = "warn" if p < 3 or p > 97 else "positive"
     return ToolOutcome(text=body, card=cards.card_insight(_cid(), "Percentil de crecimiento", body, tone=tone))
 

@@ -95,6 +95,54 @@ def months_between(born: date, day: date) -> float:
     return (day - born).days / DAYS_PER_MONTH
 
 
+#: WHO's line between preterm and term, and the length of a pregnancy the
+#: correction counts from.
+PRETERM_BEFORE_WEEKS = 37
+TERM_WEEKS = 40
+#: Until this age by the calendar a preterm baby is read at her corrected age.
+CORRECT_UNTIL_MONTHS = 24
+#: The note kinds that are growth, and the WHO table each one is read against.
+GROWTH_METRIC = {"weight": "weight", "length": "height", "head": "head"}
+
+
+@dataclass(frozen=True)
+class GrowthAge:
+    """The age a WHO table is read at, and whether prematurity was taken off."""
+
+    months: float
+    corrected: bool
+
+
+def growth_age(born: date, day: date, gestational_weeks: int | None) -> GrowthAge | None:
+    """Her age on `day` as the growth tables take it, or None when they cannot.
+
+    Born before 37 weeks, a baby is compared with children of her corrected age
+    (counted from the day she was due, at 40 weeks) until she is two. Read at
+    her calendar age a healthy 32-weeker sits under the lowest line for months:
+    eight weeks of growth she was never given, shown to her mother as "<3".
+    The answer that uses this says the age is corrected (`corrected`).
+
+    None before she was born, and for a preterm baby before the day she was
+    due: WHO's standards start at term, and what describes her until then are
+    other charts (Fenton, INTERGROWTH-21st) that this code does not hold. No
+    percentile is the honest answer there, not the newborn row.
+
+    Only growth. Every clinical rule (the fever of an under-3-months, the
+    vaccine calendar) keeps her calendar age: `ProfileFacts.age_months`.
+    """
+    days = (day - born).days
+    if days < 0:
+        return None
+    age = days / DAYS_PER_MONTH
+    if (gestational_weeks is None or gestational_weeks >= PRETERM_BEFORE_WEEKS
+            or age >= CORRECT_UNTIL_MONTHS):
+        return GrowthAge(age, False)
+    since_due = days - (TERM_WEEKS - gestational_weeks) * 7
+    if since_due < 0:
+        return None
+    return GrowthAge(since_due / DAYS_PER_MONTH, True)
+
+
 def percentile_label(p: int) -> str:
     """A percentile as it is said: 50, or <3 and >97 outside the table."""
     if p <= BELOW_P3:

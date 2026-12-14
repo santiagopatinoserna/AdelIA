@@ -11,6 +11,7 @@ from adelia.agent.pediatrics import (
     calendar_meta,
     doses_recorded,
     due_vaccines,
+    growth_age,
     growth_percentile,
     months_between,
     percentile_label,
@@ -209,3 +210,84 @@ def test_every_calendar_entry_can_be_matched_back_from_its_own_name():
         for entry in cal["vaccines"]:
             counts = doses_recorded([entry["name"]], cal)
             assert counts.get(entry["group"], 0) >= 1, f"{country}: {entry['name']}"
+
+
+# --- head circumference and the corrected age (2026-12-14) ---------------------
+# docs/specs/ADELIA_SIMPLE.md, point 2: the record holds length and head
+# circumference with their WHO percentile, and a baby born before 37 weeks is
+# read at her corrected age until she is two.
+
+DATA = Path(__file__).resolve().parents[1] / "adelia" / "agent" / "data" / "who_growth.json"
+
+
+def test_the_head_table_is_whos_percentile_table_for_both_sexes():
+    """Head circumference for age, birth to 24 months, as WHO publishes it
+    (tab_hcfa_boys_p_0_5.xlsx and the girls' file, percentile tables). Four
+    values copied by hand from the sheets pin the transcription; the rest is
+    shape: 25 monthly rows, five lines that rise across and down."""
+    growth = json.loads(DATA.read_text(encoding="utf-8"))
+    head = growth["head"]
+    assert "tab_hcfa_boys_p_0_5.xlsx" in growth["_source"]["head"]
+    assert "tab_hcfa_girls_p_0_5.xlsx" in growth["_source"]["head"]
+    assert [r["age_months"] for r in head["M"]] == list(range(25))
+    assert [r["age_months"] for r in head["F"]] == list(range(25))
+    assert head["M"][0] == {"age_months": 0, "p3": 32.1, "p15": 33.1, "p50": 34.5,
+                            "p85": 35.8, "p97": 36.9}
+    assert head["F"][24] == {"age_months": 24, "p3": 44.6, "p15": 45.7, "p50": 47.2,
+                             "p85": 48.6, "p97": 49.8}
+    assert head["F"][0]["p50"] == 33.9 and head["M"][12]["p50"] == 46.1
+    for sex in ("M", "F"):
+        rows = head[sex]
+        for row in rows:
+            assert row["p3"] < row["p15"] < row["p50"] < row["p85"] < row["p97"]
+        for line in ("p3", "p15", "p50", "p85", "p97"):
+            values = [r[line] for r in rows]
+            assert values == sorted(values), f"{sex} {line} does not grow with age"
+
+
+def test_a_head_circumference_has_its_percentile():
+    assert growth_percentile(metric="head", value=34.5, age_months=0, sex="M") == 50
+    assert growth_percentile(metric="head", value=47.2, age_months=24, sex="F") == 50
+    assert growth_percentile(metric="head", value=30.0, age_months=0, sex="M") == BELOW_P3
+    assert growth_percentile(metric="head", value=52.0, age_months=12, sex="F") == ABOVE_P97
+    # Past the table (0 to 24 months) there is no answer, as for weight.
+    assert growth_percentile(metric="head", value=49.0, age_months=30, sex="F") is None
+
+
+BORN = date(2026, 7, 10)
+
+
+@pytest.mark.parametrize("weeks", [None, 37, 40, 42])
+def test_a_baby_born_at_term_is_read_at_her_calendar_age(weeks):
+    age = growth_age(BORN, date(2026, 11, 21), weeks)
+    assert age is not None and age.corrected is False
+    assert age.months == months_between(BORN, date(2026, 11, 21))
+
+
+def test_a_preterm_baby_is_read_from_the_day_she_was_due():
+    """32 weeks: eight weeks early, so 56 days come off her age. 134 days old on
+    21 November, she is compared with babies of 78 days."""
+    age = growth_age(BORN, date(2026, 11, 21), 32)
+    assert age is not None and age.corrected is True
+    assert age.months == pytest.approx(78 / 30.4375)
+    # One week short of term is still preterm: 36 weeks takes four weeks off.
+    assert growth_age(BORN, date(2026, 11, 21), 36).months == pytest.approx(106 / 30.4375)
+
+
+def test_before_the_day_she_was_due_there_is_no_who_age():
+    """WHO's standards start at term. Her birth weight at 32 weeks is not "<3" of
+    anything they measured, and the day she was due is the table's day zero."""
+    assert growth_age(BORN, BORN, 32) is None
+    assert growth_age(BORN, date(2026, 9, 3), 32) is None
+    due = growth_age(BORN, date(2026, 9, 4), 32)
+    assert due is not None and due.months == 0 and due.corrected is True
+    # A day before she was born is no age at all, born early or not.
+    assert growth_age(BORN, date(2026, 7, 9), None) is None
+
+
+def test_the_correction_stops_at_two_years_by_the_calendar():
+    last_corrected = growth_age(date(2024, 12, 20), date(2026, 12, 14), 30)
+    assert last_corrected.corrected is True  # 724 days: not yet 24 months
+    after = growth_age(date(2024, 12, 10), date(2026, 12, 14), 30)
+    assert after.corrected is False
+    assert after.months == months_between(date(2024, 12, 10), date(2026, 12, 14))
