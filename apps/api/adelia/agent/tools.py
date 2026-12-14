@@ -41,8 +41,9 @@ TOOLS: list[dict] = [
      "description": "Genera un briefing médico para un especialista. ACCIÓN DE ESCRITURA: se confirmará con el usuario.",
      "input_schema": _obj({"specialty": {"type": "string"}}, ["specialty"])},
     {"name": "completar_perfil",
-     "description": "Guarda un dato del perfil (p.ej. fecha de nacimiento o sexo). ACCIÓN DE ESCRITURA: se confirmará.",
-     "input_schema": _obj({"field": {"type": "string", "enum": ["date_of_birth", "sex", "display_name"]},
+     "description": "Guarda un dato del perfil (p.ej. fecha de nacimiento, sexo o las semanas de gestación con las que nació, 22 a 44: «nació en la semana 32»). ACCIÓN DE ESCRITURA: se confirmará.",
+     "input_schema": _obj({"field": {"type": "string", "enum": ["date_of_birth", "sex", "display_name",
+                                                                "gestational_weeks"]},
                            "value": {"type": "string"}}, ["field", "value"])},
 ]
 
