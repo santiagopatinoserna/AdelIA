@@ -398,19 +398,19 @@ def _in_range(kind: str, value: float, unit: str | None) -> bool:
 
 _MODEL_PROMPT = """A parent writes ONE line to note something about their baby.
 Return a single JSON object and nothing else:
-{{"kind": "<one of {kinds}>", "value": <number or null>, "unit": "<one of {units} or null>",
-  "time": "<HH:MM 24h or null>", "day": "<today|yesterday>"}}
+{{"kind": "<one of {kinds}>", "value": <number or null>, "unit": "<one of {units} or null>"}}
 temperature in °C; feed in ml, min, count or spoon; sleep in h, min or h_awake;
 stool, nappy and symptom episodes as count; weight in kg; medication in ml or mg.
 If nothing fits, kind "note" with value null. Never explain. JSON only."""
 
 
 class _ModelRecord(BaseModel):
+    """What the model may say about a line: what it is and how much. Never when:
+    an answer that still carries "time" or "day" parses, and both are dropped."""
+
     kind: str
     value: float | None = None
     unit: str | None = None
-    time: str | None = None
-    day: str | None = None
 
 
 CompleteJson = Callable[..., Awaitable[str]]
@@ -429,19 +429,15 @@ async def extract_by_model(
         return None
     if data.kind not in OBSERVATION_KINDS:
         return None
-    # The day she named is read by the rules, the same way for every line: the
-    # model only says today or yesterday.
+    # The moment is read by the rules, the same way for every line, and never by
+    # the model. Until this fix the model was asked for "time" and "day" and its
+    # answer became `observed_at` whenever she had named no day: an hour she never
+    # wrote, stored on her child's record and drawn on the curve. With no day and
+    # no hour in her words the note is of now, and the card shows it before saving.
     moment = _moment(normalize(message), now, born)
     if isinstance(moment, _Out):
         return None
-    at, timed, named = moment
-    if not named:
-        day = now - timedelta(days=1) if data.day == "yesterday" else now
-        at, timed = day, True
-        if data.time and re.fullmatch(r"\d{1,2}:\d{2}", data.time):
-            hour, minute = (int(x) for x in data.time.split(":"))
-            if hour < 24 and minute < 60:
-                at = day.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    at, timed, _ = moment
     text = message.strip()[:MAX_TEXT]
     if data.value is None:
         if data.kind not in VALUELESS:

@@ -81,7 +81,56 @@ async def test_the_model_fills_what_the_rules_cannot_read():
     draft = await rec.extract_record("le ha salido un sarpullido en la tripa", locale="es",
                                      now=NOW, complete_json=_model)
     assert draft.kind == "symptom" and draft.value is None
-    assert draft.observed_at.astimezone(MADRID).hour == 10
+    # The model fills WHAT it is. Its 10:30 is in no word of hers: the note is of now.
+    assert draft.observed_at == NOW
+
+
+@pytest.mark.parametrize("answer", [
+    {"time": "03:15", "day": "yesterday"},
+    {"time": "23:59", "day": "today"},
+    {"time": "10:30"},
+    {"day": "yesterday"},
+    {"observed_at": "2024-01-01T08:00:00+01:00", "time": "08:00", "day": "2024-01-01"},
+])
+async def test_the_model_never_says_when(answer):
+    """`observed_at` comes from her words, read by the rules, or from the clock.
+    Until 2026-12-14 the model's "time" and "day" were stored whenever the line
+    named no day, so a note could land at an hour, or on a day, nobody wrote."""
+    async def _model(system, user, *, provider=None):
+        return json.dumps({"kind": "symptom", "value": None, "unit": None, **answer})
+
+    draft = await rec.extract_record("le ha salido un sarpullido en la tripa", locale="es",
+                                     now=NOW, complete_json=_model)
+    assert draft.kind == "symptom"
+    assert draft.observed_at == NOW and draft.timed
+
+
+async def test_the_hour_she_wrote_wins_over_the_models():
+    """The other half: when she does say when, the rules read it and the model's
+    opinion about the hour changes nothing."""
+    async def _model(system, user, *, provider=None):
+        return json.dumps({"kind": "symptom", "value": None, "unit": None, "time": "23:00",
+                           "day": "today"})
+
+    draft = await rec.extract_record("ayer a las 9 le salió un sarpullido en la tripa",
+                                     locale="es", now=NOW, complete_json=_model)
+    assert draft.kind == "symptom"
+    local = draft.observed_at.astimezone(MADRID)
+    assert (local.date(), local.hour, local.minute) == ((NOW - timedelta(days=1)).date(), 9, 0)
+
+
+async def test_the_model_is_not_asked_when():
+    """Asking for a field we refuse to store invites the next change to store it."""
+    seen = {}
+
+    async def _model(system, user, *, provider=None):
+        seen["system"] = system
+        return json.dumps({"kind": "note", "value": None, "unit": None})
+
+    await rec.extract_record("le ha salido un sarpullido en la tripa", locale="es", now=NOW,
+                             complete_json=_model)
+    assert '"kind"' in seen["system"]
+    assert '"time"' not in seen["system"] and '"day"' not in seen["system"]
 
 
 async def test_a_dead_model_still_keeps_the_line_as_a_note():
