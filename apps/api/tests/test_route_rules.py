@@ -393,3 +393,39 @@ def test_vitamin_k_is_not_shorthand():
 
     assert read_shorthand("le pusieron la vitamina k al nacer") == (
         "le pusieron la vitamina k al nacer")
+
+
+# --- length and head circumference (2026-12-14) -------------------------------
+
+
+@pytest.mark.parametrize("message", [
+    "ya mide 72 cm",
+    "talla 68 cm, PC 43",
+    "perímetro craneal 43 cm",
+    "En la revisión: peso 7,2 kg, talla 68 cm, PC 43 cm",
+    "al nacer midió 50 cm",
+])
+def test_a_length_or_a_head_circumference_is_noted_by_rule(message):
+    """A check-up is written as nouns with no verb. Without this rule, and with
+    no model to ask, such a line was answered as a question."""
+    d = route_by_rules(message, locale="es", has_account=True, facts=KNOWN_AGE)
+    assert d is not None and d.intent == "record", message
+
+
+@pytest.mark.parametrize("message", [
+    "¿cuánto mide?",
+    "¿cómo va su talla?",
+    "¿cómo va su perímetro craneal?",
+    "¿cómo va su crecimiento?",
+    "how tall is she?",
+    "combien mesure-t-elle ?",
+])
+def test_a_question_about_her_growth_is_looked_up_in_her_notes(message):
+    d = route_by_rules(message, locale="es", has_account=True, facts=KNOWN_AGE)
+    assert d is not None and d.intent == "track", message
+
+
+def test_a_measurement_with_a_worry_is_not_filed_away():
+    d = route_by_rules("mide 68 cm y me preocupa que no crezca, ¿qué hago?", locale="es",
+                       has_account=True, facts=KNOWN_AGE)
+    assert d is None or d.intent != "record"

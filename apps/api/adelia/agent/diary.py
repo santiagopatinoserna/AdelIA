@@ -16,8 +16,9 @@ What this module keeps:
   adds anything up.
 * Her numbers, never a verdict. It says what she noted and when; whether that
   is normal needs sources and stays with the contract (`buscar_en_expediente`).
-  The one reference it adds is the WHO weight percentile at each weighing,
-  the table `percentil_crecimiento` already uses.
+  The one reference it adds is the WHO percentile of each weight, length and
+  head circumference, from the tables `percentil_crecimiento` already uses, at
+  her corrected age when she was born before 37 weeks (and it says so).
 * Not noted is not zero. A day with no feed noted is left out of the list and
   of the chart, never drawn as a day she did not eat.
 * Her whole record. A weight also comes from her reports (the `observation`
@@ -39,7 +40,9 @@ from datetime import date, datetime, time, timedelta, tzinfo
 from uuid import uuid4
 
 from adelia.agent import cards, record
-from adelia.agent.pediatrics import growth_percentile, months_between, percentile_label
+from adelia.agent.pediatrics import (
+    GROWTH_METRIC, growth_age, growth_percentile, percentile_label,
+)
 from adelia.agent.route import asks_about_notes, names_her_reports, read_shorthand
 from adelia.clinical.red_flags import normalize
 from adelia.enrichment.profile_service import UNKNOWN_PROFILE, ProfileFacts
@@ -56,7 +59,8 @@ KINDS = (*OBSERVATION_KINDS, ALL)
 #: days, feeds and sleep of a week, a weight curve of her whole life.
 DEFAULT_DAYS: dict[str, int | None] = {
     "temperature": 3, "feed": 7, "sleep": 7, "stool": 7, "nappy": 7, "medication": 7,
-    "symptom": 14, "note": 14, "vaccine": None, "weight": None, ALL: 1,
+    "symptom": 14, "note": 14, "vaccine": None, "weight": None, "length": None,
+    "head": None, ALL: 1,
 }
 MAX_DAYS = 366
 #: Lines of one list: a week, short enough to read with a baby in one arm.
@@ -86,12 +90,23 @@ _KIND_WORDS: dict[str, re.Pattern[str]] = {
     "nappy": re.compile(r"\b(?:panal(?:es)?|pis|nappies|nappy|diapers?|couches?)\b"),
     "weight": re.compile(
         r"\b(?:peso|pesos|pesa|pesaba|engordad[oa]|kilos?|weight|weighs?|weighed|poids|pese)\b"),
+    "length": re.compile(
+        r"\b(?:mide|media|medido|midio|talla|longitud|altura|estatura|crecido|"
+        r"length|height|tall|long|grown|taille|mesure|grandi)\b"),
+    "head": re.compile(
+        r"\b(?:perimetro (?:craneal|cefalico)|perimetro de (?:la )?cabeza|cabeza|"
+        r"head(?: circumference)?|perimetre cranien|tour de tete)\b"),
     "medication": re.compile(
         r"\b(?:medicin\w*|medicamento\w*|dosis|apiretal|dalsy|paracetamol|ibuprofeno|jarabe|"
         r"gotas|vitamina d|dose|doses|medicine|medication|syrup|drops|vitamin d|"
         r"doliprane|sirop|gouttes)\b"),
 }
 _ML = re.compile(r"\bml\b")
+#: «¿Cuánto mide de perímetro craneal?» asks for the head: the verb alone does
+#: not also ask for her length. A noun does («talla y perímetro craneal»).
+_LENGTH_NOUN = re.compile(r"\b(?:talla|longitud|altura|estatura|length|height|taille)\b")
+#: «¿Cómo va su crecimiento?»: the three measurements of a check-up.
+_GROWTH = re.compile(r"\b(?:crecimiento|growth|growing|croissance)\b")
 #: «¿Qué he anotado hoy?», «resumen de hoy», «mis notas»: every kind.
 _EVERYTHING = re.compile(
     r"\b(?:anotado|apuntado|registrado|guardado|notas|anotaciones|apuntes|registros|resumen|"
@@ -115,6 +130,9 @@ class NotesAsk:
     kinds: tuple[str, ...]
     days: int | None = None
     since_birth: bool = False
+    #: Leave out the kinds with nothing noted (keeping one, so the answer is
+    #: never empty): «su crecimiento» names three and she may only weigh her.
+    sparse: bool = False
 
     def window(self, kind: str) -> int | None:
         if self.since_birth:
@@ -137,11 +155,15 @@ def parse_question(message: str) -> NotesAsk | None:
     kinds = [kind for kind, words in _KIND_WORDS.items() if words.search(n)]
     if _ML.search(n) and not {"feed", "medication"} & set(kinds):
         kinds.append("feed")
+    if "head" in kinds and "length" in kinds and not _LENGTH_NOUN.search(n):
+        kinds.remove("length")
+    days, since_birth = _window(n)
+    if _GROWTH.search(n) and not set(kinds) & set(GROWTH_METRIC):
+        return NotesAsk((*kinds, *GROWTH_METRIC), days, since_birth, sparse=True)
     if not kinds:
         if not _EVERYTHING.search(n):
             return None
         kinds = [ALL]
-    days, since_birth = _window(n)
     return NotesAsk(tuple(kinds), days, since_birth)
 
 
@@ -232,6 +254,10 @@ async def read_notes(
                 row = await previous_comparable(session, scope=scope, kind=kind, before=since)
                 earlier = _note(row) if row is not None else None
             fetched.append((kind, days, notes, earlier))
+    if ask.sparse and any(notes for _, _, notes, _ in fetched):
+        fetched = [row for row in fetched if row[2]]
+    elif ask.sparse:
+        fetched = fetched[:1]
     return [summarize(kind, notes, days=days, now=now, locale=locale, facts=facts, earlier=earlier)
             for kind, days, notes, earlier in fetched]
 
@@ -360,13 +386,16 @@ def _merge(noted: list[Note], reported: list[Note], now: datetime) -> list[Note]
 _TITLE = {
     "es": {"feed": "Tomas", "sleep": "Sueño", "temperature": "Temperatura",
            "stool": "Deposiciones", "nappy": "Pañales mojados", "weight": "Peso",
+           "length": "Talla", "head": "Perímetro craneal",
            "medication": "Medicación", "symptom": "Síntomas", "vaccine": "Vacunas",
            "note": "Notas", ALL: "Lo anotado"},
     "en": {"feed": "Feeds", "sleep": "Sleep", "temperature": "Temperature", "stool": "Stools",
-           "nappy": "Wet nappies", "weight": "Weight", "medication": "Medicines",
+           "nappy": "Wet nappies", "weight": "Weight", "length": "Length",
+           "head": "Head circumference", "medication": "Medicines",
            "symptom": "Symptoms", "vaccine": "Vaccines", "note": "Notes", ALL: "What you noted"},
     "fr": {"feed": "Repas", "sleep": "Sommeil", "temperature": "Température", "stool": "Selles",
-           "nappy": "Couches mouillées", "weight": "Poids", "medication": "Médicaments",
+           "nappy": "Couches mouillées", "weight": "Poids", "length": "Taille",
+           "head": "Périmètre crânien", "medication": "Médicaments",
            "symptom": "Symptômes", "vaccine": "Vaccins", "note": "Notes",
            ALL: "Ce que tu as noté"},
 }
@@ -380,6 +409,14 @@ _LAST = {"es": "Lo último: ", "en": "Last noted: ", "fr": "Dernière note\u00a0
 _HIGHEST = {"es": "La más alta: ", "en": "Highest: ", "fr": "La plus haute\u00a0: "}
 _REPORT = {"es": " (informe)", "en": " (report)", "fr": " (compte rendu)"}
 _PERCENTILE = {"es": "Percentil OMS: ", "en": "WHO percentile: ", "fr": "Percentile OMS\u00a0: "}
+#: The same line for a baby born before 37 weeks: the age the table was read at
+#: is not the one on her calendar, and a mother comparing with the health
+#: booklet has to know which.
+_PERCENTILE_CORRECTED = {
+    "es": "Percentil OMS, a su edad corregida (nació en la semana {weeks}): ",
+    "en": "WHO percentile, at the corrected age (born at {weeks} weeks): ",
+    "fr": "Percentile OMS, à l’âge corrigé (naissance à {weeks} semaines d’aménorrhée)\u00a0: ",
+}
 _HINT = {
     "es": "Cuéntamelo cuando pase y lo anoto.",
     "en": "Tell me when it happens and I will note it.",
@@ -511,8 +548,8 @@ def summarize(
         return _daily(kind, notes, title, now, lang)
     if kind == "temperature":
         return _temperatures(notes, title, now, lang)
-    if kind == "weight":
-        return _weights(notes, title, now, lang, facts)
+    if kind in GROWTH_METRIC:
+        return _growth(kind, notes, title, now, lang, facts)
     return _entries(kind, notes, title, now, lang)
 
 
@@ -623,8 +660,11 @@ def _point_label(note: Note, now: datetime) -> str:
     return f"{day} {note.observed_at.astimezone(now.tzinfo):%H:%M}"
 
 
-def _weights(notes: list[Note], title: str, now: datetime, lang: str,
-             facts: ProfileFacts) -> Reading:
+def _growth(kind: str, notes: list[Note], title: str, now: datetime, lang: str,
+            facts: ProfileFacts) -> Reading:
+    """A weight, a length or a head circumference over time: each measurement,
+    the change since the first, and the WHO percentile then and now."""
+    unit = record.GROWTH_UNITS[kind]
     weights = [n for n in notes if n.value is not None]
     lines = [f"- {_day_word(_local_day(n, now), now, lang)}{_COLON[lang]}{_value(n, lang)}"
              f"{_REPORT[lang] if n.from_report else ''}" for n in reversed(weights)]
@@ -635,28 +675,34 @@ def _weights(notes: list[Note], title: str, now: datetime, lang: str,
     tail: list[str] = []
     if len(weights) > 1 and span >= 1:
         diff = (last.value or 0.0) - (first.value or 0.0)
-        kilos = _signed(diff, record._number(abs(diff), lang))
-        grams = _signed(diff, str(round(abs(diff) * 1000 / span)))
-        per_day = {"es": "al día", "en": "a day", "fr": "par jour"}[lang]
+        change = _signed(diff, record._number(abs(diff), lang))
         in_word = {"es": "en", "en": "in", "fr": "en"}[lang]
-        tail.append(
-            f"{_since(first_day, now, lang)}{_COLON[lang]}{kilos} kg "
-            f"{in_word} {_plural_days(span, lang)} ({grams} g {per_day})."
-        )
+        line = (f"{_since(first_day, now, lang)}{_COLON[lang]}{change} {unit} "
+                f"{in_word} {_plural_days(span, lang)}")
+        if kind == "weight":
+            # Grams a day is how a weight gain is talked about; a length has no
+            # such everyday rate, and a made-up one would read as a norm.
+            grams = _signed(diff, str(round(abs(diff) * 1000 / span)))
+            per_day = {"es": "al día", "en": "a day", "fr": "par jour"}[lang]
+            line += f" ({grams} g {per_day})"
+        tail.append(line + ".")
     # Two weighings the same day (the health centre's scale and hers) said two
     # percentiles with the same day word, «41 hoy, 50 hoy»: one day, one
     # percentile, the later weighing's.
-    percentiles = _percentiles([first, last] if first_day != last_day else [last], facts, now)
+    percentiles, corrected = _percentiles(
+        kind, [first, last] if first_day != last_day else [last], facts, now)
     # The latest weighing decides whether the line is said at all: a lone
     # percentile at birth next to today's weight would read as today's.
     if percentiles and percentiles[-1][1] == last_day:
-        tail.append(_PERCENTILE[lang] + ", ".join(
+        opening = (_PERCENTILE_CORRECTED[lang].format(weeks=facts.gestational_weeks)
+                   if corrected else _PERCENTILE[lang])
+        tail.append(opening + ", ".join(
             f"{p} {_on_day(day, now, lang)}" for p, day in percentiles) + ".")
     if tail:
         body += ["", *tail]
     points = [{"label": _short_date(_local_day(n, now), now), "value": n.value,
                "text": _value(n, lang), "x": _days_after(first, n)} for n in weights]
-    return Reading("weight", "\n".join(body), _trend(title, "kg", "line", points))
+    return Reading(kind, "\n".join(body), _trend(title, unit, "line", points))
 
 
 def _signed(change: float, figure: str) -> str:
@@ -675,26 +721,35 @@ def _days_after(first: Note, note: Note) -> float:
     return round((note.observed_at - first.observed_at).total_seconds() / 86400, 3)
 
 
-def _percentiles(notes: list[Note], facts: ProfileFacts, now: datetime) -> list[tuple[str, date]]:
-    """The WHO weight percentile at each weighing's age, where the table has it.
+def _percentiles(kind: str, notes: list[Note], facts: ProfileFacts,
+                 now: datetime) -> tuple[list[tuple[str, date]], bool]:
+    """The WHO percentile at each measurement's age, where the table has it,
+    and whether any of them was read at a corrected age.
 
     At her age to the day, and «<3» or «>97» off the table's outer lines
     (agent/pediatrics, 2026-12-14): the month she had completed read a baby who
     gained 100 g in her first month as climbing from 50 to 57, and a weight
     under the lowest line as "percentil 3".
+
+    Born before 37 weeks, at her corrected age (pediatrics.growth_age). A
+    measurement from before the day she was due has no percentile here: her
+    birth weight at 32 weeks is not "<3" of anything WHO measured.
     """
     if facts.date_of_birth is None or facts.sex not in ("M", "F"):
-        return []
+        return [], False
     out: list[tuple[str, date]] = []
+    corrected = False
     for note in notes:
         day = _local_day(note, now)
-        if note.value is None or day < facts.date_of_birth:
+        read_at = growth_age(facts.date_of_birth, day, facts.gestational_weeks)
+        if note.value is None or read_at is None:
             continue
-        p = growth_percentile(metric="weight", value=note.value, sex=facts.sex,
-                              age_months=months_between(facts.date_of_birth, day))
+        p = growth_percentile(metric=GROWTH_METRIC[kind], value=note.value, sex=facts.sex,
+                              age_months=read_at.months)
         if p is not None:
             out.append((percentile_label(p), day))
-    return out
+            corrected = corrected or read_at.corrected
+    return out, corrected
 
 
 def _entries(kind: str, notes: list[Note], title: str, now: datetime, lang: str) -> Reading:

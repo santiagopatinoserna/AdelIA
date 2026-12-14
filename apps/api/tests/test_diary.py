@@ -27,6 +27,7 @@ from adelia.agent import diary
 from adelia.agent.diary import ALL, Note, NotesAsk, ask_from_args, parse_question, summarize
 from adelia.agent.graph import LOCAL_TZ
 from adelia.enrichment.profile_service import ProfileFacts
+from adelia.services.scope import Scope
 
 from tests.pg_gate import PG_AVAILABLE
 
@@ -308,6 +309,125 @@ def test_the_summary_speaks_her_language(locale, heading):
 # --- her record: scope, reports, and the agent turn ----------------------------
 
 pg = pytest.mark.skipif(not PG_AVAILABLE, reason="needs Postgres")
+
+
+# --- length, head circumference and the corrected age (2026-12-14) -------------
+# docs/specs/ADELIA_SIMPLE.md, point 2. Lucía's birthday and the day of NOW are
+# the ones the weight tests above use: 134 days apart.
+
+BIRTH = datetime(2026, 7, 10, 12, 0, tzinfo=LOCAL_TZ)
+
+
+@pytest.mark.parametrize("message, kinds, sparse", [
+    ("¿Cuánto mide?", ("length",), False),
+    ("¿cómo va su talla?", ("length",), False),
+    ("how tall is she?", ("length",), False),
+    ("combien mesure-t-elle ?", ("length",), False),
+    # The verb alone does not also ask for her length.
+    ("¿cuánto mide de perímetro craneal?", ("head",), False),
+    ("¿cómo va su perímetro craneal?", ("head",), False),
+    ("¿cómo va su peso y su talla?", ("weight", "length"), False),
+    ("¿cómo va su crecimiento?", ("weight", "length", "head"), True),
+    ("how is her growth?", ("weight", "length", "head"), True),
+    ("comment évolue sa croissance ?", ("weight", "length", "head"), True),
+])
+def test_the_rules_read_a_question_about_her_growth(message, kinds, sparse):
+    ask = parse_question(message)
+    assert ask is not None, message
+    assert (ask.kinds, ask.sparse) == (kinds, sparse)
+    # Her whole life, like a weight curve: no window unless she names one.
+    assert all(ask.window(kind) is None for kind in ask.kinds)
+
+
+def test_how_long_a_baby_should_be_is_not_a_question_about_her_notes():
+    assert parse_question("¿cuánto mide un bebé de 6 meses?") is None
+    assert parse_question("¿cuánto debe medir a los 6 meses?") is None
+
+
+def test_a_length_curve_says_the_change_and_its_percentile():
+    notes = [
+        Note("length", 49.5, "cm", BIRTH, "al nacer", timed=False),
+        Note("length", 58.0, "cm", _at(60, 12), "x"),
+        Note("length", 62.5, "cm", _at(0, 10), "x"),
+    ]
+    reading = summarize("length", notes, days=None, now=NOW, locale="es", facts=LUCIA)
+    assert reading.text == "\n".join([
+        "**Talla**",
+        "- hoy: 62,5 cm",
+        "- 22/09: 58 cm",
+        "- 10/07: 49,5 cm",
+        "",
+        "Desde el 10/07: +13 cm en 134 días.",
+        "Percentil OMS: 57 el 10/07, 44 hoy.",
+    ])
+    # No grams a day for a length: that rate is how weight is talked about.
+    assert "al día" not in reading.text
+    payload = reading.card["payload"]
+    assert (payload["title"], payload["unit"], payload["style"]) == ("Talla", "cm", "line")
+    assert [pt["value"] for pt in payload["points"]] == [49.5, 58.0, 62.5]
+    assert [pt["text"] for pt in payload["points"]] == ["49,5 cm", "58 cm", "62,5 cm"]
+
+
+def test_a_head_circumference_reads_against_its_own_table():
+    notes = [Note("head", 34.0, "cm", BIRTH, "al nacer", timed=False),
+             Note("head", 41.0, "cm", _at(0, 10), "x")]
+    reading = summarize("head", notes, days=None, now=NOW, locale="es", facts=LUCIA)
+    assert reading.kind == "head"
+    assert "**Perímetro craneal**" in reading.text
+    assert "Desde el 10/07: +7 cm en 134 días." in reading.text
+    # 41 cm of LENGTH at four months would be "<3": the head table says 51.
+    assert "Percentil OMS: 53 el 10/07, 51 hoy." in reading.text
+    assert reading.card["payload"]["unit"] == "cm"
+
+
+@pytest.mark.parametrize("locale, title", [("en", "**Length**"), ("fr", "**Taille**")])
+def test_the_growth_summary_speaks_her_language(locale, title):
+    notes = [Note("length", 49.5, "cm", BIRTH, "x", timed=False),
+             Note("length", 62.5, "cm", _at(0, 10), "x")]
+    assert summarize("length", notes, days=None, now=NOW, locale=locale,
+                     facts=LUCIA).text.startswith(title)
+
+
+def test_a_preterm_baby_is_read_at_her_corrected_age_and_the_answer_says_so():
+    """Born at 32 weeks, 1,7 kg; 5,2 kg at 134 days. At her calendar age both
+    read "<3", for a baby growing as she should. At her corrected age (78 days)
+    she is on the 34th line, and the line says which age that is."""
+    weights = [Note("weight", 1.7, "kg", BIRTH, "al nacer", timed=False),
+               Note("weight", 5.2, "kg", _at(0, 10), "x")]
+    preterm = ProfileFacts(None, "Lucía", date(2026, 7, 10), "F", 4, gestational_weeks=32)
+
+    corrected = summarize("weight", weights, days=None, now=NOW, locale="es", facts=preterm)
+    assert corrected.text.splitlines()[-1] == (
+        "Percentil OMS, a su edad corregida (nació en la semana 32): 34 hoy.")
+    # Her birth weight has no WHO percentile: the standards start at term.
+    assert "<3" not in corrected.text and "10/07," not in corrected.text.splitlines()[-1]
+
+    by_calendar = summarize("weight", weights, days=None, now=NOW, locale="es", facts=LUCIA)
+    assert by_calendar.text.splitlines()[-1] == "Percentil OMS: <3 el 10/07, <3 hoy."
+    assert "corregida" not in by_calendar.text
+
+    english = summarize("weight", weights, days=None, now=NOW, locale="en", facts=preterm)
+    assert english.text.splitlines()[-1] == (
+        "WHO percentile, at the corrected age (born at 32 weeks): 34 today.")
+
+
+def test_born_at_term_the_weeks_change_nothing():
+    weights = [Note("weight", 3.2, "kg", BIRTH, "x", timed=False),
+               Note("weight", 6.4, "kg", _at(0, 10), "x")]
+    at_term = ProfileFacts(None, "Lucía", date(2026, 7, 10), "F", 4, gestational_weeks=39)
+    assert (summarize("weight", weights, days=None, now=NOW, locale="es", facts=at_term).text
+            == summarize("weight", weights, days=None, now=NOW, locale="es", facts=LUCIA).text)
+
+
+def test_a_preterm_baby_not_yet_due_gets_no_percentile_line():
+    """Three weeks old, born at 30 weeks: seven weeks before the day she was due."""
+    now = datetime(2026, 7, 31, 18, 0, tzinfo=LOCAL_TZ)
+    weights = [Note("weight", 1.3, "kg", BIRTH, "x", timed=False),
+               Note("weight", 1.6, "kg", now.replace(hour=10), "x")]
+    early = ProfileFacts(None, "Lucía", date(2026, 7, 10), "F", 0, gestational_weeks=30)
+    text = summarize("weight", weights, days=None, now=now, locale="es", facts=early).text
+    assert "Percentil" not in text
+    assert "+0,3 kg en 21 días" in text
 
 
 async def _child(user_id, name, *, dob=date(2026, 7, 10), default=True):
@@ -629,3 +749,35 @@ async def test_a_turn_that_names_no_child_reads_the_default_one_never_both():
     text = "".join(e.content or "" for e in events if e.type == "token")
     assert "- hoy: 2 tomas, 200 ml" in text and "- ayer: 1 toma, 130 ml" in text
     assert "250" not in text and "300" not in text
+
+
+@pytest.mark.skipif(not PG_AVAILABLE, reason="needs Postgres")
+async def test_how_is_her_growth_reads_what_she_measured_and_skips_what_she_did_not():
+    """«¿Cómo va su crecimiento?» names three measurements. A mother who only
+    weighs her gets her weight, not two more lines saying "nada anotado"."""
+    from tests.db_helpers import make_user
+
+    user_id = await make_user()
+    nora = (await _child(user_id, "Nora")).id
+    adel = (await _child(user_id, "Adel", default=False)).id
+    await _note(user_id, nora, "weight", 6.0, "kg", _at(30, 10))
+    await _note(user_id, nora, "weight", 6.9, "kg", _at(0, 10))
+    await _note(user_id, nora, "head", 41.0, "cm", _at(0, 10))
+    await _note(user_id, adel, "length", 99.0, "cm", _at(0, 10))  # her brother's
+
+    ask = parse_question("¿cómo va su crecimiento?")
+    facts = ProfileFacts(nora, "Nora", date(2026, 7, 10), "F", 4)
+    readings = await diary.read_notes(Scope(user_id=user_id, profile_id=nora), ask, now=NOW,
+                                      locale="es", facts=facts)
+    assert [r.kind for r in readings] == ["weight", "head"]
+    text = diary.reply(readings)
+    assert "6,9 kg" in text and "41 cm" in text
+    assert "Talla" not in text and "99" not in text
+
+    # Nothing measured at all: one line that says so, not three.
+    other = await make_user()
+    leo = (await _child(other, "Leo")).id
+    none = await diary.read_notes(Scope(user_id=other, profile_id=leo), ask, now=NOW,
+                                  locale="es", facts=LUCIA)
+    assert [r.kind for r in none] == ["weight"]
+    assert "nada anotado" in none[0].text
