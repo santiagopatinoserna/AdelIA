@@ -72,6 +72,8 @@ DICTATION_MAX_SECONDS = 150
 #: Kept in the limiter's memory (ratelimit.check_window) and not in
 #: services/usage, which counts calls without ever knowing whose they were, as the
 #: privacy policy promises. A restart forgets it; the two ceilings above do not.
+#: Decided on 2026-12-15 (question 44): the API is one process, so one memory
+#: holds every account's day (tests/test_ratelimit keeps that premise).
 DICTATION_DAY_SECONDS = 30 * 60
 DICTATION_GUEST_DAY_SECONDS = 5 * 60
 DICTATION_GUESTS_DAY_SECONDS = 2 * 3600
