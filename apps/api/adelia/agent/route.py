@@ -165,6 +165,10 @@ _OWN_DATA = re.compile(
 # Past or progressive verbs about the child, "the last one", "how is it going".
 # A rule of thumb («cuánto debe comer», «es normal», a baby in general) is
 # `_NORMATIVE` and keeps its sourced answer; a worry keeps the plan.
+# «my baby» and «mon bébé» since 2026-12-15: the questions the Preguntar screen
+# offers cannot say «she» or «il» of a child whose sex the catalog does not
+# know, and «How much has my baby eaten this week?» went to the classifier,
+# which without a key is the short answer from the sources, not her notes.
 _NOTES_ASK = re.compile(
     r"\bcuant[oa]s? (?:\w+ ){0,4}?(?:ha|han|he|hemos|has|lleva|llevamos|llevo|hizo|tuvo|"
     r"tomo|comio|durmio|bebio|mamo)\b|"
@@ -184,17 +188,18 @@ _NOTES_ASK = re.compile(
     r"\b(?:que|lo que) (?:he|hemos|has) (?:anotado|apuntado|registrado|guardado)\b|"
     r"\bmis (?:notas|anotaciones|apuntes|registros)\b|"
     r"\bresumen (?:de |del )?(?:hoy|ayer|dia|la semana|esta semana|sus tomas|su sueno)\b|"
-    r"\bhow (?:much|many) (?:\w+ ){0,2}?(?:has|have|did) (?:she|he|the baby|baby|it|i|we)\b|"
+    r"\bhow (?:much|many) (?:\w+ ){0,2}?(?:has|have|did) (?:she|he|(?:the |my )?baby|it|i|we)\b|"
     r"\bhow (?:much|many) (?:\w+ )?(?:today|yesterday|this week)\b|"
     r"\bwhen (?:was|did) (?:\w+ ){0,2}?last\b|"
     r"\bwhen did (?:i|we) (?:\w+ )?give\b|"
     r"\b(?:her|his) last (?:feed|bottle|fever|temperature|dose|poo|poop|nappy|diaper|nap|weight)\b|"
-    r"\bhow is (?:her|his) (?:weight|sleep|fever|temperature|feeding|growth|length|height|"
-    r"head circumference)\b|"
+    r"\bhow is (?:her|his|(?:my|the) baby's) (?:weight|sleep|fever|temperature|feeding|growth|"
+    r"length|height|head circumference)\b|"
     r"\bhow (?:tall|long) is (?:she|he)\b|"
     r"\bwhat (?:have|did) (?:i|we) (?:noted?|logged|log|recorded|record|saved)\b|"
     r"\bhow much does (?:she|he) weigh\b|"
-    r"\bcombien (?:de \w+ )?(?:a-t-(?:il|elle)|il a|elle a|j'ai|on a|lui ai)\b|"
+    r"\bcombien (?:de \w+ )?(?:(?:mon|le) bebe )?(?:a-t-(?:il|elle)|il a|elle a|j'ai|on a|"
+    r"lui ai)\b|"
     r"\bcombien (?:de \w+ )?(?:aujourd'hui|hier|cette semaine)\b|"
     r"\bquand (?:est-ce qu')?(?:a-t-(?:il|elle)|il a|elle a|j'ai|je lui ai)\b|"
     r"\b(?:son|sa) derni(?:er|ere) (?:biberon|tetee|repas|fievre|temperature|dose|selle|couche|"
