@@ -43,6 +43,7 @@ from uuid import uuid4
 from pydantic import BaseModel, ValidationError
 
 from adelia.agent import cards
+from adelia.agent.pediatrics import PRETERM_BEFORE_WEEKS, TERM_WEEKS
 from adelia.clinical import red_flags
 from adelia.clinical.red_flags import normalize, temperature_in
 from adelia.models import OBSERVATION_KINDS
@@ -78,8 +79,10 @@ RANGES: dict[tuple[str, str], tuple[float, float]] = {
 }
 #: A weight under this is a preterm baby in her first weeks, or it is not her
 #: weight: «se ha comido 0,5 kg de fruta» put 0,5 kg on the curve of a child of
-#: seven months (review of 2026-12-15). Two months is wide for the smallest of
-#: them to reach it, and no baby that age eats half a kilo of anything.
+#: seven months (review of 2026-12-15). Two months from birth, and for one born
+#: before 37 weeks two months from the day she was due: a baby of 28 weeks may
+#: still be under it when the calendar says three months, and her unit weighs her
+#: every day (question 43). Nobody that age eats half a kilo of anything.
 SMALL_WEIGHT_KG = 1.5
 SMALL_WEIGHT_AGE = timedelta(days=60)
 #: Kinds that may be stored with no value at all.
@@ -666,8 +669,8 @@ def _read_twice(n: str, kind: str, unit: str) -> bool:
     return len(pattern.findall(n)) > 1
 
 
-def extract_by_rules(message: str, *, now: datetime,
-                     born: date | None = None) -> RecordDraft | None:
+def extract_by_rules(message: str, *, now: datetime, born: date | None = None,
+                     weeks: int | None = None) -> RecordDraft | None:
     """One observation read without a model, or None when the rules cannot tell.
 
     A line with a day of its own and two values of one kind («ha pesado 7 kg,
@@ -689,13 +692,14 @@ def extract_by_rules(message: str, *, now: datetime,
     # `_day_named`: «mide 68 cm y ayer medía 67» was 68 cm, yesterday.
     if (named or _YESTERDAY.search(n)) and _read_twice(n, kind, unit):
         return RecordDraft("note", None, None, now, text)
-    if not _in_range(kind, value, unit, at=at, born=born):
+    if not _in_range(kind, value, unit, at=at, born=born, weeks=weeks):
         return None
-    return RecordDraft(kind, value, unit, at, text, timed, _also(n, kind, at=at, born=born))
+    also = _also(n, kind, at=at, born=born, weeks=weeks)
+    return RecordDraft(kind, value, unit, at, text, timed, also)
 
 
-def _also(n: str, kind: str, *, at: datetime,
-          born: date | None) -> tuple[tuple[str, float, str], ...]:
+def _also(n: str, kind: str, *, at: datetime, born: date | None,
+          weeks: int | None) -> tuple[tuple[str, float, str], ...]:
     """The other growth measurements of a check-up line, for the same card.
 
     A check-up gives three numbers and she writes them in one breath: «pesa 7,2
@@ -710,7 +714,7 @@ def _also(n: str, kind: str, *, at: datetime,
     return tuple(
         (other, growth[other][0], unit) for other, unit in GROWTH_UNITS.items()
         if other != kind and len(growth[other]) == 1
-        and _in_range(other, growth[other][0], unit, at=at, born=born)
+        and _in_range(other, growth[other][0], unit, at=at, born=born, weeks=weeks)
     )
 
 
@@ -732,24 +736,30 @@ def growth_reading(message: str) -> bool:
     return bool(growth["length"] or growth["head"])
 
 
-def plausible_weight(kg: float, day: date, born: date | None) -> bool:
+def plausible_weight(kg: float, day: date, born: date | None,
+                     weeks: int | None = None) -> bool:
     """Whether a weight can be hers on that day: the range, and a very small one
-    only in her first weeks (`SMALL_WEIGHT_KG`). With no date of birth nobody
-    can say it was then, so it stays in her words, with no number on the curve."""
+    only in her first weeks (`SMALL_WEIGHT_KG`), which for a preterm are counted
+    from the day she was due. `weeks` is her gestation at birth; not known, she
+    is read as born at term. With no date of birth nobody can say it was then,
+    so it stays in her words, with no number on the curve."""
     low, high = RANGES[("weight", "kg")]
     if not low <= kg <= high:
         return False
     if kg >= SMALL_WEIGHT_KG:
         return True
-    return born is not None and abs(day - born) <= SMALL_WEIGHT_AGE
+    if born is None:
+        return False
+    early = TERM_WEEKS - weeks if weeks is not None and weeks < PRETERM_BEFORE_WEEKS else 0
+    return born <= day <= born + timedelta(weeks=early) + SMALL_WEIGHT_AGE
 
 
 def _in_range(kind: str, value: float, unit: str | None, *, at: datetime,
-              born: date | None) -> bool:
+              born: date | None, weeks: int | None) -> bool:
     bounds = RANGES.get((kind, unit or ""))
     if bounds is None or not bounds[0] <= value <= bounds[1]:
         return False
-    return kind != "weight" or plausible_weight(value, at.date(), born)
+    return kind != "weight" or plausible_weight(value, at.date(), born, weeks)
 
 
 # --- extraction: model ------------------------------------------------------------
@@ -777,7 +787,7 @@ CompleteJson = Callable[..., Awaitable[str]]
 
 async def extract_by_model(
     message: str, *, locale: str, now: datetime, complete_json: CompleteJson,
-    provider: str | None = None, born: date | None = None,
+    provider: str | None = None, born: date | None = None, weeks: int | None = None,
 ) -> RecordDraft | None:
     units = sorted({u for (_, u) in RANGES})
     system = _MODEL_PROMPT.format(kinds=", ".join(OBSERVATION_KINDS), units=", ".join(units))
@@ -807,18 +817,19 @@ async def extract_by_model(
         if data.kind not in VALUELESS:
             return None
         return RecordDraft(data.kind, None, None, at, text, timed)
-    if not _in_range(data.kind, data.value, data.unit, at=at, born=born):
+    if not _in_range(data.kind, data.value, data.unit, at=at, born=born, weeks=weeks):
         return None
     return RecordDraft(data.kind, float(data.value), data.unit, at, text, timed)
 
 
 async def extract_record(
     message: str, *, locale: str, now: datetime, complete_json: CompleteJson | None = None,
-    provider: str | None = None, born: date | None = None,
+    provider: str | None = None, born: date | None = None, weeks: int | None = None,
 ) -> RecordDraft:
     """Rules, then the model, then a note: never None, never an invented number.
-    `born` is the child's date of birth: the floor of the day she may name."""
-    draft = extract_by_rules(message, now=now, born=born)
+    `born` is the child's date of birth: the floor of the day she may name.
+    `weeks`, her gestation at birth: until when a very small weight is hers."""
+    draft = extract_by_rules(message, now=now, born=born, weeks=weeks)
     if draft is not None:
         return draft
     if complete_json is None:
@@ -827,7 +838,7 @@ async def extract_record(
         with usage.json_purpose("record"):
             draft = await extract_by_model(
                 message, locale=locale, now=now, complete_json=complete_json, provider=provider,
-                born=born,
+                born=born, weeks=weeks,
             )
     except Exception as exc:  # noqa: BLE001 - a dead model costs the structure, not the note
         logger.info("record: model extraction unavailable (%s)", type(exc).__name__)
@@ -1079,9 +1090,12 @@ def confirm_card(draft: RecordDraft, *, locale: str, now: datetime) -> dict:
     return card
 
 
-def validate_args(args: dict, *, now: datetime, born: date | None = None) -> RecordDraft | None:
+def validate_args(args: dict, *, now: datetime, born: date | None = None,
+                  weeks: int | None = None) -> RecordDraft | None:
     """The card's args as they came back from the browser, or None if anything is off.
-    The moment must be one this record holds: from birth when `born` is known."""
+    The moment must be one this record holds: from birth when `born` is known. And
+    `weeks` as `extract_record` had them, or the card that proposed the weight of
+    a preterm is refused when she says yes."""
     if not isinstance(args, dict):
         return None
     kind, value, unit = args.get("kind"), args.get("value"), args.get("unit")
@@ -1096,7 +1110,7 @@ def validate_args(args: dict, *, now: datetime, born: date | None = None) -> Rec
         return None
     if at.tzinfo is None or not _holds(at, now, born):
         return None
-    also = _valid_also(args.get("also"), kind, at=at, born=born)
+    also = _valid_also(args.get("also"), kind, at=at, born=born, weeks=weeks)
     if also is None:
         return None
     if value is None:
@@ -1105,13 +1119,13 @@ def validate_args(args: dict, *, now: datetime, born: date | None = None) -> Rec
         return RecordDraft(kind, None, None, at, text, timed)
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    if not _in_range(kind, float(value), unit, at=at, born=born):
+    if not _in_range(kind, float(value), unit, at=at, born=born, weeks=weeks):
         return None
     return RecordDraft(kind, float(value), unit, at, text, timed, also)
 
 
-def _valid_also(raw, kind: str, *, at: datetime,
-                born: date | None) -> tuple[tuple[str, float, str], ...] | None:
+def _valid_also(raw, kind: str, *, at: datetime, born: date | None,
+                weeks: int | None) -> tuple[tuple[str, float, str], ...] | None:
     """The card's other measurements, checked like the first; None if anything is
     off. Only growth next to growth, each kind once, each in its range: the list
     comes back from the browser and is as untrusted as the rest of the args."""
@@ -1131,7 +1145,7 @@ def _valid_also(raw, kind: str, *, at: datetime,
             return None
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             return None
-        if not _in_range(other, float(value), unit, at=at, born=born):
+        if not _in_range(other, float(value), unit, at=at, born=born, weeks=weeks):
             return None
         seen.add(other)
         out.append((other, float(value), unit))

@@ -824,6 +824,50 @@ def test_a_very_small_weight_is_hers_only_in_her_first_weeks():
     assert rec.validate_args(args, now=NOW) is None
 
 
+@pytest.mark.parametrize("weeks, last_day", [
+    # Due on day 84, and sixty days more.
+    (28, 144),
+    # One week early and not preterm: the sixty days from birth, like any baby.
+    (36, 88), (37, 60), (40, 60), (None, 60),
+])
+def test_a_preterm_keeps_her_small_weight_until_two_months_past_her_due_date(weeks, last_day):
+    """Question 43, answered on 2026-12-15. A baby of 28 weeks may still be under
+    1,5 kg when she is three months old by the calendar: sixty days from birth
+    refused the weight her unit had just read out to her mother."""
+    born = date(2026, 3, 2)
+    for day, hers in ((last_day, True), (last_day + 1, False)):
+        assert rec.plausible_weight(1.4, born + timedelta(days=day), born, weeks) is hers
+
+
+async def test_a_baby_of_28_weeks_weighs_1_4_kg_on_day_90():
+    """The same day for the three ways in: the rules, the model, and the card that
+    comes back from the browser, its other measurements included."""
+    born = NOW.date() - timedelta(days=90)
+    draft = rec.extract_by_rules("hoy pesa 1,4 kg", now=NOW, born=born, weeks=28)
+    assert (draft.kind, draft.value, draft.unit) == ("weight", 1.4, "kg")
+    args = rec.draft_args(draft)
+    assert rec.validate_args(args, now=NOW, born=born, weeks=28) == draft
+
+    checkup = rec.extract_by_rules("mide 38 cm y pesa 1,4 kg", now=NOW, born=born, weeks=28)
+    assert ("weight", 1.4) in [(p.kind, p.value) for p in rec._parts(checkup)]
+    assert rec.validate_args(rec.draft_args(checkup), now=NOW, born=born, weeks=28) == checkup
+
+    async def model(system, user, **_):
+        return '{"kind": "weight", "value": 1.4, "unit": "kg"}'
+
+    read = await rec.extract_record("la báscula de la uci marcaba uno coma cuatro", locale="es",
+                                    now=NOW, complete_json=model, born=born, weeks=28)
+    assert (read.kind, read.value) == ("weight", 1.4)
+
+    # Born at term, or nobody has said when: that day it is not her weight.
+    for weeks in (39, None):
+        assert rec.extract_by_rules("hoy pesa 1,4 kg", now=NOW, born=born, weeks=weeks) is None
+        assert rec.validate_args(args, now=NOW, born=born, weeks=weeks) is None
+        read = await rec.extract_record("hoy pesa 1,4 kg", locale="es", now=NOW,
+                                        complete_json=model, born=born, weeks=weeks)
+        assert (read.kind, read.value) == ("note", None)
+
+
 CHECKUP = "En la revisión: peso 7,2 kg, talla 68 cm, PC 43 cm"
 
 

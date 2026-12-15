@@ -322,6 +322,12 @@ def _born(state: AgentState) -> date | None:
     return facts.date_of_birth if facts is not None else None
 
 
+def _weeks(state: AgentState) -> int | None:
+    """Her gestation at birth: how long a very small weight may still be hers."""
+    facts = state.get("facts")
+    return facts.gestational_weeks if facts is not None else None
+
+
 def _emit(event: dict) -> None:
     """Hand an event to a streaming surface (no-op when nobody streams)."""
     get_stream_writer()(event)
@@ -409,7 +415,7 @@ async def write(state: AgentState, runtime: Runtime[GraphDeps]) -> dict:
     name, args = action.get("tool_name"), action.get("tool_args") or {}
     if name == rec.RECORD_TOOL and deps.can_write and deps.record_store is not None:
         now = deps.now()
-        draft = rec.validate_args(args, now=now, born=_born(state))
+        draft = rec.validate_args(args, now=now, born=_born(state), weeks=_weeks(state))
         if draft is None:
             return {"kind": "recorded", "answer": _RECORD_REFUSED[_lang(state)]}
         flag = rec.value_flag(draft, age_months=_age(state))
@@ -735,7 +741,7 @@ async def record(state: AgentState, runtime: Runtime[GraphDeps]) -> dict:
     now = deps.now()
     draft = await rec.extract_record(
         state["message"], locale=_locale(state), now=now, complete_json=deps.complete_json,
-        born=_born(state),
+        born=_born(state), weeks=_weeks(state),
     )
     flag = rec.value_flag(draft, age_months=_age(state))
     if flag is not None:

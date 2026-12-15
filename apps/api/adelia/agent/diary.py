@@ -427,7 +427,7 @@ async def _report_weights(session, scope: Scope, facts: ProfileFacts, since: dat
             continue
         if facts.date_of_birth is not None and day < facts.date_of_birth:
             continue
-        if not record.plausible_weight(kg, day, facts.date_of_birth):
+        if not record.plausible_weight(kg, day, facts.date_of_birth, facts.gestational_weeks):
             continue
         at = datetime.combine(day, time(12, 0), tzinfo=tz)
         if since is not None and at < since:

@@ -883,6 +883,28 @@ async def test_a_report_weight_under_a_kilo_and_a_half_is_hers_only_near_birth()
 
 
 @pg
+async def test_a_report_weight_of_a_baby_of_28_weeks_is_hers_on_day_90():
+    """Question 43: her due date is day 84, and a report of day 90 that says 1,4 kg
+    is the unit's. Past two months from that date the rule is everybody's again."""
+    from adelia.services.scope import Scope
+    from tests.db_helpers import make_user
+
+    user_id = await make_user()
+    born = date(2026, 6, 1)
+    lucia = await _child(user_id, "Lucía", dob=born)
+    await _report_weight(user_id, lucia.id, "Peso", 1.4, "kg", born + timedelta(days=90))
+    await _report_weight(user_id, lucia.id, "Peso", 1.3, "kg", born + timedelta(days=145))
+    await _report_weight(user_id, lucia.id, "Peso", 3.9, "kg", born + timedelta(days=150))
+    await _report_weight(user_id, lucia.id, "Peso", 4.1, "kg", born + timedelta(days=160))
+
+    for weeks, kilos in ((28, [1.4, 3.9, 4.1]), (39, [3.9, 4.1]), (None, [3.9, 4.1])):
+        facts = ProfileFacts(lucia.id, "Lucía", born, "F", 5, gestational_weeks=weeks)
+        (reading,) = await diary.read_notes(Scope(user_id, lucia.id), NotesAsk(("weight",)),
+                                            now=NOW, locale="es", facts=facts)
+        assert [p["value"] for p in reading.card["payload"]["points"]] == kilos, weeks
+
+
+@pg
 async def test_her_weights_are_read_whatever_else_her_reports_hold():
     """The read took 500 `observation` entities in no order and looked for the
     weights among them afterwards. A baby with a few long lab panels has more
