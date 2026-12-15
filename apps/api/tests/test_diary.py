@@ -704,6 +704,25 @@ async def test_a_report_weight_from_before_she_was_born_is_left_out():
 
 
 @pg
+async def test_a_report_weight_under_a_kilo_and_a_half_is_hers_only_near_birth():
+    """«Peso: 0,9 kg» in a report of a three-month-old is a placenta, a lump or a
+    bad read of the page; in the neonatal unit it is her (review of 2026-12-15)."""
+    from adelia.services.scope import Scope
+    from tests.db_helpers import make_user
+
+    user_id = await make_user()
+    lucia = await _child(user_id, "Lucía")
+    facts = ProfileFacts(lucia.id, "Lucía", lucia.date_of_birth, "F", 4)
+    await _report_weight(user_id, lucia.id, "Peso al nacer", 1200, "g", date(2026, 10, 1))
+    await _report_weight(user_id, lucia.id, "Peso", 1.35, "kg", date(2026, 7, 25))
+    await _report_weight(user_id, lucia.id, "Peso", 0.9, "kg", date(2026, 10, 1))
+
+    (reading,) = await diary.read_notes(Scope(user_id, lucia.id), NotesAsk(("weight",)),
+                                        now=NOW, locale="es", facts=facts)
+    assert [p["value"] for p in reading.card["payload"]["points"]] == [1.2, 1.35]
+
+
+@pg
 async def test_her_weights_are_read_whatever_else_her_reports_hold():
     """The read took 500 `observation` entities in no order and looked for the
     weights among them afterwards. A baby with a few long lab panels has more

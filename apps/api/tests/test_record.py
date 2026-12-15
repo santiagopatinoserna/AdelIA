@@ -669,6 +669,61 @@ async def test_the_model_may_name_a_length_the_rules_could_not():
         assert refused.kind == "note"
 
 
+# What she lost or ate is not what she weighs (review of 2026-12-15).
+
+
+@pytest.mark.parametrize("message", [
+    "ha perdido 0,4 kg",
+    "ha perdido 2 kg",
+    "ha bajado 300 g de peso",
+    "ha bajado de peso 300 g",
+    "ha adelgazado 200 g, pesa menos",
+    "perdió unos 250 g de peso",
+    "she lost 300 g of weight",
+    "elle a perdu 300 g de poids",
+    "se ha comido 0,5 kg de fruta",
+    "pesa 900 g",                       # seven months old: not her weight
+])
+def test_a_loss_or_a_meal_is_not_her_weight(message):
+    assert rec.extract_by_rules(message, now=NOW, born=BORN) is None, message
+    assert rec.extract_by_rules(message, now=NOW) is None, message
+
+
+async def test_a_model_cannot_call_a_loss_or_a_meal_her_weight():
+    for message, value in (("ha perdido 2 kg", 2.0), ("se ha comido 0,5 kg de fruta", 0.5)):
+        async def says_weight(system, user, provider=None, value=value):
+            return json.dumps({"kind": "weight", "value": value, "unit": "kg"})
+
+        draft = await rec.extract_record(message, locale="es", now=NOW,
+                                         complete_json=says_weight, born=BORN)
+        assert (draft.kind, draft.value, draft.text) == ("note", None, message)
+
+
+@pytest.mark.parametrize("message, kg", [
+    ("ha bajado a 3,2 kg", 3.2),        # what she weighs now
+    ("ha subido a 7 kg", 7.0),
+    ("nació con peso bajo: pesa 2,3 kg", 2.3),
+])
+def test_where_the_weight_ended_up_is_her_weight(message, kg):
+    draft = rec.extract_by_rules(message, now=NOW)
+    assert (draft.kind, draft.value) == ("weight", kg)
+
+
+def test_a_very_small_weight_is_hers_only_in_her_first_weeks():
+    """A preterm of 24 weeks weighs about 0,6 kg and is weighed every day."""
+    three_weeks_ago = NOW.date() - timedelta(days=21)
+    draft = rec.extract_by_rules("hoy pesa 950 g", now=NOW, born=three_weeks_ago)
+    assert (draft.kind, draft.value) == ("weight", 0.95)
+    # Her birth weight, written down months later.
+    born = rec.extract_by_rules("al nacer pesó 620 g", now=NOW, born=BORN)
+    assert (born.value, born.observed_at.date()) == (0.62, BORN)
+    # The same card, for a child of seven months or of unknown age, is refused.
+    args = rec.draft_args(draft)
+    assert rec.validate_args(args, now=NOW, born=three_weeks_ago) is not None
+    assert rec.validate_args(args, now=NOW, born=BORN) is None
+    assert rec.validate_args(args, now=NOW) is None
+
+
 CHECKUP = "En la revisión: peso 7,2 kg, talla 68 cm, PC 43 cm"
 
 
