@@ -64,6 +64,53 @@ def test_the_rules_read_which_notes_and_how_far_back(message, kinds, days):
     assert ask.kinds == kinds and ask.days == days
 
 
+@pytest.mark.parametrize("message, days, back", [
+    ("¿cuánto durmió ayer?", None, 1),
+    ("how many feeds yesterday?", None, 1),
+    ("combien de biberons hier ?", None, 1),
+    ("¿cuánto durmió antes de ayer?", None, 2),
+    ("¿cuántas tomas lleva anteayer?", None, 2),
+    ("combien de biberons a-t-elle pris avant-hier ?", None, 2),
+    # Both days when she says both, or says since when.
+    ("¿cuánto ha comido hoy y ayer?", 2, None),
+    ("¿cuánto ha comido desde ayer?", 2, None),
+    ("how much has she eaten since yesterday?", 2, None),
+    ("¿cuánto ha comido desde antes de ayer hasta hoy?", 3, None),
+    # A night starts on one day and ends on the next.
+    ("¿cuánto ha dormido anoche?", 2, None),
+])
+def test_yesterday_is_one_day_of_the_calendar(message, days, back):
+    """Question 27: «¿Cuánto durmió ayer?» was answered with today and yesterday."""
+    ask = parse_question(message)
+    assert ask is not None and (ask.days, ask.back) == (days, back)
+
+
+@pytest.mark.parametrize("locale, title, nothing", [
+    ("es", "**Tomas, ayer**", "Sueño: nada anotado ayer. Lo último: hoy a las 08:00, 9 h."),
+    ("en", "**Feeds, yesterday**",
+     "Sleep: nothing noted yesterday. Last noted: today at 08:00, 9 h."),
+    ("fr", "**Repas, hier**",
+     "Sommeil : rien de noté hier. Dernière note : aujourd’hui à 8 h 00, 9 h."),
+])
+def test_yesterday_is_answered_with_yesterday_alone(locale, title, nothing):
+    """Madrid's midnights on both sides, and a yesterday with nothing noted says
+    so: the last one she noted is today's and is called that."""
+    notes = [_feed(2, 23, 500, minute=59), _feed(1, 0, 90), _feed(1, 23, 80, minute=59),
+             _feed(0, 0, 700), Note("sleep", 9, "h", _at(0, 8), "x")]
+    (feeds, sleep) = diary.read_given(notes, NotesAsk(("feed", "sleep"), back=1), now=NOW,
+                                      locale=locale)
+    assert feeds.text.splitlines()[0] == title
+    assert "170 ml" in feeds.text and "500" not in feeds.text and "700" not in feeds.text
+    assert len(feeds.text.splitlines()) == 2 and feeds.card is None
+    assert sleep.text.replace("\u00a0", " ") == nothing
+
+
+def test_the_tool_can_ask_for_yesterday_alone():
+    assert ask_from_args({"kind": "sleep", "day": "yesterday", "days": 7}) == NotesAsk(
+        ("sleep",), back=1)
+    assert ask_from_args({"kind": "sleep", "day": "lunes"}) == NotesAsk(("sleep",))
+
+
 @pytest.mark.parametrize("message", [
     "¿cuánto debe comer un bebé de 4 meses?",   # a rule of thumb: sourced answer
     "hoy ha comido poco, ¿es normal?",
@@ -951,6 +998,8 @@ async def test_how_is_her_growth_reads_what_she_measured_and_skips_what_she_did_
     "¿Qué he anotado esta semana?",       # every kind, and never a report's line
     "¿Cómo va su crecimiento?",           # sparse: only what she measured
     "¿Cuánto ha dormido esta semana?",    # a kind with nothing at all
+    "¿Cuánto comió ayer?",                # one day, closed on both sides
+    "¿Qué he anotado ayer?",
 ])
 async def test_notes_in_hand_read_like_an_accounts(question):
     """`read_given` is `read_notes` without the database (the keyless demo has

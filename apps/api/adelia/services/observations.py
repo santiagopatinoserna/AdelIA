@@ -72,8 +72,10 @@ async def notes_since(
     kinds: tuple[str, ...] | None,
     since: datetime | None,
     limit: int,
+    until: datetime | None = None,
 ) -> list[Observation]:
-    """Her notes of these kinds (all kinds when None) from `since` on, oldest first.
+    """Her notes of these kinds (all kinds when None) from `since` on, and before
+    `until` when there is one, oldest first.
 
     The newest `limit` rows when there are more: a question about a year of
     feeds reads the recent ones, never an unbounded scan.
@@ -83,6 +85,8 @@ async def notes_since(
         stmt = stmt.where(Observation.kind.in_(kinds))
     if since is not None:
         stmt = stmt.where(Observation.observed_at >= since)
+    if until is not None:
+        stmt = stmt.where(Observation.observed_at < until)
     rows = (await session.scalars(
         stmt.order_by(Observation.observed_at.desc(), Observation.created_at.desc()).limit(limit)
     )).all()

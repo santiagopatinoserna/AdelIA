@@ -136,7 +136,14 @@ _SINCE_BIRTH = re.compile(
 _MONTH = re.compile(
     r"\b(?:este mes|el mes|ultimo mes|this month|last month|ce mois|le mois|dernier mois)\b")
 _WEEK = re.compile(r"\b(?:semana|week|semaine)\b")
-_YESTERDAY = re.compile(r"\b(?:ayer|anoche|yesterday|last night|hier|cette nuit)\b")
+# «Antes de ayer» holds «ayer», so it is looked for first.
+_TWO_DAYS_AGO = re.compile(
+    r"\b(?:anteayer|antes de ayer|(?:the )?day before yesterday|avant-hier|avant hier)\b")
+_YESTERDAY = re.compile(r"\b(?:ayer|yesterday|hier)\b")
+#: From yesterday until now: «desde ayer», and a night, which starts on one day and
+#: ends on the next («¿cuánto ha dormido esta noche?» noted at 8 is a note of today).
+_SINCE_YESTERDAY = re.compile(
+    r"\b(?:desde ayer|since yesterday|depuis hier|anoche|last night|cette nuit)\b")
 _TODAY = re.compile(r"\b(?:hoy|today|aujourd'hui|esta manana|this morning|ce matin)\b")
 
 
@@ -147,6 +154,8 @@ class NotesAsk:
     kinds: tuple[str, ...]
     days: int | None = None
     since_birth: bool = False
+    #: One day of the calendar and no other, this many days back: 1 is yesterday.
+    back: int | None = None
     #: Leave out the kinds with nothing noted (keeping one, so the answer is
     #: never empty): «su crecimiento» names three and she may only weigh her.
     sparse: bool = False
@@ -154,6 +163,8 @@ class NotesAsk:
     def window(self, kind: str) -> int | None:
         if self.since_birth:
             return None
+        if self.back is not None:
+            return self.back + 1
         return self.days if self.days is not None else DEFAULT_DAYS[kind]
 
 
@@ -174,14 +185,14 @@ def parse_question(message: str) -> NotesAsk | None:
         kinds.append("feed")
     if "head" in kinds and "length" in kinds and not _LENGTH_NOUN.search(n):
         kinds.remove("length")
-    days, since_birth = _window(n)
+    days, since_birth, back = _window(n)
     if _GROWTH.search(n) and not set(kinds) & set(GROWTH_METRIC):
-        return NotesAsk((*kinds, *GROWTH_METRIC), days, since_birth, sparse=True)
+        return NotesAsk((*kinds, *GROWTH_METRIC), days, since_birth, back, sparse=True)
     if not kinds:
         if not _EVERYTHING.search(n):
             return None
         kinds = [ALL]
-    return NotesAsk(tuple(kinds), days, since_birth)
+    return NotesAsk(tuple(kinds), days, since_birth, back)
 
 
 def ask_from_args(args: dict) -> NotesAsk | None:
@@ -189,26 +200,36 @@ def ask_from_args(args: dict) -> NotesAsk | None:
     kind = str(args.get("kind") or ALL)
     if kind not in KINDS:
         return None
+    if args.get("day") == "yesterday":
+        return NotesAsk((kind,), back=1)
     days = args.get("days")
     if isinstance(days, bool) or not isinstance(days, (int, float)):
         return NotesAsk((kind,))
     return NotesAsk((kind,), max(1, min(MAX_DAYS, int(days))))
 
 
-def _window(n: str) -> tuple[int | None, bool]:
+def _window(n: str) -> tuple[int | None, bool, int | None]:
+    """(days back counting today, since birth, the one day back she names).
+
+    «¿Cuánto durmió ayer?» is about yesterday. It was read as two days, so the
+    answer was today and yesterday together, and when yesterday had nothing
+    noted nothing said so (Santiago, 2026-12-15, question 27)."""
     if (m := _LAST_N_DAYS.search(n)) is not None:
-        return max(1, min(MAX_DAYS, int(m.group(1)))), False
+        return max(1, min(MAX_DAYS, int(m.group(1)))), False, None
     if _SINCE_BIRTH.search(n):
-        return None, True
+        return None, True, None
     if _MONTH.search(n):
-        return 30, False
+        return 30, False, None
     if _WEEK.search(n):
-        return 7, False
+        return 7, False, None
+    today = _TODAY.search(n) is not None
+    if _TWO_DAYS_AGO.search(n):
+        return (3, False, None) if today else (None, False, 2)
+    if _SINCE_YESTERDAY.search(n) or (today and _YESTERDAY.search(n)):
+        return 2, False, None
     if _YESTERDAY.search(n):
-        return 2, False
-    if _TODAY.search(n):
-        return 1, False
-    return None, False
+        return None, False, 1
+    return (1 if today else None), False, None
 
 
 # --- reading -------------------------------------------------------------------
@@ -246,6 +267,13 @@ def window_start(days: int | None, now: datetime) -> datetime | None:
     return datetime.combine(first, time.min, tzinfo=now.tzinfo)
 
 
+def window_end(back: int | None, now: datetime) -> datetime | None:
+    """Local midnight that closes the one day she asked about, or None: until now."""
+    if back is None:
+        return None
+    return datetime.combine(now.date() - timedelta(days=back - 1), time.min, tzinfo=now.tzinfo)
+
+
 async def read_notes(
     scope: Scope, ask: NotesAsk, *, now: datetime, locale: str,
     facts: ProfileFacts = UNKNOWN_PROFILE,
@@ -255,20 +283,25 @@ async def read_notes(
     from adelia.services.observations import notes_since, previous_comparable
 
     fetched: list[tuple[str, int | None, list[Note], Note | None]] = []
+    until = window_end(ask.back, now)
     # One session, no network I/O inside it (pool exhaustion once caused 500s).
     async with AsyncSessionLocal() as session:
         for kind in ask.kinds:
             days = ask.window(kind)
             since = window_start(days, now)
-            rows = await notes_since(session, scope=scope, since=since, limit=MAX_ROWS,
-                                     kinds=None if kind == ALL else (kind,))
+            rows = await notes_since(session, scope=scope, since=since, until=until,
+                                     limit=MAX_ROWS, kinds=None if kind == ALL else (kind,))
             notes = [_note(row) for row in rows]
             if kind == "weight":
                 reported = await _report_weights(session, scope, facts, since, now.tzinfo)
-                notes = _merge(notes, reported, now)
+                notes = _merge(notes, [r for r in reported
+                                       if until is None or r.observed_at < until], now)
             earlier = None
             if not notes and since is not None and kind != ALL:
-                row = await previous_comparable(session, scope=scope, kind=kind, before=since)
+                # Nothing yesterday: the last one she noted may be today's.
+                row = await previous_comparable(
+                    session, scope=scope, kind=kind,
+                    before=since if until is None else now + timedelta(days=1))
                 earlier = _note(row) if row is not None else None
             fetched.append((kind, days, notes, earlier))
     return _readings(fetched, ask, now=now, locale=locale, facts=facts)
@@ -288,6 +321,7 @@ def read_given(
     reports', as `_report_weights` builds them.
     """
     fetched: list[tuple[str, int | None, list[Note], Note | None]] = []
+    until = window_end(ask.back, now)
     for kind in ask.kinds:
         days = ask.window(kind)
         since = window_start(days, now)
@@ -295,13 +329,15 @@ def read_given(
                       key=lambda n: n.observed_at)
         if kind == ALL:
             mine = [n for n in mine if not n.from_report]
-        inside = [n for n in mine if since is None or n.observed_at >= since]
+        inside = [n for n in mine if (since is None or n.observed_at >= since)
+                  and (until is None or n.observed_at < until)]
         if kind == "weight":
             inside = _merge([n for n in inside if not n.from_report],
                             [n for n in inside if n.from_report], now)
         earlier = None
         if not inside and since is not None and kind != ALL:
-            before = [n for n in mine if n.observed_at < since and not n.from_report]
+            before = [n for n in mine if not n.from_report
+                      and (until is not None or n.observed_at < since)]
             earlier = before[-1] if before else None
         fetched.append((kind, days, inside, earlier))
     return _readings(fetched, ask, now=now, locale=locale, facts=facts)
@@ -316,7 +352,8 @@ def _readings(
         fetched = [row for row in fetched if row[2]]
     elif ask.sparse:
         fetched = fetched[:1]
-    return [summarize(kind, notes, days=days, now=now, locale=locale, facts=facts, earlier=earlier)
+    return [summarize(kind, notes, days=days, now=now, locale=locale, facts=facts,
+                      earlier=earlier, back=ask.back)
             for kind, days, notes, earlier in fetched]
 
 
@@ -505,7 +542,16 @@ def _lang(locale: str) -> str:
     return locale if locale in _TITLE else "es"
 
 
-def _span(days: int | None, lang: str) -> str | None:
+#: The one day she asked about, by its name.
+_ONE_DAY = {
+    1: _YESTERDAY_WORD,
+    2: {"es": "anteayer", "en": "the day before yesterday", "fr": "avant-hier"},
+}
+
+
+def _span(days: int | None, lang: str, back: int | None = None) -> str | None:
+    if back is not None:
+        return _ONE_DAY[back][lang]
     if days is None:
         return None
     if days == 1:
@@ -516,7 +562,9 @@ def _span(days: int | None, lang: str) -> str | None:
             "fr": f"{days} derniers jours"}[lang]
 
 
-def _nothing_span(days: int | None, lang: str) -> str:
+def _nothing_span(days: int | None, lang: str, back: int | None = None) -> str:
+    if back is not None:
+        return _ONE_DAY[back][lang]
     if days is None:
         return {"es": "todavía", "en": "yet", "fr": "pour l’instant"}[lang]
     if days == 1:
@@ -528,8 +576,8 @@ def _nothing_span(days: int | None, lang: str) -> str:
             "fr": f"ces {days} derniers jours"}[lang]
 
 
-def _title(kind: str, days: int | None, lang: str) -> str:
-    span = _span(days, lang)
+def _title(kind: str, days: int | None, lang: str, back: int | None = None) -> str:
+    span = _span(days, lang, back)
     title = _TITLE[lang][kind]
     return f"{title}, {span}" if span else title
 
@@ -608,15 +656,15 @@ def _trend(title: str, unit: str, style: str, points: list[dict]) -> dict | None
 
 def summarize(
     kind: str, notes: list[Note], *, days: int | None, now: datetime, locale: str,
-    facts: ProfileFacts = UNKNOWN_PROFILE, earlier: Note | None = None,
+    facts: ProfileFacts = UNKNOWN_PROFILE, earlier: Note | None = None, back: int | None = None,
 ) -> Reading:
     """One kind of note, in her language, from oldest-first `notes`."""
     lang = _lang(locale)
     if not notes:
-        return Reading(kind, _nothing(kind, days, lang, now, earlier))
-    title = _title(kind, days, lang)
+        return Reading(kind, _nothing(kind, days, lang, now, earlier, back))
+    title = _title(kind, days, lang, back)
     if kind in ("feed", "sleep", "stool", "nappy"):
-        return _daily(kind, notes, title, now, lang)
+        return _daily(kind, notes, title, now, lang, one_day=back is not None)
     if kind == "temperature":
         return _temperatures(notes, title, now, lang)
     if kind in GROWTH_METRIC:
@@ -624,10 +672,12 @@ def summarize(
     return _entries(kind, notes, title, now, lang)
 
 
-def _nothing(kind: str, days: int | None, lang: str, now: datetime, earlier: Note | None) -> str:
+def _nothing(kind: str, days: int | None, lang: str, now: datetime, earlier: Note | None,
+             back: int | None = None) -> str:
+    when = _nothing_span(days, lang, back)
     if kind == ALL:
-        return f"{_NOTHING_ALL[lang]} {_nothing_span(days, lang)}."
-    line = f"{_TITLE[lang][kind]}{_COLON[lang]}{_NOTHING[lang]} {_nothing_span(days, lang)}."
+        return f"{_NOTHING_ALL[lang]} {when}."
+    line = f"{_TITLE[lang][kind]}{_COLON[lang]}{_NOTHING[lang]} {when}."
     if earlier is not None:
         return f"{line} {_last_line(earlier, now, lang)}"
     return f"{line} {_HINT[lang]}"
@@ -639,7 +689,8 @@ def _lines(items: list[str], lang: str) -> list[str]:
     return [*items[:MAX_LINES], _MORE[lang].format(k=len(items) - MAX_LINES)]
 
 
-def _daily(kind: str, notes: list[Note], title: str, now: datetime, lang: str) -> Reading:
+def _daily(kind: str, notes: list[Note], title: str, now: datetime, lang: str,
+           *, one_day: bool = False) -> Reading:
     by_day: dict[date, list[Note]] = {}
     for note in notes:
         by_day.setdefault(_local_day(note, now), []).append(note)
@@ -656,7 +707,9 @@ def _daily(kind: str, notes: list[Note], title: str, now: datetime, lang: str) -
         if value is not None:
             points.append({"label": _short_date(day, now), "value": round(value, 2), "text": text})
     lines.reverse()
-    body = [f"**{title}**", *_lines(lines, lang), "", _last_line(notes[-1], now, lang)]
+    body = [f"**{title}**", *_lines(lines, lang)]
+    if not one_day:  # «Lo último» under «Tomas, ayer» is not the last she noted
+        body += ["", _last_line(notes[-1], now, lang)]
     return Reading(kind, "\n".join(body), _trend(title, unit if unit != "count" else "", "bars",
                                                  points))
 
