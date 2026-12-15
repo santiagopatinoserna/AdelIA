@@ -36,7 +36,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta, tzinfo
+from datetime import date, datetime, time, timedelta, timezone, tzinfo
 from uuid import uuid4
 
 from adelia.agent import cards, record
@@ -717,8 +717,17 @@ def _signed(change: float, figure: str) -> str:
 def _days_after(first: Note, note: Note) -> float:
     """Where a reading sits in time, in days: a line spaces its points by the
     calendar, so two weighings a week apart are not drawn as far apart as two
-    months."""
-    return round((note.observed_at - first.observed_at).total_seconds() / 86400, 3)
+    months.
+
+    Counted between the two instants (UTC). Python subtracts two datetimes
+    that share a zone object by their wall clocks, so across Madrid's clock
+    change the same two weights sat an hour apart depending on where they came
+    from: a stored note arrives in UTC, a report's weight and the demo's notes
+    in Madrid time. Found on 2026-12-15 by the test that holds `read_given` to
+    `read_notes`.
+    """
+    elapsed = note.observed_at.astimezone(timezone.utc) - first.observed_at.astimezone(timezone.utc)
+    return round(elapsed.total_seconds() / 86400, 3)
 
 
 def _percentiles(kind: str, notes: list[Note], facts: ProfileFacts,

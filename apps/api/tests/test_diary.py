@@ -430,6 +430,21 @@ def test_a_preterm_baby_not_yet_due_gets_no_percentile_line():
     assert "+0,3 kg en 21 días" in text
 
 
+def test_a_chart_spaces_its_points_by_real_time_whatever_clock_they_carry():
+    """Madrid left summer time on 2026-10-25. A weight from a report of the 20th
+    and one of a month later are the same two instants whether the second
+    comes from the database (UTC) or from memory (Madrid): one distance, not
+    two an hour apart."""
+    from datetime import timezone
+
+    first = Note("weight", 5.6, "kg", datetime(2026, 10, 20, 12, tzinfo=LOCAL_TZ), "Peso",
+                 from_report=True, timed=False)
+    madrid = Note("weight", 6.2, "kg", datetime(2026, 11, 19, 12, tzinfo=LOCAL_TZ), "pesa 6,2")
+    stored = Note("weight", 6.2, "kg", madrid.observed_at.astimezone(timezone.utc), "pesa 6,2")
+
+    assert diary._days_after(first, madrid) == diary._days_after(first, stored) == 30.042
+
+
 async def _child(user_id, name, *, dob=date(2026, 7, 10), default=True):
     from adelia.db import AsyncSessionLocal
     from adelia.models import Profile
