@@ -411,8 +411,57 @@ def test_how_long_is_not_when(text, kind, value):
     assert rec.dated_reading(text) is False, text
 
 
+@pytest.mark.parametrize("text, days", [
+    ("hace 3 días que le pusieron la vacuna", 3),
+    ("hace ya dos semanas que le pusieron la vacuna de los 4 meses", 14),
+    ("Hace una semana que se cayó de la cama", 7),
+    ("hace 2 días que le pusieron esta vacuna", 2),
+    ("it's been 3 days since she had her vaccine", 3),
+    ("two weeks since her vaccine", 14),
+    ("il y a 3 jours qu'on lui a fait le vaccin", 3),
+    ("ça fait deux semaines qu’elle a eu son vaccin", 14),
+])
+async def test_three_days_since_it_happened_is_a_date(text, days):
+    """Question 28: «hace 3 días que le pusieron la vacuna» was noted as of today.
+    The kind is the model's, the day is the rules'."""
+    async def _model(system, user, *, provider=None):
+        return json.dumps({"kind": "vaccine", "value": None, "unit": None})
+
+    draft = await rec.extract_record(text, locale="es", now=NOW, complete_json=_model, born=BORN)
+    assert draft.kind == "vaccine" and not draft.timed, text
+    assert draft.observed_at.astimezone(MADRID).date() == NOW.date() - timedelta(days=days), text
+
+
+@pytest.mark.parametrize("text, kind, value, days", [
+    ("hace 2 semanas que pesó 6,8 kg", "weight", 6.8, 14),
+    ("hace 2 semanas que pesó 6,8 kg y midió 66 cm", "weight", 6.8, 14),
+    ("il y a 2 jours qu'elle a bu 120 ml", "feed", 120.0, 2),
+    # The day is the vaccine's; the reading is of now, or of yesterday.
+    ("hace 3 días que le pusieron la vacuna y tiene 37,8", "temperature", 37.8, 0),
+    ("hace 3 días que le pusieron la vacuna de los 4 meses y hoy ha tenido 37,8",
+     "temperature", 37.8, 0),
+    ("hace 3 días que le pusieron la vacuna, ayer tuvo 38,2", "temperature", 38.2, 1),
+    ("it's been 3 days since her vaccine and she has 38.2", "temperature", 38.2, 0),
+    # Still going on: how long, as before.
+    ("hace 2 semanas que pesa 6,8 kg", "weight", 6.8, 0),
+    ("ça fait 3 jours qu'elle a 38,5", "temperature", 38.5, 0),
+    ("hace 3 días que está con 38,5", "temperature", 38.5, 0),
+])
+def test_a_reading_after_that_many_days_goes_to_its_own_day(text, kind, value, days):
+    draft = rec.extract_by_rules(text, now=NOW, born=BORN)
+    assert draft is not None and (draft.kind, draft.value) == (kind, value), text
+    assert draft.observed_at.astimezone(MADRID).date() == NOW.date() - timedelta(days=days), text
+
+
+def test_two_numbers_of_two_days_keep_her_words_and_no_number():
+    draft = rec.extract_by_rules("hace 2 semanas que pesó 6,8 kg y hoy pesa 7,1 kg",
+                                 now=NOW, born=BORN)
+    assert (draft.kind, draft.value) == ("note", None)
+
+
 @pytest.mark.parametrize("text", [
     "hace 3 semanas pesó 6,8 kg",
+    "hace 3 semanas que pesó 6,8 kg",
     "il y a 2 jours elle a bu 120 ml",
     "2 weeks ago she weighed 6.9 kg",
     "a los 2 meses pesaba 5,1 kg",

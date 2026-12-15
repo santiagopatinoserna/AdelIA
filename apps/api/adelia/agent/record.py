@@ -301,12 +301,34 @@ _AT_BIRTH = re.compile(
 _AT_AGE = re.compile(
     rf"\b(?:a los|a las|at|(?<!il )(?<!elle )(?<!on )(?<!il y )a)\s+{_COUNT}\s+{_UNIT}\b"
     rf"|\bcon\s+{_COUNT}\s+(mes(?:es)?)\b")
-# How long, not when: «hace 3 días que tiene 38,5», «desde hace 3 días», «il y a 3
-# jours qu'elle a», "since 3 days ago". Read as dates, they put the fever she has
-# today on a day three days back (review of the stack, 2026-12-14).
+# How long, not when: «desde hace 3 días», "since 3 days ago". Read as dates, they
+# put the fever she has today on a day three days back (review of the stack,
+# 2026-12-14). With a «que» it depends on the verb: `_AGO_THAT`.
 _AGO = re.compile(
     rf"\b(?<!desde )(?:hace|il y a)\s+{_COUNT}\s+{_UNIT}\b(?!\s+qu(?:e\b|'))"
     rf"|\b(?<!since ){_COUNT}\s+{_UNIT}\s+ago\b")
+# «Hace 3 días que le pusieron la vacuna» is a date and «hace 3 días que tiene
+# 38,5» is how long: the same words, told apart by the verb that follows. Every
+# «que» was left alone until Santiago settled it on 2026-12-15 (question 28), so
+# a vaccine of Friday was noted on Monday.
+_AGO_THAT = re.compile(
+    rf"\b(?<!desde )(?:hace|il y a|ca fait|voila)\s+(?:ya\s+|deja\s+)?{_COUNT}\s+{_UNIT}"
+    rf"\s+qu(?:e\b|')"
+    rf"|\b(?<!for ){_COUNT}\s+{_UNIT}\s+since\b")
+# What is still going on, in the present or not happening: that is how long. Only
+# the verbs a line about a baby uses; anything else after «que» is an event.
+_GOING_ON = re.compile(
+    r"\b(?:no|apenas|tiene|tienen|tengo|lleva|llevamos|llevan|sigue|siguen|anda|va|"
+    r"estan|estamos|esta(?! (?:vacuna|dosis|toma|medicina|manana|tarde|noche|semana|vez))|"
+    r"hay|hace|come|duerme|toma|vomita|llora|tose|pesa|mide|duele|noto|veo|doy|damos|"
+    r"rechaza|moquea|"
+    r"is|isn't|hasn't|won't|doesn't|keeps|still|eats|sleeps|weighs|has (?=an? |\d|fever)|"
+    r"ne|est (?=malade|enrhume|fatigue|chaud)|a (?=\d|de la |du |des |un |une |mal )|"
+    r"tousse|vomit|pleure|mange|dort|pese|mesure|prend|(?<!a )(?<!ont )(?<!ai )fait|garde)\b|\bn'")
+# In the second half of the line, what is of today or yesterday and not of that day.
+_ANOTHER_MOMENT = re.compile(
+    r"\b(?:hoy|ahora|ayer|today|now|yesterday|aujourd'hui|maintenant|hier|ha|han|has|have)\b")
+_CLAUSE = re.compile(r"[;:]|[,.](?!\d)|\b(?:y|e|pero|and|but|et|mais)\b")
 #: «de 2 a 3 días»: the "a 3 días" of a range is no age.
 _RANGE_BEFORE = re.compile(rf"\bde\s+{_COUNT}\s+$")
 _TWO_DAYS_AGO = re.compile(
@@ -369,6 +391,25 @@ def _pair(m: re.Match) -> tuple[str, str]:
     return (m.group(1), m.group(2)) if m.group(1) else (m.group(3), m.group(4))
 
 
+def _dates_the_line(after: str) -> bool | None:
+    """Whether «hace 3 días que» dates what the line says, from the words after it.
+
+    False for how long («que tiene 38,5», «que no hace caca») and for an event
+    that is only the background of a reading of now: in «hace 3 días que le
+    pusieron la vacuna y hoy tiene 37,8» the day is the vaccine's, and the 37,8
+    stored three days back would be a fever on the wrong day. None when each half
+    has its own number («que pesó 6,8 y hoy pesa 7»): two days, no telling which."""
+    cut = _CLAUSE.search(after)
+    head, tail = (after[:cut.start()], after[cut.end():]) if cut else (after, "")
+    if _GOING_ON.search(head):
+        return False
+    if re.search(r"\d", tail) and (_GOING_ON.search(tail) or _ANOTHER_MOMENT.search(tail)):
+        # «La vacuna de los 4 meses» is a name, not a reading.
+        told = re.sub(rf"\b{_COUNT}\s+{_UNIT}\b", " ", head)
+        return None if re.search(r"\d", told) else False
+    return True
+
+
 def _day_named(n: str, today: date, born: date | None) -> tuple[date, str] | _Out | None:
     """The day the line names and the line without those words, None when it names
     none, or OUT. The words go before the clock is read: «à 2 mois» is no 02:00.
@@ -381,6 +422,13 @@ def _day_named(n: str, today: date, born: date | None) -> tuple[date, str] | _Ou
     if (m := _AGO.search(n)) is not None:
         count, unit = _pair(m)
         return found(_shift(today, -_count(count), unit), m)
+    if (m := _AGO_THAT.search(n)) is not None:
+        dates = _dates_the_line(n[m.end():])
+        if dates is None:
+            return OUT
+        if dates:
+            count, unit = _pair(m)
+            return found(_shift(today, -_count(count), unit), m)
     m = next((m for m in _AT_AGE.finditer(n) if not _RANGE_BEFORE.search(n[:m.start()])), None)
     if m is not None:
         count, unit = _pair(m)
