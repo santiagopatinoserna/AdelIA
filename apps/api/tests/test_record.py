@@ -493,6 +493,55 @@ def test_midnight_is_not_noon(text, now_hm, day_back, clock):
         (now - timedelta(days=day_back)).date(), *clock), text
 
 
+@pytest.mark.parametrize("text, now_hm, day_back, clock", [
+    # Question 29: the latest of 00:00 and 12:00 that has already happened.
+    ("a las 12 ha tomado 90 ml", (9, 30), 0, (0, 0)),
+    ("a las 12 ha tomado 90 ml", (0, 5), 0, (0, 0)),
+    ("a las 12 ha tomado 90 ml", (13, 0), 0, (12, 0)),
+    ("a las 12 ha tomado 90 ml", (23, 50), 0, (12, 0)),
+    ("a las 12:30 ha tomado 90 ml", (9, 30), 0, (0, 30)),
+    ("a las 12:30 ha tomado 90 ml", (0, 5), 1, (12, 30)),
+    ("at 12 she had 90 ml", (9, 30), 0, (0, 0)),
+    # The other bare hours follow the same rule, and did already.
+    ("a la 1 ha tomado 90 ml", (9, 30), 0, (1, 0)),
+    ("a la 1 ha tomado 90 ml", (18, 0), 0, (13, 0)),
+    ("a las 11 ha tomado 90 ml", (9, 30), 1, (23, 0)),
+    ("a las 8 ha tomado 90 ml", (21, 0), 0, (20, 0)),
+    ("a las 8 ha tomado 90 ml", (0, 30), 1, (20, 0)),
+    # One reading only: over 12, or written with its zero.
+    ("a las 22 ha tomado 90 ml", (9, 30), 1, (22, 0)),
+    ("a las 00:30 ha tomado 90 ml", (0, 5), 1, (0, 30)),
+    # With the part of the day it is not a bare hour.
+    ("esta mañana a las 8 ha tomado 90 ml", (21, 0), 0, (8, 0)),
+    ("esta tarde a las 4 ha tomado 90 ml", (18, 0), 0, (16, 0)),
+    ("anoche a las 11 tomó 90 ml", (13, 0), 1, (23, 0)),
+    ("anoche a las 3 tomó 90 ml", (18, 0), 0, (3, 0)),
+    ("anoche a las 8 tomó 90 ml", (22, 0), 0, (8, 0)),
+    ("last night at 12 she had 90 ml", (18, 0), 0, (0, 0)),
+    ("ce matin elle a bu 90 ml à 8h", (21, 0), 0, (8, 0)),
+])
+def test_a_bare_hour_is_the_latest_of_its_two_readings(text, now_hm, day_back, clock):
+    now = NOW.replace(hour=now_hm[0], minute=now_hm[1])
+    draft = rec.extract_by_rules(text, now=now)
+    local = draft.observed_at.astimezone(MADRID)
+    assert draft.kind == "feed" and draft.timed, text
+    assert (local.date(), local.hour, local.minute) == (
+        (now - timedelta(days=day_back)).date(), *clock), text
+
+
+@pytest.mark.parametrize("text, day, hour", [
+    ("ayer a las 9 tomó 90 ml", date(2026, 10, 22), 9),  # as written
+    ("ayer por la tarde a las 4 tomó 90 ml", date(2026, 10, 22), 16),
+    ("ayer a las 11 por la noche tomó 90 ml", date(2026, 10, 22), 23),
+    ("el 12 de octubre por la tarde a las 5 tomó 90 ml", date(2026, 10, 12), 17),
+    ("el 12 de octubre a las 5 tomó 90 ml", date(2026, 10, 12), 5),
+])
+def test_an_hour_of_another_day_is_as_written_unless_she_says_the_part(text, day, hour):
+    draft = rec.extract_by_rules(text, now=NOW, born=BORN)
+    local = draft.observed_at.astimezone(MADRID)
+    assert (local.date(), local.hour) == (day, hour), text
+
+
 def test_midnight_of_a_day_she_names_is_that_days_first_minute():
     draft = rec.extract_by_rules("el 12 de octubre a las 12 de la noche tomó 90 ml",
                                  now=NOW, born=BORN)
@@ -590,6 +639,8 @@ def test_an_hour_before_she_was_born_is_not_offered_as_a_card():
     "ayer pesó 6,2 kg", "ayer ha tenido 37,5 a las 9", "hace una semana pesó 6,8 kg",
     "al nacer pesó 3,2 kg", "a los 2 meses pesaba 5,1 kg", "el 12 de octubre pesó 7,1 kg",
     "a las 12 de la noche tomó 120 ml", "a las 00:30 ha tomado 90 ml",
+    "a las 12 ha tomado 120 ml", "anoche a las 11 tomó 90 ml",
+    "hace 2 semanas que pesó 6,8 kg",
 ])
 def test_every_card_the_rules_offer_is_one_the_write_accepts(text, hour, born):
     """The card and the write check the same thing, whatever the hour she writes at

@@ -198,6 +198,18 @@ _CLOCK = re.compile(
 _LATER_HALF = {"de la tarde", "de la noche", "pm", "du soir", "de l'apres-midi"}
 #: Said after a 12, these make it midnight: «a las 12 de la noche» is 00:00, not noon.
 _MIDNIGHT = {"de la noche", "de la madrugada", "am"}
+#: The part of the day said away from the hour («esta mañana a las 8»), and the
+#: hours it can be. «Anoche» is besides never after this morning.
+_LAST_NIGHT = re.compile(r"\b(?:anoche|last night)\b")
+_PART_OF_DAY: tuple[tuple[re.Pattern[str], frozenset[int]], ...] = (
+    (re.compile(r"\b(?:(?:esta|por la) manana|(?:this|in the) morning|ce matin)\b"),
+     frozenset(range(0, 13))),
+    (re.compile(r"\b(?:(?:esta|por la) tarde|(?:this|in the) afternoon|cet(?:te)? apres-midi)\b"),
+     frozenset(range(12, 22))),
+    (re.compile(r"\b(?:anoche|(?:esta|por la|de) noche|last night|tonight|at night|"
+                r"cette nuit|la nuit)\b"),
+     frozenset((*range(19, 24), *range(0, 9)))),
+)
 _YESTERDAY = re.compile(r"\b(?:ayer|yesterday|hier)\b")
 _TODAY = re.compile(r"\b(?:hoy|today|aujourd'hui)\b")
 
@@ -235,20 +247,56 @@ def _when(n: str, now: datetime) -> tuple[datetime, bool]:
             return datetime.combine(day.date(), MIDDAY, tzinfo=now.tzinfo), False
         return now, True
     hour, minute, period = clock
+    if period is None and yesterday:
+        hour = _hour_of_part(n, hour)
     candidate = day.replace(hour=hour, minute=minute, second=0, microsecond=0)
     if period is not None or yesterday:
         # Said with a period, or about yesterday: the hour as written.
         at = candidate if candidate <= now + MAX_AHEAD else candidate - timedelta(days=1)
         return at, True
-    # Today with a bare hour: "a las 4" at six in the evening is 16:00. Take
-    # the latest of h and h+12 that has already happened; if neither has,
-    # she means yesterday (a dose "a las 22" noted the next morning). An hour
-    # written as 0 is midnight and nothing else: «a las 00:30» is never 12:30.
-    options = [candidate]
-    if 0 < hour < 12:
-        options.append(candidate.replace(hour=hour + 12))
-    past = [o for o in options if o <= now + MAX_AHEAD]
-    return (max(past) if past else max(options) - timedelta(days=1)), True
+    return _latest_reading(n, candidate, now), True
+
+
+def _part_hours(n: str) -> frozenset[int] | None:
+    """The hours of the one part of the day the line names, or None."""
+    parts = [hours for words, hours in _PART_OF_DAY if words.search(n)]
+    return parts[0] if len(parts) == 1 else None
+
+
+def _hour_of_part(n: str, hour: int) -> int:
+    """The hour on a day she names, which is taken as written («ayer a las 9» is
+    09:00) unless the part of the day says the other one: «ayer por la tarde a
+    las 4» was 04:00."""
+    part = _part_hours(n)
+    if part is None or not 0 < hour <= 12 or hour in part:
+        return hour
+    return next((h for h in (hour % 12 + 12, hour % 12) if h in part), hour)
+
+
+def _latest_reading(n: str, candidate: datetime, now: datetime) -> datetime:
+    """A bare hour is the latest moment, already past, of its two readings on a
+    twelve-hour clock (Santiago, 2026-12-15, question 29).
+
+    "A las 4" at six in the evening is 16:00, and "a las 12" at 09:30 is last
+    midnight: it was noon of the day before, because twelve was the one hour
+    with a single reading. When neither has happened today she means yesterday
+    (a dose "a las 22" noted the next morning). An hour over 12 or written as 0
+    has one reading: «a las 00:30» is never 12:30.
+
+    An hour with its part of the day is not a bare one: «esta mañana a las 8»,
+    written at nine in the evening, was stored at 20:00, and «anoche a las 11»,
+    written after lunch, at 11:00 of today."""
+    hour = candidate.hour
+    hours = (hour % 12, hour % 12 + 12) if 0 < hour <= 12 else (hour,)
+    readings = [candidate.replace(hour=h) - timedelta(days=back)
+                for back in (0, 1) for h in hours]
+    part = _part_hours(n)
+    if part is not None:
+        readings = [r for r in readings if r.hour in part] or readings
+    limit = now + MAX_AHEAD
+    if _LAST_NIGHT.search(n):
+        limit = min(limit, now.replace(hour=9, minute=0, second=0, microsecond=0))
+    return max((r for r in readings if r <= limit), default=min(readings))
 
 
 # --- the day she names --------------------------------------------------------------
@@ -473,7 +521,10 @@ def _clock_on(rest: str) -> tuple[int, int] | None:
     """The hour written in the line, as written ("a las 10 de la noche": 22:00)."""
     m = _CLOCK.search(rest)
     clock = _hour_said(m) if m is not None else None
-    return clock[:2] if clock is not None else None
+    if clock is None:
+        return None
+    hour, minute, period = clock
+    return (hour if period is not None else _hour_of_part(rest, hour)), minute
 
 
 def _another_day(rest: str, day: date, today: date, born: date | None) -> bool:
