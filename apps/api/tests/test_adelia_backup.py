@@ -10,7 +10,8 @@ this process, never to the real one. What they hold the script to:
 - what is downloaded is decrypted only after it matches its checksums, and what is
   decrypted matches the manifest it was sealed with.
 
-The round trip through age needs the `age` binary and skips without it (CI).
+The round trip through age needs the `age` binary and skips without it. CI installs
+it (.github/workflows/ci.yml, 2026-12-15), and a test below holds it to that.
 """
 from __future__ import annotations
 
@@ -391,6 +392,20 @@ def test_check_says_when_the_newest_backup_is_too_old(github, configured, capsys
     assert "hace 2 h" in capsys.readouterr().out
 
 
+def test_ci_installs_age_before_the_tests_and_lints_last():
+    """The four round-trip tests above were green on the laptop and skipped in CI,
+    where nobody reads the count of skips. Text and not YAML: PyYAML is nobody's
+    declared dependency here. Lint stays last, or a style error hides the tests."""
+    ci = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    api_job = ci[ci.index("\n  api:\n"):ci.index("\n  web:\n")]
+    steps = re.findall(r"^      - name: (.+)$", api_job, flags=re.MULTILINE)
+
+    install = next(i for i, name in enumerate(steps) if name.startswith("Install age"))
+    assert re.search(r"apt-get install [^\n]*\bage\b", api_job)
+    assert install < steps.index("Tests")
+    assert steps[-1] == "Lint (ruff)"
+
+
 def test_missing_configuration_is_its_own_exit_code(monkeypatch, capsys):
     monkeypatch.delenv("ADELIA_BACKUP_REPO", raising=False)
     monkeypatch.setenv("ADELIA_BACKUP_RECIPIENT", "age1example")
@@ -404,7 +419,7 @@ def test_missing_configuration_is_its_own_exit_code(monkeypatch, capsys):
 # ------------------------------------------- review of 2026-12-14 (PR #84)
 #
 # None of these needs the `age` binary: they stop before anything is sealed, or
-# never seal. So they run in CI, where the round trip above is skipped.
+# never seal. So they run on any machine, also where the round trip above skips.
 
 
 @pytest.fixture
