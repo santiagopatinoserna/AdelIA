@@ -787,6 +787,8 @@
       "done": "Consultation sauvegardée dans le carnet de santé",
       "audioDeleted": "L'audio est supprimé après la transcription. Nous ne conservons que le texte.",
       "interruptedBody": "L'enregistrement de la consultation de {name} ({when}) s'est arrêté avant d'être envoyé. Il est toujours sur cet appareil.",
+      "interruptedWhose": "Nous ne savons pas à qui est l’enregistrement de cette consultation ({when}). Choisis l’enfant et nous l’enverrons dans son dossier. En attendant, il reste sur cet appareil.",
+      "interruptedPick": "Choisis",
       "interruptedUpload": "Envoyer l'enregistrement interrompu",
       "interruptedDiscard": "L'abandonner",
       "interruptedDiscardConfirm": "Touche encore pour l'effacer",

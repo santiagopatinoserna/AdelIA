@@ -823,7 +823,8 @@ test.describe("interrupted recording", () => {
   // checked against the profile list: a visit recorded while that list could
   // not be read (it fails open to empty) carried no child, was never offered
   // again, and the next "Grabar" erased it. The draft is seeded as that
-  // recording left it: her account, no child.
+  // recording left it: her account, no child. Since 2026-12-15 she says whose it
+  // is before it goes up (it went to the active child without a word).
   test("a draft with no child on it goes back to the account that recorded it", async ({
     page,
     context,
@@ -840,21 +841,129 @@ test.describe("interrupted recording", () => {
 
     const upload = page.getByRole("button", { name: "Subir la grabación interrumpida" });
     await expect(upload).toBeVisible();
-    // No child to name: the plain sentence, never "la consulta de  (...)".
+    // No child to name: a sentence that says so, never "la consulta de  (...)".
     await expect(page.getByText("la consulta de", { exact: false })).toHaveCount(0);
-    await expect(page.getByText("No se pudo subir la grabación", { exact: false })).toBeVisible();
+    await expect(page.getByText("No sabemos de quién es", { exact: false })).toBeVisible();
+    await expect(upload).toBeDisabled();
     expect(await draftCount(page)).toBe(3);
 
+    const whose = page.getByRole("combobox", { name: "¿De quién es la consulta?" });
+    await whose.selectOption({ label: "Mi perfil" });
+    const picked = await whose.inputValue();
     await upload.click();
     await expect(page.getByText("Consulta guardada", { exact: false })).toBeVisible({
       timeout: 15_000,
     });
     expect(forms).toHaveLength(1);
     expect(forms[0].source).toBe("consulta");
+    expect(forms[0].profile_id).toBe(picked);
     // It was cut (nothing says she finished it), and it goes up as such.
     expect(forms[0].interrupted).toBe("true");
     await expect.poll(() => draftCount(page)).toBe(0);
   });
+
+  async function accountOf(page: Page): Promise<string> {
+    return page.evaluate(async () => {
+      const session = await (await fetch("/api/auth/session")).json();
+      return session.user.id as string;
+    });
+  }
+
+  // Review of 2026-12-15: the child of the draft was deleted while the visit
+  // waited on the device, and the transcript went into the active child's
+  // record, her brother's, without a word.
+  test("a visit whose child is gone asks whose it is and never goes to a sibling alone", async ({
+    page,
+    context,
+  }) => {
+    const [, nora] = await seedAccount(page, context, ["Leo", "Nora"]);
+    await seedDraft(page, {
+      accountId: await accountOf(page),
+      profileId: crypto.randomUUID(),
+      startedAt: Date.now() - 60_000,
+      complete: true,
+    });
+    const forms = await simulateUploads(page, [201]);
+    await page.reload();
+
+    await expect(page.getByText("No sabemos de quién es", { exact: false })).toBeVisible();
+    const upload = page.getByRole("button", { name: "Subir la grabación interrumpida" });
+    const whose = page.getByRole("combobox", { name: "¿De quién es la consulta?" });
+    // Nobody is chosen for her, and nothing goes up until she chooses.
+    await expect(whose).toHaveValue("");
+    await expect(upload).toBeDisabled();
+    expect(forms).toHaveLength(0);
+    expect(await draftCount(page)).toBe(3);
+
+    await whose.selectOption({ label: "Nora" });
+    await upload.click();
+    await expect(page.getByText("Consulta guardada", { exact: false })).toBeVisible({
+      timeout: 15_000,
+    });
+    expect(forms).toHaveLength(1);
+    expect(forms[0].profile_id).toBe(nora);
+    await expect.poll(() => draftCount(page)).toBe(0);
+  });
+
+  // The same, found out by the server: the child was deleted in another tab
+  // after this page read the list. "Reintentar" would have sent the same id
+  // for ever.
+  test("an upload the API refuses because the child is gone asks whose it is", async ({
+    page,
+    context,
+  }) => {
+    const [leo, nora] = await seedAccount(page, context, ["Leo", "Nora"]);
+    await seedDraft(page, {
+      accountId: await accountOf(page),
+      profileId: leo,
+      startedAt: Date.now() - 60_000,
+    });
+    const forms = await simulateUploads(page, [404, 201]);
+    await page.reload();
+    const upload = page.getByRole("button", { name: "Subir la grabación interrumpida" });
+    await upload.click();
+    await expect(page.getByText("No sabemos de quién es", { exact: false })).toBeVisible();
+    await expect(upload).toBeDisabled();
+    expect(await draftCount(page)).toBe(3);
+
+    await page
+      .getByRole("combobox", { name: "¿De quién es la consulta?" })
+      .selectOption({ label: "Nora" });
+    await upload.click();
+    await expect(page.getByText("Consulta guardada", { exact: false })).toBeVisible({
+      timeout: 15_000,
+    });
+    expect(forms.map((f) => f.profile_id)).toEqual([leo, nora]);
+    // Still a cut visit: asking whose it is does not make it whole.
+    expect(forms.map((f) => f.interrupted)).toEqual(["true", "true"]);
+  });
+
+  // The question fits on her phone, in the three languages, and the page does
+  // not move sideways.
+  for (const [locale, label] of [
+    ["es", "¿De quién es la consulta?"],
+    ["en", "Whose visit is this?"],
+    ["fr", "De qui est la consultation ?"],
+  ] as const) {
+    test(`the question whose visit it is fits at 360 px (${locale})`, async ({ page, context }) => {
+      await page.setViewportSize({ width: 360, height: 740 });
+      await seedAccount(page, context, ["Leo", "Nora"]);
+      await seedDraft(page, {
+        accountId: await accountOf(page),
+        profileId: null,
+        startedAt: Date.now() - 60_000,
+      });
+      await page.goto(`/${locale}/dashboard/consulta/grabar`);
+      const whose = page.getByRole("combobox", { name: label });
+      await expect(whose).toBeVisible();
+      expect((await whose.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        ),
+      ).toBeLessThanOrEqual(0);
+    });
+  }
 
   // Verification QA 2026-11-13: with 10 s chunks only, a reload at 15 s lost
   // the doctor's last answer and one at 6 s lost the whole visit. A chunk now

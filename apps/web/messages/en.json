@@ -787,6 +787,8 @@
       "done": "Visit saved to the health record",
       "audioDeleted": "The audio is deleted after transcription. We only keep the text.",
       "interruptedBody": "The recording of {name}'s visit ({when}) stopped before it was uploaded. It is still on this device.",
+      "interruptedWhose": "We don’t know whose visit this recording is ({when}). Choose the child and we will upload it to their record. Until then it stays on this device.",
+      "interruptedPick": "Choose",
       "interruptedUpload": "Upload the interrupted recording",
       "interruptedDiscard": "Discard it",
       "interruptedDiscardConfirm": "Tap again to delete it",

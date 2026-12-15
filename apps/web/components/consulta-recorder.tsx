@@ -21,6 +21,7 @@ import {
   draftStart,
   type DraftMeta,
 } from "@/lib/consulta-draft";
+import type { Profile } from "@/lib/enrichment-types";
 import { Link } from "@/lib/navigation";
 import { useActiveProfile } from "@/lib/profile-context";
 import { useRecordingGuard } from "@/lib/recording-guard";
@@ -141,6 +142,11 @@ export function ConsultaRecorder({ accountId = null }: { accountId?: string | nu
   // 2026-11-13, review of the summary package).
   const stoppedByUserRef = useRef(false);
   const [interrupted, setInterrupted] = useState<{ blob: Blob; meta: DraftMeta } | null>(null);
+  // Her children, read again when the page's list came back empty or a child of
+  // it is gone; and the one she says a visit without a child is about.
+  const [freshProfiles, setFreshProfiles] = useState<Profile[] | null>(null);
+  const [visitChild, setVisitChild] = useState("");
+  const known = freshProfiles ?? profiles;
   // "Grabar" stays disabled until the device has been checked for an
   // interrupted visit. A tap before the check queued draftStart, whose
   // clear() erased that visit before it was ever offered, and the case is
@@ -467,18 +473,53 @@ export function ConsultaRecorder({ accountId = null }: { accountId?: string | nu
     );
   }
 
+  // Whose visit is it? Asked, never guessed: the transcript goes into one
+  // child's record, and a visit with no child on it went to whoever was active,
+  // that is, into a sibling's (review of 2026-12-15). Back to the card of an
+  // interrupted visit, which lists her children; the audio waits on the device.
+  // The list is read again here: the page's one failed, or is older than a
+  // child she deleted in another tab. Not readable either: nothing goes up, and
+  // "Reintentar" asks again.
+  async function askWhose(blob: Blob) {
+    setPhase("uploading");
+    try {
+      const res = await fetch("/api/backend/enrichment/profiles");
+      if (!res.ok) throw new Error(`status ${res.status}`);
+      setFreshProfiles((await res.json()) as Profile[]);
+    } catch {
+      setError(t("uploadError"));
+      setPhase("upload-error");
+      return;
+    }
+    setVisitChild("");
+    setInterrupted({
+      blob,
+      meta: {
+        mime: blob.type,
+        ...(accountId ? { accountId } : {}),
+        profileId: null,
+        startedAt: uploadStartedAtRef.current,
+        policyVersion: uploadPolicyRef.current,
+        complete: !uploadInterruptedRef.current,
+      },
+    });
+    setError(null);
+    setPhase("gate");
+  }
+
   async function upload(retryBlob?: Blob) {
     // First attempt builds the Blob from the just-recorded chunks; a retry
     // after an upload failure reuses the exact same Blob via uploadBlobRef
     // instead of re-recording (the consult itself is unrepeatable).
     const blob = retryBlob ?? new Blob(chunksRef.current, { type: recorderRef.current?.mimeType || "audio/webm" });
     uploadBlobRef.current = blob;
+    if (!uploadProfileRef.current) return askWhose(blob);
     const bare = (blob.type || "audio/webm").split(";")[0];
     const ext = bare === "audio/mp4" ? "m4a" : bare.split("/")[1] || "webm";
     const fd = new FormData();
     const day = new Date(uploadStartedAtRef.current).toISOString().slice(0, 10);
     fd.append("file", blob, `consulta-${day}.${ext}`);
-    if (uploadProfileRef.current) fd.append("profile_id", uploadProfileRef.current);
+    fd.append("profile_id", uploadProfileRef.current);
     fd.append("source", "consulta");
     fd.append("consent_policy_version", uploadPolicyRef.current);
     fd.append("locale", locale);
@@ -486,6 +527,11 @@ export function ConsultaRecorder({ accountId = null }: { accountId?: string | nu
     setPhase("uploading");
     try {
       const res = await fetch("/api/backend/documents", { method: "POST", body: fd });
+      if (res.status === 404) {
+        // The one 404 of this route: the child is not hers any more.
+        uploadProfileRef.current = null;
+        return askWhose(blob);
+      }
       if (!res.ok) throw new Error(`status ${res.status}`);
       const doc = (await res.json()) as { id: string };
       uploadBlobRef.current = null;
@@ -527,11 +573,11 @@ export function ConsultaRecorder({ accountId = null }: { accountId?: string | nu
   // asked the other child's record what the pediatrician said.
   //
   // The draft is offered by account, so its child is checked here: still one
-  // of hers, it is the upload's child. Gone since (or the draft has none), the
-  // upload goes to the active child, as a new recording would; the API answers
-  // 404 to a profile that is no longer hers and the visit could never go up.
-  // With no list at all (it failed to load) the draft's child stands, and the
-  // server checks it.
+  // of hers, it is the upload's child. Gone since, or the draft has none, she
+  // says whose it is in the card (`visitChild`) and nothing goes up until she
+  // does: it used to go to the active child, with no word about it. With no
+  // list at all (it failed to load) the draft's child stands and the server
+  // checks it; with no child either, `upload` asks.
   //
   // Cut or whole: a visit she stopped herself (DraftMeta.complete) is whole,
   // only its upload failed. Sending it as interrupted made the server leave
@@ -539,10 +585,13 @@ export function ConsultaRecorder({ accountId = null }: { accountId?: string | nu
   function uploadInterrupted() {
     if (!interrupted) return;
     const { meta, blob } = interrupted;
-    const stillHers = profiles.some((p) => p.id === meta.profileId);
-    if (meta.profileId && stillHers) setActiveId(meta.profileId);
-    uploadProfileRef.current =
-      stillHers || profiles.length === 0 ? meta.profileId : activeId;
+    const child =
+      known.length === 0 || known.some((p) => p.id === meta.profileId)
+        ? meta.profileId
+        : visitChild || null;
+    if (!child && known.length > 0) return; // the button is off until she picks
+    if (child && known.length > 0) setActiveId(child);
+    uploadProfileRef.current = child;
     uploadPolicyRef.current = meta.policyVersion ?? CONSENT_POLICY_VERSION;
     uploadStartedAtRef.current = meta.startedAt;
     uploadInterruptedRef.current = meta.complete !== true;
@@ -711,16 +760,43 @@ export function ConsultaRecorder({ accountId = null }: { accountId?: string | nu
     // A draft with no child on it (recorded while the profile list could not
     // be read) has no name to say: the sentence that needs one would read
     // "la consulta de  (...)", so it gets the plain one of a failed upload.
-    const name = profiles.find((p) => p.id === interrupted.meta.profileId)?.display_name ?? "";
+    // That one, and one whose child is no longer in the account, must say whose
+    // it is before it goes into a record.
+    const name = known.find((p) => p.id === interrupted.meta.profileId)?.display_name ?? "";
+    const asks = !name && known.length > 0;
     return (
       <div className="ad-card space-y-4 p-6">
         <h1 className="text-title text-ink">{t("title")}</h1>
         <p className="text-ink">
-          {name ? t("interruptedBody", { name, when }) : t("uploadError")}
+          {name
+            ? t("interruptedBody", { name, when })
+            : asks
+              ? t("interruptedWhose", { when })
+              : t("uploadError")}
         </p>
+        {asks && (
+          <label className="block space-y-1">
+            <span className="text-sm font-medium">{t("profileLabel")}</span>
+            <select
+              className="min-h-[48px] w-full rounded-lg border border-line-control bg-surface p-2"
+              value={visitChild}
+              onChange={(e) => setVisitChild(e.target.value)}
+            >
+              <option value="" disabled>
+                {t("interruptedPick")}
+              </option>
+              {known.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.display_name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <button
           type="button"
           className="ad-btn ad-btn-primary ad-btn-lg w-full"
+          disabled={asks && !visitChild}
           onClick={uploadInterrupted}
         >
           <UploadCloud className="h-5 w-5" /> {t("interruptedUpload")}
