@@ -38,9 +38,10 @@ descifrado, restauración en una base temporal). Falta instalarla en el servidor
 ## Estado (2026-12-15)
 
 Los cinco puntos del «Orden» están hechos en la rama `night/cc-fable` (encima de las PR #83 a #86),
-sin fusionar y sin desplegar. La columna «Medido» es la primera pantalla de un móvil de 390x844
-(`apps/web/scripts/redesign/simple.shots.ts`): palabras que lee y controles que puede tocar, antes
-y después. La barra de arriba y el menú se cuentan aparte.
+con las correcciones de la revisión independiente del 15 de diciembre en un sexto grupo que se
+fusiona con ellos. Sin fusionar y sin desplegar. La columna «Medido» es la primera pantalla de un
+móvil de 390x844 (`apps/web/scripts/redesign/simple.shots.ts`): palabras que lee y controles que
+puede tocar, antes y después. La barra de arriba y el menú se cuentan aparte.
 
 | Pieza | Estado | Medido a 390 px |
 |---|---|---|
@@ -49,8 +50,8 @@ y después. La barra de arriba y el menú se cuentan aparte.
 | Preguntar a lo anotado, con tendencia y gráfica (`agent/diary.py`) | Hecho (PR #83). Peso, talla y perímetro con su percentil OMS; todo lo cuenta el código | Respuesta a «¿Cuánto ha comido esta semana?»: 65 palabras, 5 controles |
 | Historial con lo anotado | Hecho (PR #86): lo anotado, sus documentos y sus grabaciones por día, del niño elegido, mes a mes hasta el mes en que nació (`GET /history`) | 56 palabras y 6 controles → 52 y 3 |
 | Datos del nacimiento | Hecho: peso, talla, perímetro y semanas en el alta (plegado, opcional); talla y perímetro como tipos; una revisión entera en una tarjeta; edad corregida en prematuros | Alta: 63 palabras y 5 controles → 52 y 6 (82 y 10 con «Datos al nacer» abierto) |
-| Curvas OMS 0-24 meses | Hecho: tablas de percentiles de la OMS de peso, longitud (PR #85) y perímetro craneal, niños y niñas, leídas a la edad exacta | |
-| Adjuntar y dictar desde el mismo campo | Hecho: clip para archivos y micro con Voxtral; el texto dictado no se envía solo y el audio no se guarda | Panel: 104 palabras y 6 controles, igual antes y después |
+| Curvas OMS 0-24 meses | Hecho: peso, longitud (PR #85) y perímetro craneal, niños y niñas, con el método de la OMS (L, M y S de cada día de vida): el número es el suyo, no una aproximación | |
+| Adjuntar y dictar desde el mismo campo | Hecho: clip para archivos y micro con Voxtral; el texto dictado no se envía solo y AdelIA no guarda el audio. El mismo micro en Modo Consulta | Panel: 104 palabras y 6 controles, igual antes y después |
 | Menos superficie | Hecho: el menú es Guardar, Historial y Preguntar; lo demás bajo «Más» o apagado, sin borrar ninguna página | Guardar: 104 y 6 → 93 y 5. Barra y menú: 7 palabras y 7 elementos → 5 y 5 |
 | Demo | Hecho: Lucía llega con una semana de anotaciones y la primera pregunta de la landing la contesta el código con su tendencia | Landing: 116 palabras y 11 controles → 117 y 12 (la primera sugerencia es más corta y la tercera entra en pantalla) |
 
@@ -87,6 +88,15 @@ aquí: está en la lista de preguntas que acompaña a las PR.
   prematuro.
 - **Perímetro craneal de las tablas de percentiles de la OMS** (cdn.who.int), la misma publicación
   que peso y longitud. Ni tablas z ni webs de terceros.
+- **El percentil se calcula como lo calcula la OMS**: L, M y S del día exacto de vida, y la normal.
+  La primera versión interpolaba en línea recta entre meses y entre las cinco líneas impresas, y se
+  iba hasta 10 puntos cerca del nacimiento. La longitud llega al día 730: después la tabla de la
+  OMS es de talla de pie, 0,7 cm menos, y nadie ha dicho cómo se midió.
+- **«Edad corregida» va en cada percentil que la usa**, no en la línea: una curva que pasa de los
+  dos años tiene de las dos clases.
+- **Corregir la fecha de nacimiento mueve lo que midió al nacer**, lo del alta y lo que escribió
+  ella («al nacer pesó 3,2 kg»), en la misma transacción. Una fecha futura no entra por ninguna
+  ruta: dejaría al bebé sin edad y sin la regla de fiebre en menores de 3 meses.
 - **En el alta va plegado y es opcional.** Quien tiene el informe del alta a mano lo abre; quien
   no, ve una línea. Se quitó la pista bajo la fecha, que repetía el subtítulo.
 
@@ -107,6 +117,13 @@ aquí: está en la lista de preguntas que acompaña a las PR.
   para dictar hay que empezar con el campo vacío.
 - **El clip usa la subida que ya existía**, al niño que tiene abierto, y lo dice en una línea
   sobre el campo con el enlace al documento. No hay una segunda bóveda ni un segundo flujo.
+
+- **Un solo micro en la app con cuenta.** Modo Consulta usaba el del navegador; ahora usa el del
+  panel (`hooks/use-voxtral-dictation.ts`). Sirve para que ella repita lo que le han dicho; grabar
+  la visita sigue siendo otra pantalla, con su consentimiento. El de la demo pública se queda en el
+  navegador, porque no hay cuenta y ese audio no debe llegar al servidor, y la política lo dice.
+- **La política habla por cada uno.** AdelIA no guarda lo dictado y borra la consulta en 48 horas;
+  Mistral, que transcribe las dos cosas, puede guardarlas hasta 30 días para vigilar abusos.
 
 ### Quitar antes de añadir
 
@@ -162,3 +179,25 @@ aquí: está en la lista de preguntas que acompaña a las PR.
   a toma; agruparlas sería cambiar Historial, no la demo.
 - **El eje de la gráfica cuenta tiempo real.** Al comparar las dos lecturas apareció una hora de
   diferencia entre una nota guardada y un peso de informe al cruzar el cambio de hora. Corregido.
+
+### La revisión del 15 de diciembre
+
+- **Un número no es fiebre si lleva centímetros detrás**, o si es el valor de perímetro craneal (o
+  cefálico), PC, talla, mide o longitud y en todo el mensaje no hay ninguna palabra de fiebre. Todo
+  lo demás dispara como antes: ante la duda, dispara. También «perímetro 38,5» a secas y los
+  nombres en inglés y francés sin unidad («head circumference 38.5»), que nadie ha revisado.
+- **Solo los nombres completos preguntan por el perímetro craneal** («¿se ha golpeado la cabeza?»
+  no). Se conserva «périmètre crânien», que es como lo llama la propia app en francés.
+- **Un peso por debajo de 1,5 kg solo vale en los primeros 60 días.** «Cerca del día en que nació»
+  pedía un número y este es una elección, no una cifra clínica: deja sitio a un prematuro ingresado
+  y fuera a «0,5 kg» de fruta de un niño de un año.
+- **Un hijo que no existe es un error, nunca «toda la cuenta».** El chat contesta 404 como el panel,
+  y un fallo de la base de datos no ensancha la lectura.
+- **Una consulta recuperada sin su hijo pregunta de quién es.** No se sube nada hasta que lo elija;
+  mientras, sigue en el dispositivo.
+- **Sin niño por defecto se elige al nacido antes**, no al perfil creado antes, que puede ser «Mi
+  perfil».
+- **Con un solo hijo, los pesos de informes sin perfil vuelven a su curva.** Si hubo un hermano,
+  aunque se haya borrado, se quedan fuera: pueden ser suyos.
+- **Las copias se podan con el reloj de GitHub** y tres por noche como mucho. Si los dos relojes no
+  coinciden se publica la copia y no se borra nada.
