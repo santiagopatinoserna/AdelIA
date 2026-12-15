@@ -35,25 +35,126 @@ originales, nunca el audio de las consultas; 30 días): `scripts/adelia_backup.p
 `docs/BACKUPS.md`. Probada de punta a punta contra GitHub con la base de pruebas (copia, descarga,
 descifrado, restauración en una base temporal). Falta instalarla en el servidor: tarea de Santiago.
 
-## Estado (2026-11-21)
+## Estado (2026-12-15)
 
-| Pieza | Estado |
-|---|---|
-| Anotar desde el panel (`record`, tarjeta de confirmación) | Hecho, en producción |
-| Subir archivos (OCR, extracción) y grabar consulta (Voxtral) | Hecho, cada uno en su página |
-| Preguntar a lo anotado, con tendencia y gráfica (`agent/diary.py`) | Hecho en `claude/simple-core`, sin desplegar |
-| Historial con lo anotado | Hecho en `claude/historial`: lo anotado, sus documentos y sus grabaciones en una lista por día, del niño elegido, mes a mes hasta el mes en que nació (`GET /history`) |
-| Datos del nacimiento | A medias: anotar con fecha pasada hecho en `claude/from-birth` («al nacer pesó 3,2 kg» queda el día que nació); faltan peso, talla y semanas al nacer en el onboarding, y talla y perímetro como tipos |
-| Curvas OMS 0-24 meses | Hecho en `claude/from-birth`: las tablas de percentiles de la OMS, mes a mes, peso y longitud, niños y niñas (las de antes tenían 6 y 4 meses y algunos bordes eran ±2 DE) |
-| Adjuntar y dictar desde el mismo campo | Falta: el campo solo tiene el micro del navegador |
-| Menos superficie | Falta: genómica, ensayos, fármacos, códigos, cuestionario e importar siguen visibles |
+Los cinco puntos del «Orden» están hechos en la rama `night/cc-fable` (encima de las PR #83 a #86),
+sin fusionar y sin desplegar. La columna «Medido» es la primera pantalla de un móvil de 390x844
+(`apps/web/scripts/redesign/simple.shots.ts`): palabras que lee y controles que puede tocar, antes
+y después. La barra de arriba y el menú se cuentan aparte.
+
+| Pieza | Estado | Medido a 390 px |
+|---|---|---|
+| Anotar desde el panel (`record`, tarjeta de confirmación) | Hecho, en producción | |
+| Subir archivos (OCR, extracción) y grabar consulta (Voxtral) | Hecho; la subida también desde el clip del campo | |
+| Preguntar a lo anotado, con tendencia y gráfica (`agent/diary.py`) | Hecho (PR #83). Peso, talla y perímetro con su percentil OMS; todo lo cuenta el código | Respuesta a «¿Cuánto ha comido esta semana?»: 65 palabras, 5 controles |
+| Historial con lo anotado | Hecho (PR #86): lo anotado, sus documentos y sus grabaciones por día, del niño elegido, mes a mes hasta el mes en que nació (`GET /history`) | 56 palabras y 6 controles → 52 y 3 |
+| Datos del nacimiento | Hecho: peso, talla, perímetro y semanas en el alta (plegado, opcional); talla y perímetro como tipos; una revisión entera en una tarjeta; edad corregida en prematuros | Alta: 63 palabras y 5 controles → 52 y 6 (82 y 10 con «Datos al nacer» abierto) |
+| Curvas OMS 0-24 meses | Hecho: tablas de percentiles de la OMS de peso, longitud (PR #85) y perímetro craneal, niños y niñas, leídas a la edad exacta | |
+| Adjuntar y dictar desde el mismo campo | Hecho: clip para archivos y micro con Voxtral; el texto dictado no se envía solo y el audio no se guarda | Panel: 104 palabras y 6 controles, igual antes y después |
+| Menos superficie | Hecho: el menú es Guardar, Historial y Preguntar; lo demás bajo «Más» o apagado, sin borrar ninguna página | Guardar: 104 y 6 → 93 y 5. Barra y menú: 7 palabras y 7 elementos → 5 y 5 |
+| Demo | Hecho: Lucía llega con una semana de anotaciones y la primera pregunta de la landing la contesta el código con su tendencia | Landing: 116 palabras y 11 controles → 117 y 12 (la primera sugerencia es más corta y la tercera entra en pantalla) |
 
 ## Orden
 
-1. Historial: lo anotado, sus documentos y sus grabaciones en una sola lista, por niño.
+1. Historial: lo anotado, sus documentos y sus grabaciones en una sola lista, por niño. Hecho (#86).
 2. Desde el nacimiento: peso, talla, perímetro y semanas al nacer en el onboarding; anotar con
-   fecha pasada («al nacer pesó 3,2»); talla y perímetro como tipos; tablas OMS completas.
-3. Un campo para todo: clip para archivos y micro con Voxtral en el campo del panel.
+   fecha pasada («al nacer pesó 3,2»); talla y perímetro como tipos; tablas OMS completas. Hecho.
+3. Un campo para todo: clip para archivos y micro con Voxtral en el campo del panel. Hecho.
 4. Quitar antes de añadir: el menú se queda en Guardar, Historial y Preguntar; lo demás, bajo
-   «Más» o apagado.
+   «Más» o apagado. Hecho.
 5. Demo: Lucía con una semana de anotaciones, para que «¿cuánto ha comido?» se vea en la landing.
+   Hecho.
+
+## Decisiones (14 y 15 de diciembre de 2026)
+
+Tomadas sin poder preguntar, cada una con su porqué. Lo que solo puede decidir Santiago no está
+aquí: está en la lista de preguntas que acompaña a las PR.
+
+### Desde el nacimiento
+
+- **Los datos al nacer son anotaciones, no columnas del perfil.** Una anotación por medida, el día
+  que nació, sin hora, con origen `profile`. Así la curva, «¿cuánto pesaba?» e Historial los leen
+  con el código que ya lee todo lo demás, y entran solos en la exportación y en el borrado. Las
+  semanas de gestación sí van en el perfil: no son una medida, cambian cómo se leen las otras.
+- **Solo el crecimiento usa la edad corregida.** Si nació antes de la semana 37, sus percentiles
+  se leen desde la fecha en que se la esperaba, hasta los 24 meses, y la respuesta lo dice. La
+  regla de fiebre en menores de 3 meses y el resto de reglas clínicas siguen con la edad de
+  calendario: son más prudentes así y no se ha tocado ninguna.
+- **Antes de la fecha prevista de parto no hay percentil.** Las tablas de la OMS empiezan en el
+  nacimiento a término; la herramienta explica por qué no da el número en vez de inventarlo.
+- **«talla 68» sin unidad no es una longitud**: es una talla de ropa. Con «cm» o con «mide» sí.
+- **«ha engordado 300 g» no es un peso.** Y el suelo del peso baja a 0,3 kg para que quepa un
+  prematuro.
+- **Perímetro craneal de las tablas de percentiles de la OMS** (cdn.who.int), la misma publicación
+  que peso y longitud. Ni tablas z ni webs de terceros.
+- **En el alta va plegado y es opcional.** Quien tiene el informe del alta a mano lo abre; quien
+  no, ve una línea. Se quitó la pista bajo la fecha, que repetía el subtítulo.
+
+### Un campo para todo
+
+- **El micro del panel es Voxtral, no el reconocimiento del navegador.** El del navegador enviaba
+  su voz a un tercero que no figura en la política de privacidad y no existía en Firefox.
+- **Lo dictado no se envía solo.** Aparece en el campo; ella lo lee, lo corrige y lo envía. Un
+  número mal oído en una toma o en una fiebre se corrige antes de guardarse, no después.
+- **El audio del dictado no se guarda en ningún sitio**: ni blob, ni fila, ni fichero temporal, ni
+  log. Solo queda el texto que ella envía. Dos minutos y 4 MB como máximo.
+- **El campo sigue teniendo tres controles.** Vacío, el último es el micro; con texto, «Enviar».
+  Un cuarto botón de 44 px cortaba la pista del campo a 360 px en los tres idiomas. El precio:
+  para dictar hay que empezar con el campo vacío.
+- **El clip usa la subida que ya existía**, al niño que tiene abierto, y lo dice en una línea
+  sobre el campo con el enlace al documento. No hay una segunda bóveda ni un segundo flujo.
+
+### Quitar antes de añadir
+
+- **Preguntar es el panel en modo pregunta, no la página de chat.** Solo el agente del panel lee
+  lo anotado y devuelve la tendencia; el chat no tiene esa capacidad.
+- **Ruta propia (`/dashboard/preguntar`) y no un parámetro.** En esta versión de Next una
+  navegación que solo cambia parámetros no siempre se confirma (vercel/next.js#83386, ya visto en
+  los meses de Historial), y `?ask` ya es de la pregunta que llega de la landing.
+- **La regla de «Más»: se queda lo que guarda algo suyo o hace algo por ella** (preparar la visita,
+  Modo Consulta, cuestionario, importar, perfiles familiares, el chat anterior con sus
+  conversaciones). Lo que solo consulta (genómica, ensayos, fármacos, códigos, valores de
+  referencia) queda apagado: la página sigue respondiendo, sin ningún enlace que lleve a ella.
+- **Nada se borró**: ni una página ni una clave de los catálogos. Recuperar una puerta es una línea.
+- **Ajustes es el engranaje de la barra de arriba en todos los anchos.** Exportar y borrar los
+  datos tienen que estar a un toque desde cualquier pantalla, y ya no hay pestaña de Ajustes.
+- **Se quita el botón «Subir archivo» de la barra.** La puerta es el clip del campo. La página de
+  subida sigue detrás de la bienvenida de Historial.
+- **La pregunta de la landing se sigue contestando en Guardar (`/dashboard`).** El recorrido de la
+  invitada no cambia.
+- **Las preguntas de ejemplo viven en Preguntar**, las dos primeras sobre lo suyo. Guardar ya no
+  lleva ninguna.
+- **«my baby» y «mon bébé» se leen por regla** como pregunta sobre lo anotado. Antes iban al
+  clasificador y, sin él, a las fuentes.
+- **La etiqueta de las pestañas pasa de 10 a 12 px**: con tres hay sitio.
+
+### Demo
+
+- **La semana son los siete días anteriores a hoy, ninguno de hoy.** La respuesta es la misma a
+  cualquier hora (a las 8 de la mañana no hay un último día con una sola toma) y «hoy» queda para
+  lo que anote la visitante, que aparece encima de la semana de Lucía.
+- **Seis tomas al día, la última a las 20:30.** La nota de sueño de las 21:30 sigue siendo la más
+  reciente, que es la que enseña «Hoy con Lucía».
+- **El total del día baja de 860 a 760 ml en cinco días**, que es de lo que habla la tercera
+  sugerencia («Está comiendo menos»). Y un peso de 6,8 kg el día de la consulta grabada, para que
+  «¿Cómo va su peso?» tenga dos puntos con los 6,4 kg del informe. Son valores verosímiles, no una
+  pauta.
+- **Las anotaciones no se le dan nunca a un modelo.** El expediente que lee el prompt de la demo
+  sigue siendo el de antes. Con 42 tomas delante un modelo las sumaría, y las cuentas son del
+  código.
+- **La primera sugerencia de la landing pasa a ser «¿Cuánto ha comido esta semana?»**, la misma
+  frase que ofrece Preguntar, en lugar de la pregunta del reflujo. Sustituye y no se añade: siguen
+  siendo tres. La del reflujo queda como ejemplo por edad en Preguntar.
+- **Sin espacio de invitada, la landing contesta lo mismo.** `/demo/ask` pasa la pregunta por el
+  mismo grafo (banderas rojas primero) y le presta la lectura de las anotaciones: las mismas
+  palabras y la misma tarjeta que ve la invitada, con un test que las compara.
+- **Esa respuesta no gasta el presupuesto diario de la demo.** No llama a ningún modelo, así que
+  no cuenta contra el techo y se sigue dando cuando el techo se ha alcanzado. Para que ninguna
+  redacción sea una forma de saltarse el techo, el cobro pasó a cada paso que cuesta (búsqueda,
+  traducción, redacción, clasificador): lo paga el primero al que se llegue.
+- **Título propio: «Lo que hay anotado».** Una cuenta de sus notas no es «Tu plan» ni una respuesta
+  de las fuentes, y no cita nada porque no se ha buscado nada.
+- **Historial enseña cada toma en su línea, sin agrupar.** Es lo que verá una madre que anote toma
+  a toma; agruparlas sería cambiar Historial, no la demo.
+- **El eje de la gráfica cuenta tiempo real.** Al comparar las dos lecturas apareció una hora de
+  diferencia entre una nota guardada y un peso de informe al cruzar el cambio de hora. Corregido.

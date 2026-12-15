@@ -23,6 +23,15 @@ Three properties this fixture must keep:
 The clinical numbers are plausible values for a five-month-old and are used
 only to make the demo concrete: they are not guidance, and the evidence the
 answer cites comes from the real corpus, not from here.
+
+Since 2026-12-15 Lucía also arrives with a week of notes (`demo_notes`,
+docs/specs/ADELIA_SIMPLE.md, item 5 of the order of work): what her mother
+would have typed in the one field, feed by feed. AdelIA answers first from
+what a mother saved, and a baby with a single diary line could not show it:
+«¿Cuánto ha comido esta semana?» said "nada anotado" to every visitor. The
+notes are never handed to a model. The code that counts an account's notes
+(agent/diary) counts these, for a guest from her own rows and for the keyless
+demo from this module.
 """
 from __future__ import annotations
 
@@ -39,6 +48,46 @@ _REPORT_DAYS_AGO = 26
 _LAB_DAYS_AGO = 12
 _CONSULT_DAYS_AGO = 5
 _DIARY_DAYS_AGO = 1
+
+# The week of notes: the seven days BEFORE today, none today. Two reasons.
+# The answer is then the same at any hour, so a test can hold it to the
+# millilitre and a visitor at 08:00 does not see a last bar of one feed. And
+# today is hers: «ha tomado 120 ml» is the first thing she can note, and it
+# shows up as «hoy» on top of Lucía's week.
+#
+# Six feeds a day, as the four-month report's plan says (smaller, more
+# frequent). The last one is at 20:30, before the diary line of 21:30 that
+# "Hoy con Lucía" reads as the newest note. The day's total drifts down from 860
+# ml five days ago to 760 ml yesterday, which is the third suggested question,
+# «Está comiendo menos», seen in her own numbers. Plausible, not guidance.
+_FEED_TIMES = ("07:00", "10:00", "13:00", "16:00", "18:30", "20:30")
+#: Millilitres of each feed, one row per day, seven days ago first.
+_FEED_WEEK = (
+    (150, 140, 140, 140, 140, 140),
+    (140, 140, 140, 140, 140, 140),
+    (150, 140, 150, 140, 140, 140),
+    (140, 140, 140, 140, 130, 140),
+    (140, 130, 140, 130, 130, 130),
+    (130, 130, 130, 130, 130, 130),
+    (130, 130, 120, 130, 120, 130),
+)
+# Weighed at the recorded appointment: with the 6,4 kg of the four-month report
+# it makes two points, so «¿Cómo va su peso?» has a line to draw.
+_WEIGHT_KG = 6.8
+_WEIGHT_TIME = "10:30"
+# Her words, as she would have typed them in the field (Observation.text).
+_NOTE_WORDS = {
+    "es": {"feed": "ha tomado {n} ml", "weight": "pesa {n} kg"},
+    "en": {"feed": "she had {n} ml", "weight": "she weighs {n} kg"},
+    "fr": {"feed": "elle a pris {n} ml", "weight": "elle pèse {n} kg"},
+}
+#: The weight of the four-month report as a number. The report's first line
+#: says it in words («Peso 6,4 kg»); the guest's record holds it as an entity
+#: (services/guest) and the keyless demo as a note from a report (routers/demo),
+#: and both must draw the same first point of her curve.
+REPORT_WEIGHT_KG = 6.4
+#: A girl, in her guest profile and for the WHO percentile of her weights.
+SEX = "F"
 
 
 def _dob(today: date) -> date:
@@ -103,8 +152,13 @@ _CONTENT: dict[str, dict] = {
                 ],
             },
         ],
+        # The first one asks her own notes back (`demo_notes`): the same
+        # sentence the ask screen offers (messages `showcaseAsk.fed`), counted
+        # by code. It took the place of the reflux question on 2026-12-15, so
+        # the landing still offers three; the other two keep their order
+        # (tests/test_demo_parent_language.py).
         "suggested": [
-            "¿Es normal que mi bebé regurgite después de casi todas las tomas?",
+            "¿Cuánto ha comido esta semana?",
             "Con su edad, la lactancia y lo que indicó su pediatra, ¿está preparada para empezar con otros alimentos?",
             "Está comiendo menos. Comparando sus revisiones, ¿qué debería vigilar y qué le pregunto al pediatra?",
         ],
@@ -160,7 +214,7 @@ _CONTENT: dict[str, dict] = {
             },
         ],
         "suggested": [
-            "My baby regurgitates after almost every feed. Is infant reflux normal?",
+            "How much has my baby eaten this week?",
             "Considering her age, breastfeeding and her pediatrician’s advice, is she ready to start other foods?",
             "She is feeding less. Comparing her check-ups, what should I watch for and ask her pediatrician?",
         ],
@@ -216,7 +270,7 @@ _CONTENT: dict[str, dict] = {
             },
         ],
         "suggested": [
-            "Mon bébé régurgite après chaque tétée : à partir de quand ça s’améliore ?",
+            "Combien mon bébé a-t-il mangé cette semaine ?",
             "Avec son âge, l’allaitement et l’avis de sa pédiatre, est-elle prête à découvrir d’autres aliments ?",
             "Elle mange moins. En comparant ses consultations, que dois-je surveiller et demander au pédiatre ?",
         ],
@@ -277,6 +331,31 @@ def demo_profile(locale: str = DEFAULT_LOCALE, *, today: date | None = None) -> 
             for item in content["items"]
         ],
     }
+
+
+def demo_notes(locale: str = DEFAULT_LOCALE, *, today: date | None = None) -> list[dict]:
+    """Lucía's week of notes, oldest first: {kind, value, unit, text, date, time}.
+
+    `date` and `time` are her wall clock (the app's zone); the caller attaches
+    the zone, so this module needs none. Nothing is dated today or later.
+    """
+    key, _ = _resolve(locale)
+    today = today or date.today()
+    words = _NOTE_WORDS[key]
+    decimal = "." if key == "en" else ","
+    notes: list[dict] = []
+    for index, feeds in enumerate(_FEED_WEEK):
+        day = today - timedelta(days=len(_FEED_WEEK) - index)
+        for at, ml in zip(_FEED_TIMES, feeds):
+            notes.append({"kind": "feed", "value": float(ml), "unit": "ml",
+                          "text": words["feed"].format(n=ml),
+                          "date": day.isoformat(), "time": at})
+    notes.append({
+        "kind": "weight", "value": _WEIGHT_KG, "unit": "kg",
+        "text": words["weight"].format(n=str(_WEIGHT_KG).replace(".", decimal)),
+        "date": (today - timedelta(days=_CONSULT_DAYS_AGO)).isoformat(), "time": _WEIGHT_TIME,
+    })
+    return sorted(notes, key=lambda n: (n["date"], n["time"]))
 
 
 def demo_patient_context(locale: str = DEFAULT_LOCALE, *, today: date | None = None) -> str:

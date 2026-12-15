@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { Pool } from "pg";
 
 import { CONSENT_VERSION } from "../../lib/analytics";
+import { forceKeylessDemo } from "../../e2e/utils/keyless-demo";
 import { isoMonthsAgo, seedProfile } from "../../e2e/utils/seed";
 import { seedUserAndSessionCookie } from "../../e2e/utils/session";
 
@@ -12,7 +13,8 @@ import { seedUserAndSessionCookie } from "../../e2e/utils/session";
 // each screen the work touches, at 390x844, this counts what a mother with the
 // baby in one arm has to read and what she can tap, and keeps the screenshot:
 // the landing, the baby screen, the panel (an account and the landing's guest
-// with Lucía), Historial and the save screen.
+// with Lucía), Historial, the save screen and the answer to the landing's first
+// suggestion.
 //
 //   SHOTS_PHASE=before|after pnpm exec playwright test \
 //     -c scripts/redesign/shots.config.ts simple.shots.ts --workers=2
@@ -209,4 +211,42 @@ test("the panel of the landing's guest, with Lucía", async ({ browser }) => {
   });
   if (id) seeded.push(id);
   await context.close();
+});
+
+// Item 5 of the order of work: the landing's first suggestion asks Lucía's
+// week of notes back. Kept twice: answered in the guest's panel (the main
+// path) and drawn by the landing itself when no guest space can be opened.
+// On a tree from before it no trend card arrives and nothing is kept.
+test("the landing's first suggestion, answered from Lucía's week", async ({ browser }) => {
+  const first = '[data-testid="demo-ask"] ul button';
+  const guest = await phone(browser);
+  await guest.page.goto("/es");
+  await guest.page.locator("#demo-question").waitFor();
+  await guest.page.waitForLoadState("networkidle").catch(() => {});
+  await guest.page.locator(first).first().click();
+  await guest.page.waitForURL(/\/dashboard\/?$/, { timeout: 30_000 });
+  const id = await guest.page.evaluate(async () => {
+    const s = await fetch("/api/auth/session").then((r) => r.json());
+    return s?.user?.id as string | undefined;
+  });
+  if (id) seeded.push(id);
+  const drawn = (page: Page) =>
+    page.getByTestId("trend-card").waitFor({ timeout: 20_000 }).then(() => true, () => false);
+  if (await drawn(guest.page)) {
+    await keep(guest.page, "respuesta-invitada");
+    await guest.page.screenshot({ path: join(OUT, "respuesta-invitada-entera-390.png"), fullPage: true });
+  }
+  await guest.context.close();
+
+  const keyless = await phone(browser);
+  await forceKeylessDemo(keyless.page);
+  await keyless.page.goto("/es");
+  await keyless.page.locator("#demo-question").waitFor();
+  await keyless.page.waitForLoadState("networkidle").catch(() => {});
+  await keyless.page.locator(first).first().click();
+  if (await drawn(keyless.page)) {
+    await keep(keyless.page, "landing-respuesta");
+    await keyless.page.screenshot({ path: join(OUT, "landing-respuesta-entera-390.png"), fullPage: true });
+  }
+  await keyless.context.close();
 });

@@ -28,8 +28,11 @@ export type EvidenceCitation = {
 // experience_only: no guideline or study, but the experience tier matched;
 // the answer is a fixed sentence plus one "what other mothers say" section
 // and its citations are all tier 'experience'.
+// "tracked" (2026-12-15): the demo baby's notes read back by code, with their
+// trend cards (agent/diary on the API). No model wrote it and it cites nothing.
 export type DemoAnswerKind =
-  | "answer" | "red_flag" | "no_evidence" | "evidence_only" | "experience_only" | "clarify";
+  | "answer" | "red_flag" | "no_evidence" | "evidence_only" | "experience_only" | "clarify"
+  | "tracked";
 
 // kind "clarify" (AGENT_GRAPH step 3): one question, two or three values as
 // buttons and a way out. The labels come from the API in her language; the
