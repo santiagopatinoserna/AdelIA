@@ -499,6 +499,37 @@ _TEMPERATURE_BARE = re.compile(
     r"|cm|mm|kg|g\b|ml|l\b|%|sg\b|sem\b))"
 )
 
+# A head circumference is written like a fever: 38,5 is both. Since 2026-12-14
+# the app asks for birth data and check-ups in one line, and "perimetro craneal
+# 38,5" or "mide 55 cm y PC 38,5" from the mother of a baby under 3 months got
+# the emergency referral instead of a note (review of 2026-12-15). The way out
+# is narrow, because a missed fever costs far more than a false alarm. A decimal
+# stops being a temperature only when:
+#
+# - a unit of length follows it ("38,2 cm"), or
+# - it is the value of a measure named right next to it, with no other number in
+#   between, and nothing in the whole message speaks of heat or a thermometer.
+#
+# Everything in doubt is still a temperature: "PC 38,5 y 38,2 de temperatura",
+# "mide 55 de talla 38,5" (the name already has its 55), "le mide 38,5" (that is
+# how a thermometer is told), a number with its own degrees, and the same names
+# in English or French, which nobody has reviewed yet.
+_LENGTH_UNIT_AFTER = re.compile(r"\d*\s*(?:cms?|mm|centimet\w*|milimet\w*|millimet\w*)\b")
+_MEASURE_BEFORE = re.compile(
+    r"(\d\s*(?:cms?|mm)?\s*de )?"
+    r"\b(?:perimetro (?:craneal|cefalico)|pc|talla|(?<!\ble )(?<!\bme )mide|longitud)"
+    r"\s*[:=]?\s*(?:es )?(?:de )?$"
+)
+_MEASURE_AFTER = re.compile(
+    r"\d*\s*de (?:perimetro (?:craneal|cefalico)|pc|talla|longitud)\b"
+    r"(?!\s*[:=]?\s*(?:es )?(?:de )?\d)"
+)
+#: Any hint of heat, misspelt included: stems, not words, so "fiebe" counts.
+_HEAT_HINT = re.compile(
+    r"fieb|fiev|febr|fever|calor|calient|calent|ardiendo|temp|tª|grado|degre|celsius|[°º]"
+    r"|\d\s*c\b"
+)
+
 # "[\s-]*" and not "\s*": "my 2-month-old" and "a 6-week-old" are how English
 # writes an age, and before this a hyphen hid the age from the fever rule.
 _AGE_MONTHS = re.compile(r"\b(\d{1,2})[\s-]*(?:mes(?:es)?|months?|mois)\b")
@@ -557,13 +588,26 @@ def age_months_in(text: str) -> int | None:
     return None
 
 
+def _is_a_length(n: str, m: re.Match) -> bool:
+    """Whether a decimal 35..43 is centimetres of baby: see _LENGTH_UNIT_AFTER."""
+    if m.group(1) is None:
+        return False  # read with its own degrees
+    if _LENGTH_UNIT_AFTER.match(n, m.end()):
+        return True
+    if _FEVER_WORDS.search(n) or _THERMOMETER.search(n) or _HEAT_HINT.search(n):
+        return False
+    before = _MEASURE_BEFORE.search(n, 0, m.start())
+    return (before is not None and before.group(1) is None
+            or _MEASURE_AFTER.match(n, m.end()) is not None)
+
+
 def temperature_in(text: str) -> float | None:
     """Highest temperature stated in the text, in Celsius, or None."""
     n = normalize(text)
     values: list[float] = []
-    for a_whole, a_frac, b_whole, b_frac in _TEMPERATURE_MARKED.findall(n):
-        whole, frac = (a_whole or b_whole), (a_frac or b_frac)
-        if whole:
+    for m in _TEMPERATURE_MARKED.finditer(n):
+        whole, frac = (m.group(1) or m.group(3)), (m.group(2) or m.group(4))
+        if whole and not _is_a_length(n, m):
             values.append(float(f"{whole}.{frac or 0}"))
     for m in _TEMPERATURE_F.finditer(n):
         fahrenheit = float(f"{m.group(1)}.{m.group(2) or 0}")

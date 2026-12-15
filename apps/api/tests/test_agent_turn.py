@@ -355,6 +355,26 @@ async def test_a_check_up_line_is_one_card_and_three_notes_of_the_same_child():
     assert {m.source for m in moments} == {"agent"}
 
 
+@pytest.mark.parametrize("line,body", [
+    ("perímetro craneal 38,5", "Perímetro craneal: 38,5 cm"),
+    ("pesa 4,5 kg, mide 55 cm y PC 38,5",
+     "Peso: 4,5 kg · Talla: 55 cm · Perímetro craneal: 38,5 cm"),
+    ("peso 4,6 kg, talla 55,5 cm, perímetro cefálico 38,2 cm",
+     "Peso: 4,6 kg · Talla: 55,5 cm · Perímetro craneal: 38,2 cm"),
+])
+async def test_the_head_of_a_one_month_old_is_a_note_and_not_a_referral(line, body):
+    """The red flags run before the note, and read 38,5 cm of head as 38,5 °C:
+    under 3 months every check-up line got the emergency reply and no card
+    (review of 2026-12-15)."""
+    facts = ProfileFacts(None, "Nora", None, "F", 1)
+    with patch("adelia.agent.orchestrator.get_provider", _exploding_provider), \
+         patch("adelia.agent.orchestrator.load_profile_facts", return_value=facts):
+        events = await _collect(run_turn(user_id=uuid4(), profile_id=None, message=line))
+    (card,) = [e.card for e in events if e.type == "card"]
+    assert card["payload"]["body"].startswith(body)
+    assert "112" not in "".join(e.content or "" for e in events if e.type == "token")
+
+
 @pg_only
 async def test_a_tampered_check_up_card_writes_nothing_at_all():
     user_id = await make_user()
