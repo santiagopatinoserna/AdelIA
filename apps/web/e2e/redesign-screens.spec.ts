@@ -157,48 +157,73 @@ async function openAs(browser: Browser, tag: string, viewport = PHONE) {
 }
 
 async function tabBarTop(page: Page) {
-  const bar = await page.getByRole("navigation", { name: es.dashboard.navHome }).boundingBox();
+  const bar = await page.getByRole("navigation", { name: es.dashboard.sectionsLabel }).boundingBox();
   return bar!.y;
 }
 
-test("Historial opens on the documents, the five tools in one row", async ({ browser }) => {
+// Until 2026-12-15 Historial carried a row of five tools under its title (chat,
+// questionnaire, summaries, insights, import), and from lg up the header named
+// the same five. The menu is three now (docs/specs/ADELIA_SIMPLE.md, "Quitar
+// antes de añadir"): Historial is the record and nothing else, and what the
+// row led to is under the "Más" of the Guardar screen, or switched off.
+// (The upload page is not in the list: the check-in card above the title may
+// still offer «Subir», which opens it.)
+const OLD_TOOLS = ["chat", "questionnaire", "briefings", "enrichment", "ingestion", "consulta"];
+
+test("Historial opens on the documents, with no row of tools above them", async ({ browser }) => {
   const { context, page, userId } = await openAs(browser, "historial");
   await insertDocument(userId);
   await page.goto("/es/dashboard/overview");
   const title = page.getByRole("heading", { level: 1, name: es.dashboard.title });
-  const tools = page.getByRole("navigation", { name: es.dashboard.toolsLabel });
   await expect(title).toBeVisible();
-  await expect(tools.getByRole("link")).toHaveCount(5);
-  // Upload and Modo Consulta live in the tab bar; the page does not repeat them.
-  for (const href of ["/es/dashboard/upload", "/es/dashboard/consulta"]) {
-    await expect(tools.locator(`a[href="${href}"]`)).toHaveCount(0);
+  await expect(page.locator(`nav[aria-label="${es.dashboard.toolsLabel}"]`)).toHaveCount(0);
+  // The page links to her record and to none of the tools.
+  for (const path of OLD_TOOLS) {
+    await expect(page.locator(`main a[href="/es/dashboard/${path}"]`), path).toHaveCount(0);
   }
-  // One row, and the first document above the tab bar without scrolling.
-  const links = await tools.getByRole("link").evaluateAll((as) => as.map((a) => a.getBoundingClientRect().top));
-  expect(new Set(links.map(Math.round)).size, "the tools wrap onto more than one row").toBe(1);
+  // The first document right under the title: nothing between them, and above
+  // the tab bar without scrolling.
   const card = await page.locator('a[href*="/dashboard/documents/"]').first().boundingBox();
+  const head = await title.boundingBox();
   expect(card!.y + 40).toBeLessThanOrEqual(await tabBarTop(page));
+  expect(card!.y - (head!.y + head!.height), "room for a row of pills above the record").toBeLessThan(90);
+  // The tab bar is the whole menu: three tabs, this one current.
+  const tabs = page.getByRole("navigation", { name: es.dashboard.sectionsLabel }).getByRole("link");
+  await expect(tabs).toHaveText([es.dashboard.navSave, es.dashboard.navHistory, es.dashboard.navAsk]);
+  await expect(tabs.nth(1)).toHaveAttribute("aria-current", "page");
   await context.close();
 });
 
-test("Historial on a wide screen leaves the tools to the header", async ({ browser }) => {
+test("on a wide screen the header is the same three, with their words, and nothing lost its door", async ({ browser }) => {
   const { context, page, userId } = await openAs(browser, "historial-wide", WIDE);
   await insertDocument(userId);
   await page.goto("/es/dashboard/overview");
   await expect(page.getByRole("heading", { level: 1, name: es.dashboard.title })).toBeVisible();
-  const tools = page.locator(`nav[aria-label="${es.dashboard.toolsLabel}"]`);
-  await expect(tools).toHaveCount(1);
-  await expect(tools).toBeHidden();
-  // Nothing lost its door: the header names the same five, with labels at this width.
+  await expect(page.locator(`nav[aria-label="${es.dashboard.toolsLabel}"]`)).toHaveCount(0);
   const header = page.getByRole("navigation", { name: es.dashboard.sectionsLabel });
-  for (const path of ["chat", "questionnaire", "briefings", "enrichment", "ingestion"]) {
-    await expect(header.locator(`a[href="/es/dashboard/${path}"]`)).toBeVisible();
+  await expect(header.getByRole("link")).toHaveText(
+    [es.dashboard.navSave, es.dashboard.navHistory, es.dashboard.navAsk]);
+  await expect(header.locator('a[href="/es/dashboard/overview"]')).toHaveAttribute("aria-current", "page");
+  for (const path of OLD_TOOLS) {
+    await expect(page.locator(`a[href="/es/dashboard/${path}"]`), path).toHaveCount(0);
   }
-  // Same names as the row it replaces, in her language.
-  await expect(header.locator('a[href="/es/dashboard/briefings"]')).toHaveText(es.briefing.navLabel);
-  // Below lg the header shows bare icons, so the labelled row comes back.
+  // Below lg the header used to show bare icons. Three fit with their words.
   await page.setViewportSize({ width: 900, height: 800 });
-  await expect(tools).toBeVisible();
+  await expect(header.getByRole("link")).toHaveText(
+    [es.dashboard.navSave, es.dashboard.navHistory, es.dashboard.navAsk]);
+  for (const link of await header.getByRole("link").all()) {
+    await expect(link.locator("span > span")).toBeVisible();
+  }
+  // Nothing that is hers lost its door: under "Más" on Guardar, each once.
+  // The reference lookups (the old "Insights") are switched off: no door.
+  await header.getByRole("link", { name: es.dashboard.navSave }).click();
+  await expect(page).toHaveURL(/\/es\/dashboard$/);
+  const more = page.getByTestId("panel-more");
+  await more.locator(":scope > summary").click();
+  for (const path of ["chat", "questionnaire", "briefings/new", "ingestion", "consulta", "enrichment/profiles"]) {
+    await expect(more.locator(`a[href="/es/dashboard/${path}"]`), path).toHaveCount(1);
+  }
+  await expect(page.locator('a[href="/es/dashboard/enrichment"]')).toHaveCount(0);
   await context.close();
 });
 

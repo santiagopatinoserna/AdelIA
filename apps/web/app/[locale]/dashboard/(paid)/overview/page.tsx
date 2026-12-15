@@ -12,14 +12,7 @@ import { InstallPrompt } from "@/components/install-prompt";
 import { CheckInPrompt } from "@/components/check-in-prompt";
 import { CHECKIN_COOKIE, checkinIndexFromCookie } from "@/lib/checkin";
 import { formatDay, formatMonth } from "@/lib/dates";
-import {
-  MessagesSquare,
-  ClipboardList,
-  Download,
-  Sparkles,
-  UploadCloud,
-  Baby,
-} from "lucide-react";
+import { MessagesSquare, ClipboardList, UploadCloud, Baby } from "lucide-react";
 
 export async function generateMetadata({
   params,
@@ -49,8 +42,6 @@ export default async function DashboardOverview({
   if (!session) redirect(`/${locale}/signin`);
 
   const t = await getTranslations("dashboard");
-  const tq = await getTranslations("questionnaire");
-  const tb = await getTranslations("briefing");
   // Historial is her child's record, a month at a time (GET /history): what she
   // noted, her documents and her recordings, by day, back to the month the
   // child was born (docs/specs/ADELIA_SIMPLE.md). Until 2026-11-25 it listed
@@ -77,19 +68,12 @@ export default async function DashboardOverview({
   // is the one she tapped last: the pills would swap places under her thumb.
   const byAge = [...profiles].sort((a, b) => a.created_at.localeCompare(b.created_at));
 
-  // What she can do WITH her records. Upload and Modo Consulta used to head
-  // this list too, as big cards, but the tab bar (phone) and the header
-  // (desktop) already carry both: the menu filled the first screen and pushed
-  // "Mis documentos" below the fold (redesign audit, screens 13 to 17). These
-  // five have no other door on the phone, so they stay, one tap away, as a
-  // quiet row under the title.
-  const tools = [
-    { href: "/dashboard/chat", icon: MessagesSquare, label: "Chat" },
-    { href: "/dashboard/questionnaire", icon: Baby, label: tq("navLabel") },
-    { href: "/dashboard/briefings", icon: ClipboardList, label: tb("navLabel") },
-    { href: "/dashboard/enrichment", icon: Sparkles, label: t("navInsights") },
-    { href: "/dashboard/ingestion", icon: Download, label: t("navImport") },
-  ];
+  // No row of tools under the title any more (docs/specs/ADELIA_SIMPLE.md,
+  // "Quitar antes de añadir"). It had five pills (chat, questionnaire,
+  // summaries, insights, import), one scrolling row between the title and her
+  // record, and Historial is for reading the record. What still does something
+  // for her is under the "Más" of the Guardar screen
+  // (components/agent/panel-more.tsx).
 
   const steps = [
     { icon: UploadCloud, title: t("step1Title"), body: t("step1Body") },
@@ -158,7 +142,7 @@ export default async function DashboardOverview({
   // shifted the whole page (CLS 0.138 on a phone).
   const checkinIndex = checkinIndexFromCookie((await cookies()).get(CHECKIN_COOKIE)?.value);
 
-  // Her record: the tools one row above it. The title names the child: the
+  // Her record. The title names the child: the
   // page reads the default child, the one she picked last on the home, and a
   // mother of two must see whose lines these are.
   const shown = record.month;
@@ -180,27 +164,10 @@ export default async function DashboardOverview({
           />
         )}
 
-        {/* One row: wrapped, the five pills took three rows (300 px) of a
-            390 px phone. It scrolls sideways under the gutter, so the cut
-            pill at the edge says there is more; from sm up it wraps. From
-            lg up the header's section nav names the same five, labelled,
-            so the row only repeated it (rule 18); between md and lg that
-            nav shows bare icons and the row stays. */}
-        <nav
-          aria-label={t("toolsLabel")}
-          className="-mx-5 mt-4 flex gap-2 overflow-x-auto px-5 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 lg:hidden [&::-webkit-scrollbar]:hidden"
-        >
-          {tools.map((item) => (
-            <Link key={item.href} href={item.href} className="ad-pill shrink-0">
-              <item.icon className="h-4 w-4 shrink-0 text-primary-text" strokeWidth={2} aria-hidden />
-              {item.label}
-            </Link>
-          ))}
-        </nav>
-
         {/* The months that hold something, newest first: the month she was
             born is one tap away, not a page per empty month. One month needs
-            no row. Same sideways scroll as the tools on a phone.
+            no row. On a phone the row scrolls sideways under the gutter, so
+            the cut pill at the edge says there is more; from sm up it wraps.
 
             Plain links, not next-intl's Link: a soft navigation that only
             changes the search params fetched its page and then never

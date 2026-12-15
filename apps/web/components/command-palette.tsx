@@ -12,11 +12,10 @@ import {
   Baby,
   Stethoscope,
   Download,
-  Sparkles,
-  UploadCloud,
   Settings,
-  Home,
-  Plus,
+  FolderOpen,
+  MessageCircleQuestion,
+  PencilLine,
   CornerDownLeft,
   type LucideIcon,
 } from "lucide-react";
@@ -28,6 +27,13 @@ const GROUP_ORDER: Group[] = ["ask", "visit", "manage"];
 // ⌘K command palette: jump to any section / action from anywhere, keyboard-first
 // (the modern web convention). Doubles as the mobile cross-section nav — the
 // search button opens it where the desktop section nav is hidden.
+//
+// It lists what the app links to and nothing else: the three entries of the
+// menu and the doors under the panel's "Más" (docs/specs/ADELIA_SIMPLE.md,
+// "Quitar antes de añadir"). "Subir archivo" left with the top bar's button
+// (the clip of the field does it), "Nueva conversación" was a second row to
+// the same chat page, and "Insights" is switched off: a page that no screen
+// links to must not come back through the search.
 export function CommandPalette() {
   const t = useTranslations();
   const tc = useTranslations("command");
@@ -42,15 +48,14 @@ export function CommandPalette() {
 
   const commands: Cmd[] = useMemo(
     () => [
+      { id: "ask", label: t("dashboard.navAsk"), desc: tc("descAsk"), group: "ask", icon: MessageCircleQuestion, href: "/dashboard/preguntar" },
       { id: "chat", label: "Chat", desc: tc("descChat"), group: "ask", icon: MessagesSquare, href: "/dashboard/chat" },
-      { id: "newchat", label: tc("newChat"), desc: tc("descNewChat"), group: "ask", icon: Plus, href: "/dashboard/chat" },
       { id: "questionnaire", label: t("questionnaire.navLabel"), desc: tc("descQuestionnaire"), group: "visit", icon: Baby, href: "/dashboard/questionnaire" },
       { id: "consulta", label: t("consulta.navLabel"), desc: tc("descConsulta"), group: "visit", icon: Stethoscope, href: "/dashboard/consulta" },
       { id: "briefings", label: "Briefings", desc: tc("descBriefings"), group: "visit", icon: ClipboardList, href: "/dashboard/briefings" },
-      { id: "home", label: tc("home"), desc: tc("descHome"), group: "manage", icon: Home, href: "/dashboard" },
-      { id: "upload", label: t("dashboard.uploadCta"), desc: tc("descUpload"), group: "manage", icon: UploadCloud, href: "/dashboard/upload" },
+      { id: "save", label: t("dashboard.navSave"), desc: tc("descSave"), group: "manage", icon: PencilLine, href: "/dashboard" },
+      { id: "history", label: t("dashboard.navHistory"), desc: tc("descHistory"), group: "manage", icon: FolderOpen, href: "/dashboard/overview" },
       { id: "ingestion", label: t("dashboard.navImport"), desc: tc("descIngestion"), group: "manage", icon: Download, href: "/dashboard/ingestion" },
-      { id: "enrichment", label: t("dashboard.navInsights"), desc: tc("descEnrichment"), group: "manage", icon: Sparkles, href: "/dashboard/enrichment" },
       { id: "settings", label: t("settings.title"), desc: tc("descSettings"), group: "manage", icon: Settings, href: "/dashboard/settings" },
     ],
     [t, tc],

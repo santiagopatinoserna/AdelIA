@@ -1,5 +1,4 @@
-import { getLocale, getTranslations } from "next-intl/server";
-import { Link } from "@/lib/navigation";
+import { getLocale } from "next-intl/server";
 import { AgentCanvas } from "@/components/agent/agent-canvas";
 import { TrackStep } from "@/components/analytics";
 import { TodayFollowsChild, TodaySlot } from "@/components/today-follows-child";
@@ -17,7 +16,6 @@ export default async function DashboardHome({
   // (dashboard/guardar), a step of the consented funnel.
   const { ask, cuenta } = await searchParams;
   const locale = await getLocale();
-  const t = await getTranslations("agent");
   // "Hoy con <nombre>" (vision note 2026-10-22): fetched here, next to the
   // other server-side reads, for the DEFAULT child, which is the same child
   // the ProfileProvider starts on. Fail-open to nothing: a transient API
@@ -49,18 +47,9 @@ export default async function DashboardHome({
             isGuest={billing?.is_guest === true}
           />
         </TodayFollowsChild>
-        {/* Desktop only: on mobile it overlapped the greeting, and the
-            bottom nav's "Historial" tab covers the same destination. */}
-        <nav
-          aria-label={t("seeAll")}
-          className="absolute right-3 top-2 hidden md:block"
-        >
-          {/* 44 px tall around the same small words: it was an 18 px target
-              on a tablet (usability run, 2026-11-11). */}
-          <Link href="/dashboard/overview" className="inline-flex min-h-[44px] min-w-[44px] items-center text-sm text-ink-faint underline">
-            {t("seeAll")}
-          </Link>
-        </nav>
+        {/* No "Ver todo" link in the corner any more: from md up the top
+            bar's menu names Historial, so it was the same door twice
+            (UX_PRINCIPLES 18). */}
       </div>
   );
 }

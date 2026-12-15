@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
+import { waitHydrated } from "./utils/ask";
 import { seedUserAndSessionCookie } from "./utils/session";
 
 // Serious/critical violations fail; minor/moderate get logged for later.
@@ -148,8 +149,8 @@ test("a11y: phone shell", async ({ browser }) => {
     await page.goto(path);
     await scan(page, label);
   }
-  // 44px touch targets on the phone shell: the icon-only "Subir" (named),
-  // the wordmark, the language pill in Settings, the data export link and
+  // 44px touch targets on the phone shell: the icon-only settings gear
+  // (named), the wordmark, the language pill in Settings, the data export link and
   // the "Cerrar" of the install guide.
   async function atLeast44(locator: import("@playwright/test").Locator, what: string) {
     await expect(locator, what).toBeVisible();
@@ -159,7 +160,7 @@ test("a11y: phone shell", async ({ browser }) => {
     expect(box!.height, `${what}: height`).toBeGreaterThanOrEqual(44);
   }
   const banner = page.getByRole("banner");
-  await atLeast44(banner.getByRole("link", { name: "Subir archivo" }), "Subir");
+  await atLeast44(banner.getByRole("link", { name: "Ajustes de cuenta" }), "Ajustes");
   await atLeast44(banner.getByRole("link", { name: /Adel\s*IA/ }), "wordmark");
   await page.goto("/es/dashboard/settings");
   for (const button of await page.getByRole("group", { name: "Idioma" }).getByRole("button").all()) {
@@ -208,8 +209,16 @@ test("focus: the two-tone amber ring is really painted, on a field and on a fill
 
   // A filled button: :focus-visible needs the keyboard, so tab until one is
   // focused. Its own drop shadow must not eat the ring.
+  // Until 2026-12-15 the one this reached was the top bar's «Subir archivo».
+  // The menu went down to three and the clip of the field took that button's
+  // place, so the filled button of this screen is the send button, which shows
+  // once she has typed.
   await page.goto("/es/dashboard");
   await page.getByRole("heading", { level: 1 }).waitFor();
+  const panelField = page.getByTestId("agent-canvas").locator("textarea");
+  await waitHydrated(panelField);
+  await panelField.fill("hola");
+  await expect(page.getByRole("button", { name: "Enviar" })).toBeVisible();
   let reached = false;
   for (let i = 0; i < 20 && !reached; i++) {
     await page.keyboard.press("Tab");

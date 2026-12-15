@@ -7,6 +7,7 @@ import {
 } from "@playwright/test";
 
 import es from "../messages/es.json";
+import { waitHydrated } from "./utils/ask";
 import { seedUserAndSessionCookie } from "./utils/session";
 import { isoMonthsAgo, seedProfile } from "./utils/seed";
 
@@ -17,7 +18,7 @@ import { isoMonthsAgo, seedProfile } from "./utils/seed";
 // once (components/agent/panel-more.tsx). Every intention this spec held for
 // the showcase holds for what replaced it:
 //   * one display-serif headline, the greeting;
-//   * every door present once, "Ajustes" a tab of the bottom bar, not repeated;
+//   * every door present once, "Ajustes" a door of the shell, not repeated;
 //   * "Grabar" reaches the recorder;
 //   * the example question fits the child's age and is sent once, never again
 //     on a reload;
@@ -26,10 +27,22 @@ import { isoMonthsAgo, seedProfile } from "./utils/seed";
 //     the product's amber focus ring;
 //   * the baby's real age, once, and nothing without a birth date.
 // The answer is a route mock of POST /agent/turn: no LLM.
+//
+// Since the menu went down to Guardar, Historial and Preguntar (2026-12-15,
+// docs/specs/ADELIA_SIMPLE.md) the home is "Guardar" and the example questions
+// are on "Preguntar" (/dashboard/preguntar), the same canvas in its ask mode.
+// The checks on the example moved there with it, and the ones on the doors
+// name the doors the fold has now: what used to be a tab or a pill and is not
+// one of the three.
 
 const MORE = es.panel.more;
-const DOORS = [es.panel.briefing, es.panel.questionnaire, es.panel.import];
-const SETTINGS_TAB = "Ajustes"; // dashboard.navSettings
+const DOORS = [
+  es.panel.briefing, es.consulta.navLabel, es.panel.questionnaire, es.panel.import,
+  es.enrichment.tabs.profiles, "Chat",
+];
+const SETTINGS = es.dashboard.settingsLink; // the gear of the top bar
+const ASK_FED = es.showcaseAsk.fed;
+const ASK_WEIGHT = es.showcaseAsk.weight;
 const ASK_NO_AGE = es.showcaseAsk.noAge;
 const ASK_YOUNG = es.showcaseAsk.young;
 const ASK_TODDLER = es.showcaseAsk.toddler;
@@ -43,6 +56,7 @@ async function openHome(
   tag: string,
   options: BrowserContextOptions = {},
   locale: "es" | "en" | "fr" = "es",
+  path: "/dashboard" | "/dashboard/preguntar" = "/dashboard",
 ) {
   const { cookie, userId } = await seedUserAndSessionCookie(
     `e2e-showcase-${tag}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@adelia.test`,
@@ -50,7 +64,7 @@ async function openHome(
   const context = await browser.newContext(options);
   await context.addCookies([cookie]);
   const page = await context.newPage();
-  await page.goto(`/${locale}/dashboard`);
+  await page.goto(`/${locale}${path}`);
   await expect(page.getByTestId("agent-canvas")).toBeVisible();
   return { context, page, cookie, userId };
 }
@@ -110,7 +124,10 @@ test("home: the greeting is the one serif headline, and every door is under Más
     await expect(page.getByRole("link", { name, exact: true }), name).toHaveCount(1);
   }
   // "Ajustes" is a door of the shell, not repeated in the panel.
-  await expect(more(page).getByRole("link", { name: SETTINGS_TAB, exact: true })).toHaveCount(0);
+  await expect(more(page).getByRole("link", { name: /Ajustes/ })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: SETTINGS, exact: true })).toHaveCount(1);
+  // The example questions are on "Preguntar": none here, where she notes.
+  await expect(page.getByTestId("ask-example")).toHaveCount(0);
   // No rail beside the column any more: the same suggestions were drawn twice.
   await expect(page.getByRole("complementary")).toHaveCount(0);
   expect(await textClipping(page)).toEqual([]);
@@ -124,10 +141,12 @@ test("home: 'Grabar la consulta' navigates to the consultation recorder", async 
   await context.close();
 });
 
-test("home: the example question is asked here, once, and a reload does not send it again", async ({
+test("ask: the example question is asked here, once, and a reload does not send it again", async ({
   browser,
 }) => {
-  const { context, page } = await openHome(browser, "ask", { viewport: { width: 1280, height: 900 } });
+  const { context, page } = await openHome(
+    browser, "ask", { viewport: { width: 1280, height: 900 } }, "es", "/dashboard/preguntar",
+  );
   const bodies: { message?: string; locale?: string }[] = [];
   await page.route("**/api/backend/agent/turn", async (route) => {
     bodies.push(route.request().postDataJSON() as { message?: string; locale?: string });
@@ -202,13 +221,13 @@ test("home: phone (390x844) shows the conversation first, whole, touch targets o
   // The fold is the bottom of the scrolling column.
   const fold = await page.evaluate(() =>
     document.querySelector(".ad-agent-canvas main > div")!.getBoundingClientRect().bottom);
-  for (const id of ["record-consult", "ask-example", "panel-more"]) {
+  for (const id of ["record-consult", "panel-more"]) {
     const box = (await page.getByTestId(id).boundingBox())!;
     expect(box.y + box.height, `${id} above the fold`).toBeLessThanOrEqual(fold);
   }
   await openMore(page);
   for (const el of [
-    page.getByTestId("record-consult"), page.getByTestId("ask-example"),
+    page.getByTestId("record-consult"),
     more(page).locator(":scope > summary"), ...await more(page).locator("a[href], button").all(),
   ]) {
     const box = (await el.boundingBox())!;
@@ -218,12 +237,23 @@ test("home: phone (390x844) shows the conversation first, whole, touch targets o
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   expect(await textClipping(page)).toEqual([]);
-  // "Ajustes" is one tab of the bottom bar.
-  await expect(page.getByRole("link", { name: SETTINGS_TAB, exact: true })).toBeVisible();
+  // "Ajustes" is the gear of the top bar, on the phone too, a 44 px target.
+  const gear = page.getByRole("link", { name: SETTINGS, exact: true });
+  await expect(gear).toBeVisible();
+  const gearBox = (await gear.boundingBox())!;
+  expect(gearBox.height).toBeGreaterThanOrEqual(TAP_MIN);
+  expect(gearBox.width).toBeGreaterThanOrEqual(TAP_MIN);
 
-  // Keyboard: the example and "Más" carry the product's amber ring, whole on screen.
+  // Keyboard: "Más" carries the product's amber ring, whole on screen.
   await page.getByTestId("record-consult").focus();
-  for (const id of ["ask-example", "panel-more"]) {
+  await expectAmberRing(page, ["panel-more"]);
+  await context.close();
+});
+
+// Tab from the element in focus through `ids`, in order: each takes the
+// product's amber ring, whole on screen.
+async function expectAmberRing(page: Page, ids: string[]) {
+  for (const id of ids) {
     await page.keyboard.press("Tab");
     const f = await page.evaluate(() => {
       const el = document.activeElement as HTMLElement;
@@ -239,6 +269,71 @@ test("home: phone (390x844) shows the conversation first, whole, touch targets o
     expect(f.left - 6).toBeGreaterThanOrEqual(0);
     expect(f.right + 6).toBeLessThanOrEqual(f.vw);
   }
+}
+
+test("ask: phone (390x844) is the questions and the field, whole, touch targets over 44 px", async ({
+  browser,
+}) => {
+  const { context, page } = await openHome(
+    browser, "ask-mobile", { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
+    "es", "/dashboard/preguntar",
+  );
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(es.agent.askGreeting);
+  // Her own record first, then one for the sources; three, in this order.
+  const examples = page.getByTestId("ask-examples").getByRole("button");
+  await expect(examples).toHaveCount(3);
+  await expect(examples.nth(0)).toContainText(ASK_FED);
+  await expect(examples.nth(1)).toContainText(ASK_WEIGHT);
+  await expect(examples.nth(2)).toContainText(ASK_NO_AGE);
+  // Nothing on this screen that is not a question: no record button, no
+  // "Hoy", no "Más".
+  await expect(page.getByTestId("record-consult")).toHaveCount(0);
+  await expect(page.getByTestId("today-card")).toHaveCount(0);
+  await expect(more(page)).toHaveCount(0);
+  await expect(page.getByPlaceholder(es.agent.askPlaceholder)).toBeVisible();
+
+  const fold = await page.evaluate(() =>
+    document.querySelector(".ad-agent-canvas main > div")!.getBoundingClientRect().bottom);
+  for (const el of await examples.all()) {
+    const box = (await el.boundingBox())!;
+    expect(box.y + box.height, `${await el.innerText()} above the fold`).toBeLessThanOrEqual(fold);
+    expect(box.height, `${await el.innerText()} touch height`).toBeGreaterThanOrEqual(TAP_MIN);
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(390);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  expect(await textClipping(page)).toEqual([]);
+
+  // Keyboard: from the top of the page the questions come first, in order.
+  await examples.nth(0).focus();
+  await page.keyboard.press("Shift+Tab");
+  await expectAmberRing(page, ["ask-example-fed", "ask-example-weight", "ask-example"]);
+  await context.close();
+});
+
+test("ask: a question about her notes is sent as written, in one tap", async ({ browser }) => {
+  const { context, page } = await openHome(
+    browser, "ask-fed", { viewport: { width: 390, height: 844 } }, "es", "/dashboard/preguntar",
+  );
+  const bodies: { message?: string }[] = [];
+  await page.route("**/api/backend/agent/turn", async (route) => {
+    bodies.push(route.request().postDataJSON() as { message?: string });
+    await route.fulfill({
+      status: 200, contentType: "text/event-stream",
+      body: sse([["start", {}], ["token", { content: "Respuesta de prueba." }],
+        ["final", { citations: [], evidence_citations: [] }]]),
+    });
+  });
+  await waitHydrated(page.getByTestId("ask-example-fed"));
+  await page.getByTestId("ask-example-fed").click();
+  await expect.poll(() => bodies.length).toBe(1);
+  expect(bodies[0]?.message).toBe(ASK_FED);
+  await expect(page.locator('[data-role="user"]')).toHaveText(ASK_FED);
+  // The thread is alone, as on the home; "Nueva conversación" brings the
+  // questions back.
+  await expect(page.getByTestId("ask-examples")).toHaveCount(0);
+  await page.getByTestId("new-conversation").click();
+  await expect(page.getByTestId("ask-examples")).toBeVisible();
   await context.close();
 });
 
@@ -256,6 +351,19 @@ for (const [locale, width] of [
     );
     await openMore(page);
     expect(await textClipping(page)).toEqual([]);
+    await context.close();
+  });
+
+  test(`ask: nothing clipped in ${locale} at ${width}px`, async ({ browser }) => {
+    const { context, page } = await openHome(
+      browser, `ask-clip-${locale}-${width}`,
+      width < 600 ? { viewport: { width, height: 844 }, isMobile: true, hasTouch: true }
+        : { viewport: { width, height: 900 } },
+      locale, "/dashboard/preguntar",
+    );
+    await expect(page.getByTestId("ask-examples").getByRole("button")).toHaveCount(3);
+    expect(await textClipping(page)).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await context.close();
   });
 }
@@ -304,7 +412,7 @@ for (const child of [
   { name: "Lucía", months: 5, question: ASK_YOUNG },
   { name: "Mateo", months: 20, question: ASK_TODDLER },
 ]) {
-  test(`home: the example question fits ${child.name} at ${child.months} months`, async ({ browser }) => {
+  test(`ask: the example question fits ${child.name} at ${child.months} months`, async ({ browser }) => {
     const { cookie, userId } = await seedUserAndSessionCookie(
       `e2e-showcase-age-${child.months}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@adelia.test`,
     );
@@ -312,8 +420,11 @@ for (const child of [
     const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
     await context.addCookies([cookie]);
     const page = await context.newPage();
-    await page.goto("/es/dashboard");
+    await page.goto("/es/dashboard/preguntar");
 
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+      es.agent.askGreetingWithName.replace("{name}", child.name),
+    );
     await expect(page.getByTestId("growth-mark")).toHaveText(`${child.months} meses`);
     await expect(page.getByTestId("ask-example")).toContainText(child.question);
     const text = [

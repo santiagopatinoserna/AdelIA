@@ -21,7 +21,8 @@ import { seedUserAndSessionCookie } from "./utils/session";
 //  2. At 360 px the two-question clarify card ran under the fold.
 //  3. Targets under 44 px: the tablet header's section icons (28x28) and
 //     «Ver todo» (18 px tall), the landing footer's links at 360 and the
-//     banner's «Detalles» (42.6 px).
+//     banner's «Detalles» (42.6 px). (The header is a three-entry menu since
+//     2026-12-15 and «Ver todo» is gone; the check holds for what is there.)
 //  4. The cookie banner covered the landing's example questions until she
 //     answered it.
 //  5. «Nueva conversación» wrapped to a second row at 360 (and 390 in
@@ -210,14 +211,16 @@ for (const locale of LOCALES) {
 
 // --- 3. 44 px targets -----------------------------------------------------------
 
-test("3. tablet: the header's section icons and «Ver todo» are 44 px targets", async ({ browser }) => {
+test("3. tablet: the header's menu and the settings gear are 44 px targets", async ({ browser }) => {
   const { context, page } = await panel(browser, "tablet-targets", "es", TABLET);
   const small = smallTargets(await tapTargets(page)).map((t) => `${t.name} ${t.width.toFixed(1)}x${t.height.toFixed(1)}`);
   expect(small).toEqual([]);
-  // Every section icon still in the header, none scrolled out of it.
+  // Every entry of the menu in the header, none scrolled out of it. (It was
+  // six section icons and a «Ver todo» link until 2026-12-15; three now.)
   const nav = page.getByRole("navigation", { name: es.dashboard.sectionsLabel });
+  await expect(nav.getByRole("link")).toHaveCount(3);
   const clipped = await nav.evaluate((el) => el.scrollWidth - el.clientWidth);
-  expect(clipped, "section icons hidden behind the header's edge").toBeLessThanOrEqual(1);
+  expect(clipped, "menu entries hidden behind the header's edge").toBeLessThanOrEqual(1);
   await context.close();
 });
 
@@ -300,6 +303,28 @@ for (const locale of LOCALES) {
       return { text: ta.placeholder, need: ctx.measureText(ta.placeholder).width, room };
     });
     expect(hint.need, `«${hint.text}» is cut`).toBeLessThanOrEqual(hint.room);
+    await context.close();
+  });
+
+  // "Preguntar" has a hint of its own (2026-12-15): the same field, the same
+  // three controls, so the same room.
+  test(`5.${locale} the ask screen's hint reads whole at 360`, async ({ browser }) => {
+    const { context, page } = await panel(browser, `ask-hint-${locale}`, locale, PHONE(360, 780));
+    await page.goto(`/${locale}/dashboard/preguntar`);
+    await expect(page.getByTestId("ask-examples")).toBeVisible();
+    const hint = await page.getByTestId("agent-canvas").locator("textarea").evaluate((el) => {
+      const ta = el as HTMLTextAreaElement;
+      const cs = getComputedStyle(ta);
+      const ctx = document.createElement("canvas").getContext("2d")!;
+      ctx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+      const room = ta.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      return { text: ta.placeholder, need: ctx.measureText(ta.placeholder).width, room };
+    });
+    expect(hint.text).toBe(CATALOGS[locale].agent.askPlaceholder);
+    expect(hint.need, `«${hint.text}» is cut`).toBeLessThanOrEqual(hint.room);
+    // No target under 44 px on this screen either.
+    const small = smallTargets(await tapTargets(page)).map((t) => `${t.name} ${t.width.toFixed(1)}x${t.height.toFixed(1)}`);
+    expect(small).toEqual([]);
     await context.close();
   });
 }
