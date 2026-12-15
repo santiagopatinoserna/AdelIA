@@ -22,6 +22,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from adelia.auth import get_current_user_id, require_active_subscription
+from adelia.body_limit import capped_route
 from adelia.config import settings
 from adelia.db import AsyncSessionLocal, get_db
 from adelia.enrichment import profile_service
@@ -44,7 +45,13 @@ from adelia.workers.transcribe import transcribe_audio
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/documents", tags=["documents"])
+MAX_UPLOAD_BYTES = 50 * 1024 * 1024  # 50 MB — Mistral OCR limit
+TOO_BIG = "File exceeds 50 MB limit"
+# The file and the rest of its form: part headers and half a dozen short fields.
+MAX_UPLOAD_FORM_BYTES = MAX_UPLOAD_BYTES + 64 * 1024
+
+router = APIRouter(prefix="/documents", tags=["documents"],
+                   route_class=capped_route(MAX_UPLOAD_FORM_BYTES, TOO_BIG))
 # Uploading is what costs: it runs Mistral OCR / Voxtral on our key. Listing,
 # reading and deleting cost nothing and are the parent's own data.
 # The paywall (adelia/auth.require_active_subscription) is applied PER ROUTE,
@@ -69,8 +76,6 @@ def normalize_mime(content_type: str | None) -> str:
     """MediaRecorder emits 'audio/webm;codecs=opus' — compare/store bare type."""
     return (content_type or "").split(";")[0].strip()
 
-
-MAX_UPLOAD_BYTES = 50 * 1024 * 1024  # 50 MB — Mistral OCR limit
 
 # Confidence threshold below which an extracted entity is flagged for human review.
 # Per spec section 6.1: low-confidence entities should not auto-populate briefings
@@ -718,9 +723,11 @@ async def upload_document(
             raise HTTPException(status_code=404, detail="Profile not found")
         born = owned_profile.date_of_birth
 
+    # What passes the form's ceiling (body_limit.capped_route) by its margin. The
+    # parser counted the file as it came, so it is refused without being read.
+    if (file.size or 0) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail=TOO_BIG)
     body = await file.read()
-    if len(body) > MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail="File exceeds 50 MB limit")
     safe_name = re.sub(r"[^\w.\-]", "_", pathlib.Path(file.filename or "upload").name)
     s3_key = f"users/{user_id}/{uuid.uuid4()}-{safe_name}"
     # Upload to S3 BEFORE acquiring a DB connection — a pooled connection held

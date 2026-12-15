@@ -21,7 +21,7 @@ from adelia.agent.graph import LOCAL_TZ
 from adelia.db import AsyncSessionLocal
 from adelia.models import BlobTombstone, ConsentEvent, Document, Profile, User
 from adelia.main import app
-from adelia.routers.documents import recording_start
+from adelia.routers.documents import MAX_UPLOAD_BYTES, recording_start
 
 from tests.pg_gate import PG_AVAILABLE
 from tests.test_auth import make_token
@@ -332,3 +332,23 @@ async def test_a_recovered_visit_is_filed_on_the_day_it_was_recorded(client, mon
         await session.commit()
     assert now + timedelta(days=7) <= due <= datetime.now(timezone.utc) + timedelta(days=7)
     assert consent >= now - timedelta(seconds=5)  # when it was uploaded is kept there
+
+
+async def test_a_file_one_byte_over_the_ceiling_is_refused_without_reading_it(
+    client, auth_headers, monkeypatch
+):
+    """Inside the margin the form is allowed (adelia/body_limit.py) and over the
+    file's own: the parser already knows its size, so it never reaches memory."""
+    from starlette.datastructures import UploadFile
+
+    async def read(self, size=-1):
+        raise AssertionError("the file was read before its size was looked at")
+
+    monkeypatch.setattr(UploadFile, "read", read)
+    resp = await client.post(
+        "/documents",
+        headers=auth_headers,
+        files={"file": ("a.pdf", b"\0" * (MAX_UPLOAD_BYTES + 1), "application/pdf")},
+    )
+    assert resp.status_code == 413
+    assert resp.json()["detail"] == "File exceeds 50 MB limit"
