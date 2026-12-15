@@ -439,3 +439,28 @@ async def test_the_weeks_she_was_born_at_are_saved_through_the_profile_card():
         his = await profile_service.get_profile_facts(session, user_id=user_id,
                                                       profile_id=adel.id)
     assert hers.gestational_weeks == 32 and his.gestational_weeks is None
+
+
+@pg_only
+@pytest.mark.parametrize("locale, says", [
+    ("es", "ya haya pasado"), ("en", "already come"), ("fr", "déjà passé")])
+async def test_a_birthday_still_to_come_is_refused_in_words(locale, says):
+    """The card of `completar_perfil` took any date the model wrote, 2062 for 2026
+    included, and her age went with it. Not a date at all used to be an error in
+    the middle of the turn."""
+    from adelia.agent.orchestrator import _run_write_tool
+    from adelia.enrichment import profile_service
+
+    user_id = await make_user()
+    nora, _ = await _two_children(user_id)
+    async with AsyncSessionLocal() as session:
+        was = (await profile_service.get_profile(
+            session, profile_id=nora.id, user_id=user_id)).date_of_birth
+    for bad in ("2062-03-27", "27 de marzo", ""):
+        refused = await _run_write_tool("completar_perfil",
+                                        {"field": "date_of_birth", "value": bad},
+                                        user_id=user_id, profile_id=nora.id, locale=locale)
+        assert says in refused.text
+    async with AsyncSessionLocal() as session:
+        kept = await profile_service.get_profile(session, profile_id=nora.id, user_id=user_id)
+    assert kept.date_of_birth == was

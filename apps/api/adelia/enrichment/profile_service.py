@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, replace
-from datetime import date
+from datetime import date, datetime
 from typing import Literal
 from uuid import UUID
 
@@ -38,6 +38,28 @@ class ProfileCreate:
     gestational_weeks: int | None = None
 
 
+class BirthDateInFuture(ValueError):
+    """A date of birth still to come: a typo, or a pregnancy."""
+
+
+def local_today() -> date:
+    """The day it is for her. `date.today()` is UTC in the container: a baby born
+    and registered between midnight and two in the morning was "in the future"."""
+    from adelia.agent.graph import LOCAL_TZ
+
+    return datetime.now(LOCAL_TZ).date()
+
+
+def check_birth_date(born: date | None) -> None:
+    """Refuse a date of birth that has not come. Stored, it makes `age_in_months`
+    None and quietly turns off every rule that depends on the age, the fever one
+    under 3 months first. Checked here, under every route that writes one: the two
+    forms had their own check and the agent's `completar_perfil` had none (review
+    of 2026-12-15)."""
+    if born is not None and born > local_today():
+        raise BirthDateInFuture("date_of_birth is in the future")
+
+
 async def create_profile(
     session: AsyncSession,
     *,
@@ -47,8 +69,9 @@ async def create_profile(
     """Create a new profile for a user.
 
     If is_default=True, demote the current default first to maintain
-    the one-default-per-user invariant.
+    the one-default-per-user invariant. Raises BirthDateInFuture.
     """
+    check_birth_date(data.date_of_birth)
     if data.is_default:
         await _clear_default(session, user_id=user_id)
 
@@ -83,8 +106,11 @@ async def update_profile(
 
     `gestational_weeks` outside what a birth can be (models.GESTATIONAL_WEEKS_*)
     raises ValueError before the database's own CHECK would: the caller turns it
-    into a sentence, not into a 500.
+    into a sentence, not into a 500. A date of birth to come raises
+    BirthDateInFuture, and one that changes takes her measurements at birth with
+    it (services/birth.move_birth_notes), in the caller's transaction.
     """
+    check_birth_date(date_of_birth)
     if gestational_weeks is not None and not (
             GESTATIONAL_WEEKS_MIN <= gestational_weeks <= GESTATIONAL_WEEKS_MAX):
         raise ValueError("gestational_weeks out of range")
@@ -92,6 +118,7 @@ async def update_profile(
     if target is None:
         return None
 
+    was = target.date_of_birth
     values: dict = {}
     if display_name is not None:
         values["display_name"] = display_name
@@ -110,6 +137,11 @@ async def update_profile(
             .values(**values)
         )
         await session.execute(stmt)
+        if date_of_birth is not None and date_of_birth != was:
+            from adelia.services.birth import move_birth_notes
+
+            await move_birth_notes(session, user_id=user_id, profile_id=profile_id,
+                                   was=was, born=date_of_birth)
         await session.flush()
         target = await get_profile(session, profile_id=profile_id, user_id=user_id)
 

@@ -437,8 +437,10 @@ async def create_user_profile(
         )
     # The same two checks as the baby screen (routers/users.complete_onboarding):
     # a second child is registered here.
-    if payload.date_of_birth is not None and payload.date_of_birth > date.today():
-        raise HTTPException(status_code=422, detail="date_of_birth is in the future")
+    try:
+        profile_service.check_birth_date(payload.date_of_birth)
+    except profile_service.BirthDateInFuture as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
     if needs_birth_date(payload, payload.date_of_birth):
         raise HTTPException(
             status_code=422, detail="date_of_birth is required to save measurements at birth")

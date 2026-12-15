@@ -320,6 +320,12 @@ _NUMERIC = re.compile(
     r"\b(?:el|del|dia|on|the|le|du)\s+(\d{1,2})/(\d{1,2})(?:/(\d{4}|\d{2}))?\b"
     r"|\b(\d{1,2})/(\d{1,2})/(\d{4})\b")
 
+
+def says_at_birth(text: str) -> bool:
+    """Whether her words date themselves by the birth («al nacer pesó 3,2 kg»)."""
+    return _AT_BIRTH.search(normalize(text)) is not None
+
+
 class _Out:
     """A day she named that this record cannot hold: before the birth, not come
     yet, or "al nacer" on a profile with no date of birth."""

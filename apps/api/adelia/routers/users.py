@@ -301,11 +301,10 @@ async def complete_onboarding(
     surface (chat, briefing, agent, recorder) about the baby by default
     instead of about the "Mi perfil" row auto-created for legacy accounts.
     """
-    if payload.date_of_birth is not None and payload.date_of_birth > date.today():
-        # A future date of birth is a typo (or a pregnancy). Accepting it
-        # would make age_in_months return None and quietly disable every
-        # age-gated clinical rule.
-        raise HTTPException(status_code=422, detail="date_of_birth is in the future")
+    try:
+        profile_service.check_birth_date(payload.date_of_birth)
+    except profile_service.BirthDateInFuture as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
     if needs_birth_date(payload, payload.date_of_birth):
         # What she weighed at birth is a note of the day she was born. Without
         # that day it would have to be dropped or dated today, and both are a

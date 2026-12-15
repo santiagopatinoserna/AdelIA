@@ -379,6 +379,19 @@ _WEEKS_REFUSED = (
 )
 
 
+#: A date of birth the record cannot use: still to come, or not a date. Kept, it
+#: would take her age away, and with it the fever rule under 3 months (review of
+#: 2026-12-15). Refused in words: the turn goes on and she can say it again.
+_BIRTH_DATE_REFUSED = {
+    "es": "No he guardado la fecha de nacimiento: tiene que ser un día que ya haya pasado. "
+          "Dímela otra vez con el día, el mes y el año.",
+    "en": "I have not saved the date of birth: it has to be a day that has already come. "
+          "Tell me again with the day, the month and the year.",
+    "fr": "Je n’ai pas enregistré la date de naissance\u00a0: ce doit être un jour déjà passé. "
+          "Redis-la-moi avec le jour, le mois et l’année.",
+}
+
+
 #: The child of the card is not a live profile any more (deleted in another tab).
 #: Saying "Dato guardado" for a row nobody wrote, or building the briefing from
 #: the whole account because the child came back as None, are the two things this
@@ -439,7 +452,11 @@ async def _run_write_tool(name: str, args: dict, *, user_id: UUID, profile_id: U
             if pid is not None:
                 kwargs: dict = {}
                 if field == "date_of_birth":
-                    kwargs["date_of_birth"] = _date.fromisoformat(value)
+                    try:
+                        kwargs["date_of_birth"] = _date.fromisoformat(str(value).strip())
+                    except ValueError:
+                        return ToolOutcome(text=_BIRTH_DATE_REFUSED.get(
+                            locale, _BIRTH_DATE_REFUSED["es"]))
                 elif field == "sex":
                     kwargs["sex"] = value
                 elif field == "display_name":
@@ -456,6 +473,9 @@ async def _run_write_tool(name: str, args: dict, *, user_id: UUID, profile_id: U
                     try:
                         await profile_service.update_profile(
                             session, profile_id=pid, user_id=user_id, **kwargs)
+                    except profile_service.BirthDateInFuture:
+                        return ToolOutcome(text=_BIRTH_DATE_REFUSED.get(
+                            locale, _BIRTH_DATE_REFUSED["es"]))
                     except ValueError:
                         return ToolOutcome(text=_WEEKS_REFUSED)
             await session.commit()

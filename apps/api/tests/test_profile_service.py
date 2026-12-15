@@ -271,3 +271,123 @@ async def test_ensure_default_profile_survives_two_concurrent_first_loads(monkey
             )
         )
     assert defaults == 1
+
+
+# ------------------------------------------- review of 2026-12-15
+
+
+@pytest.mark.skipif(not PG_AVAILABLE, reason="PG required")
+@pytest.mark.asyncio
+async def test_a_corrected_birthday_takes_what_she_measured_at_birth_with_it():
+    """The notes of the day she was born stayed on the old day when the agent
+    corrected the date: a birth weight dated before the birth, off every curve.
+    Her brother's, and what she noted on any other day, do not move."""
+    from datetime import date, datetime
+    from zoneinfo import ZoneInfo
+
+    import sqlalchemy as sa
+
+    from adelia.db import AsyncSessionLocal
+    from adelia.enrichment import profile_service
+    from adelia.models import Observation
+    from adelia.services.birth import BirthFields, save_at_birth
+    from adelia.services.observations import add_observation
+
+    madrid = ZoneInfo("Europe/Madrid")
+    was, born = date(2026, 3, 27), date(2026, 3, 30)  # the clocks change in between
+    user_id = await make_user()
+
+    async def rows():
+        async with AsyncSessionLocal() as session:
+            found = (await session.execute(
+                sa.select(Observation).where(Observation.user_id == user_id))).scalars().all()
+        return {(r.profile_id, r.kind, r.value): r.observed_at for r in found}
+
+    async with AsyncSessionLocal() as session:
+        ids = []
+        for name in ("Nora", "Adel"):
+            child = await profile_service.create_profile(
+                session, user_id=user_id, data=profile_service.ProfileCreate(
+                    display_name=name, relationship="child", date_of_birth=was))
+            await save_at_birth(session, user_id=user_id, profile_id=child.id, born=was,
+                                fields=BirthFields(birth_weight_g=3205, birth_head_cm=34))
+            ids.append(child.id)
+        nora, adel = ids
+        old = datetime(2026, 3, 27, 12, tzinfo=madrid)
+        for text, value, at, timed in (
+                ("al nacer midió 49 cm", 49.0, old, False),  # written in her own words
+                ("mide 50 cm", 50.0, old, False),            # that day, not "at birth"
+                ("mide 52 cm", 52.0, datetime(2026, 4, 20, 9, 30, tzinfo=madrid), True)):
+            await add_observation(
+                session, user_id=user_id, profile_id=nora, kind="length", value=value,
+                unit="cm", text=text, observed_at=at, source="chat", timed=timed)
+        await session.commit()
+    before = await rows()
+
+    # Nothing commits on its own: rolled back, the date and the notes stay together.
+    async with AsyncSessionLocal() as session:
+        await profile_service.update_profile(
+            session, profile_id=nora, user_id=user_id, date_of_birth=born)
+        await session.rollback()
+    assert await rows() == before
+
+    async with AsyncSessionLocal() as session:
+        await profile_service.update_profile(
+            session, profile_id=nora, user_id=user_id, date_of_birth=born)
+        await session.commit()
+
+    noon = datetime(2026, 3, 30, 12, tzinfo=madrid)
+    moved = {(nora, "weight", 3.205), (nora, "head", 34.0), (nora, "length", 49.0)}
+    after = await rows()
+    assert {k for k, at in after.items() if at != before[k]} == moved
+    assert all(after[k] == noon for k in moved)
+
+
+@pytest.mark.skipif(not PG_AVAILABLE, reason="PG required")
+@pytest.mark.asyncio
+async def test_no_profile_is_written_with_a_birthday_still_to_come():
+    """It turned her age off, and with it the fever rule under 3 months. The check
+    sits under the routes, so a new one cannot forget it. Today is her day, not
+    UTC's: a baby born after midnight in Madrid is not in the future."""
+    from datetime import date, timedelta
+
+    from adelia.db import AsyncSessionLocal
+    from adelia.enrichment import profile_service
+
+    user_id = await make_user()
+    today = profile_service.local_today()
+    async with AsyncSessionLocal() as session:
+        child = await profile_service.create_profile(
+            session, user_id=user_id, data=profile_service.ProfileCreate(
+                display_name="Nora", relationship="child", date_of_birth=today))
+        await session.commit()
+        with pytest.raises(profile_service.BirthDateInFuture):
+            await profile_service.update_profile(
+                session, profile_id=child.id, user_id=user_id,
+                date_of_birth=today + timedelta(days=1))
+        with pytest.raises(profile_service.BirthDateInFuture):
+            await profile_service.create_profile(
+                session, user_id=user_id, data=profile_service.ProfileCreate(
+                    display_name="Leo", relationship="child",
+                    date_of_birth=date(today.year + 1, 1, 1)))
+        kept = await profile_service.get_profile(session, profile_id=child.id, user_id=user_id)
+        assert kept.date_of_birth == today
+        assert len(await profile_service.list_profiles(session, user_id=user_id)) == 1
+
+
+def test_today_is_the_day_in_madrid(monkeypatch):
+    """23:30 UTC of the 14th is already the 15th where she lives."""
+    from datetime import date, datetime, timezone
+
+    from adelia.enrichment import profile_service
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 14, 23, 30, tzinfo=timezone.utc).astimezone(tz)
+
+    monkeypatch.setattr(profile_service, "datetime", Clock)
+    assert profile_service.local_today() == date(2026, 12, 15)
+    profile_service.check_birth_date(date(2026, 12, 15))
+    with pytest.raises(profile_service.BirthDateInFuture):
+        profile_service.check_birth_date(date(2026, 12, 16))
