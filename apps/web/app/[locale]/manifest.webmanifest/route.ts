@@ -22,17 +22,22 @@ export function generateStaticParams() {
 }
 
 const SHORTCUT_ICONS = [{ src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" }];
+const SHORTCUTS = [
+  { name: "navSave", desc: "descSave", url: "/dashboard" },
+  { name: "navHistory", desc: "descHistory", url: "/dashboard/overview" },
+  { name: "navAsk", desc: "descAsk", url: "/dashboard/preguntar" },
+] as const;
 
 export async function GET(_req: Request, { params }: { params: Promise<{ locale: string }> }) {
   const { locale } = await params;
   if (!hasLocale(locales, locale)) notFound();
-  const t = await getTranslations({ locale, namespace: "manifest" });
+  const t = await getTranslations({ locale });
 
   const manifest: MetadataRoute.Manifest = {
     id: "/",
-    name: t("name"),
+    name: t("manifest.name"),
     short_name: "AdelIA",
-    description: t("description"),
+    description: t("manifest.description"),
     lang: locale,
     dir: "ltr",
     scope: "/",
@@ -57,29 +62,17 @@ export async function GET(_req: Request, { params }: { params: Promise<{ locale:
         purpose: "maskable",
       },
     ],
-    shortcuts: [
-      {
-        name: t("recordName"),
-        short_name: t("recordShort"),
-        description: t("recordDesc"),
-        url: "/dashboard/consulta/grabar?source=pwa",
-        icons: SHORTCUT_ICONS,
-      },
-      {
-        name: t("diaryName"),
-        short_name: t("diaryShort"),
-        description: t("diaryDesc"),
-        url: "/dashboard/ingestion/telegram?source=pwa",
-        icons: SHORTCUT_ICONS,
-      },
-      {
-        name: t("uploadName"),
-        short_name: t("uploadShort"),
-        description: t("uploadDesc"),
-        url: "/dashboard/upload?source=pwa",
-        icons: SHORTCUT_ICONS,
-      },
-    ],
+    // The long press opens the three of the menu, with the menu's own words and
+    // the palette's line about each (2026-12-15). They were recording, the
+    // Telegram diary and uploading: two that are now inside Guardar and one
+    // that is under "Más".
+    shortcuts: SHORTCUTS.map(({ name, desc, url }) => ({
+      name: t(`dashboard.${name}`),
+      short_name: t(`dashboard.${name}`),
+      description: t(`command.${desc}`),
+      url: `${url}?source=pwa`,
+      icons: SHORTCUT_ICONS,
+    })),
     // 390x844 captures of the phone shell; scripts/pwa-screenshots.mjs
     // regenerates them whenever the header or these screens change.
     screenshots: [
@@ -88,14 +81,14 @@ export async function GET(_req: Request, { params }: { params: Promise<{ locale:
         sizes: "390x844",
         type: "image/png",
         form_factor: "narrow",
-        label: t("screenshotAgent"),
+        label: t("manifest.screenshotAgent"),
       },
       {
         src: "/screenshots/grabar-consulta-390x844.png",
         sizes: "390x844",
         type: "image/png",
         form_factor: "narrow",
-        label: t("screenshotRecord"),
+        label: t("manifest.screenshotRecord"),
       },
     ],
   };

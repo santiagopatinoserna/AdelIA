@@ -1016,15 +1016,6 @@
   "manifest": {
     "name": "AdelIA, tu vault médico personal",
     "description": "Toda la salud de tu bebé en un solo sitio, con una IA que responde con la evidencia en la mano.",
-    "recordName": "Grabar consulta",
-    "recordShort": "Grabar",
-    "recordDesc": "Graba la consulta con el pediatra y guárdala en el historial.",
-    "diaryName": "Diario",
-    "diaryShort": "Diario",
-    "diaryDesc": "El diario de tu bebé por Telegram.",
-    "uploadName": "Subir informe",
-    "uploadShort": "Subir",
-    "uploadDesc": "Sube un informe, una analítica o una foto.",
     "screenshotAgent": "Pregunta a AdelIA sobre la salud de tu bebé",
     "screenshotRecord": "Graba la consulta con el pediatra"
   },

@@ -1016,15 +1016,6 @@
   "manifest": {
     "name": "AdelIA, your personal medical vault",
     "description": "All of your baby's health in one place, with an AI that answers with the evidence in hand.",
-    "recordName": "Record visit",
-    "recordShort": "Record",
-    "recordDesc": "Record the visit with the pediatrician and save it to the health record.",
-    "diaryName": "Diary",
-    "diaryShort": "Diary",
-    "diaryDesc": "Your baby's diary on Telegram.",
-    "uploadName": "Upload report",
-    "uploadShort": "Upload",
-    "uploadDesc": "Upload a report, a lab result or a photo.",
     "screenshotAgent": "Ask AdelIA about your baby's health",
     "screenshotRecord": "Record the visit with the pediatrician"
   },

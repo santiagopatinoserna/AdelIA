@@ -1016,15 +1016,6 @@
   "manifest": {
     "name": "AdelIA, ton coffre-fort médical personnel",
     "description": "Toute la santé de ton bébé au même endroit, avec une IA qui répond preuves à l’appui.",
-    "recordName": "Enregistrer la consultation",
-    "recordShort": "Enregistrer",
-    "recordDesc": "Enregistre la consultation avec le pédiatre et garde-la dans le dossier.",
-    "diaryName": "Journal",
-    "diaryShort": "Journal",
-    "diaryDesc": "Le journal de ton bébé sur Telegram.",
-    "uploadName": "Envoyer un compte rendu",
-    "uploadShort": "Envoyer",
-    "uploadDesc": "Envoie un compte rendu, une analyse ou une photo.",
     "screenshotAgent": "Pose tes questions à AdelIA sur la santé de ton bébé",
     "screenshotRecord": "Enregistre la consultation avec le pédiatre"
   },
