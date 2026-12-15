@@ -1,7 +1,4 @@
 import { expect, test, type Page, type Request } from "@playwright/test";
-import { mkdirSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
 
 import { ask } from "./utils/ask";
 import { seedUserAndSessionCookie } from "./utils/session";
@@ -22,7 +19,8 @@ import { seedUserAndSessionCookie } from "./utils/session";
 // The questions are red flags: the deterministic guard answers them before
 // any model, so the guest panel answers for real without a key.
 
-const SHOTS = join(homedir(), "dev/adelia-design/shots/analytics");
+// With the run's other results, not in a folder of whoever runs the suite.
+const shot = (name: string) => test.info().outputPath(name);
 const PHONE = { width: 390, height: 844 };
 const QUESTION = "Mi bebé ha convulsionado y no reacciona";
 const FOLLOW_UP = "Ahora ha convulsionado otra vez, ¿qué hago?";
@@ -106,19 +104,17 @@ test("Rechazar and Aceptar are the same size, 44 px, and the text is two lines",
     expect(lines, locale).toBeLessThanOrEqual(2);
     const scrollW = await page.evaluate(() => document.documentElement.scrollWidth);
     expect(scrollW).toBeLessThanOrEqual(PHONE.width);
-    mkdirSync(SHOTS, { recursive: true });
-    await page.screenshot({ path: join(SHOTS, `banner-landing-${locale}-390.png`) });
+    await page.screenshot({ path: shot(`banner-landing-${locale}-390.png`) });
   }
   await page.emulateMedia({ colorScheme: "dark" });
   await page.goto("/es");
   await expect(page.getByTestId("consent-banner")).toBeVisible();
-  await page.screenshot({ path: join(SHOTS, "banner-landing-es-390-dark.png") });
+  await page.screenshot({ path: shot("banner-landing-es-390-dark.png") });
 });
 
 test("the banner never covers the question box, the mic or the record button at 390 px", async ({
   page,
 }) => {
-  mkdirSync(SHOTS, { recursive: true });
   test.setTimeout(120_000);
   await page.setViewportSize(PHONE);
   await page.goto("/es");
@@ -135,7 +131,7 @@ test("the banner never covers the question box, the mic or the record button at 
     const t = await target.boundingBox();
     expect(overlaps(box!, t!), await target.evaluate((e) => e.outerHTML.slice(0, 60))).toBe(false);
   }
-  await page.screenshot({ path: join(SHOTS, "banner-landing-es-390.png") });
+  await page.screenshot({ path: shot("banner-landing-es-390.png") });
 
   // Typing: the banner steps aside for the keyboard, and comes back only a
   // moment after the field lets go, so it never lands under a tap.
@@ -220,7 +216,6 @@ test.describe("with consent", () => {
     context,
   }) => {
     test.setTimeout(180_000);
-    mkdirSync(SHOTS, { recursive: true });
     await page.setViewportSize(PHONE);
     const seen = watchAnalytics(page);
     const campaign = `e2e-${Date.now().toString(36)}`;
@@ -293,7 +288,7 @@ test.describe("with consent", () => {
     expect(html).not.toContain("convulsionado");
     const scrollW = await page.evaluate(() => document.documentElement.scrollWidth);
     expect(scrollW).toBeLessThanOrEqual(PHONE.width);
-    await page.screenshot({ path: join(SHOTS, "admin-es-390.png"), fullPage: true });
+    await page.screenshot({ path: shot("admin-es-390.png"), fullPage: true });
     await page.goto("/es/dashboard/settings");
     await expect(page.getByTestId("settings-admin")).toBeVisible();
 

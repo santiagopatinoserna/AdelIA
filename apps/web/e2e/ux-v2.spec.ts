@@ -1,7 +1,5 @@
 import { expect, test } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { homedir } from "node:os";
-import { join } from "node:path";
 import { ask as askQuestion } from "./utils/ask";
 import { forceKeylessDemo } from "./utils/keyless-demo";
 
@@ -9,7 +7,8 @@ import { forceKeylessDemo } from "./utils/keyless-demo";
 test.beforeEach(async ({ page }) => forceKeylessDemo(page));
 
 // UI fixtures only: these responses do not verify retrieval or clinical quality.
-const shots = join(homedir(), "dev/adelia-design/shots/ux-v2");
+// With the run's other results, not in a folder of whoever runs the suite.
+const shot = (name: string) => test.info().outputPath(name);
 const fixture = {
   kind: "answer",
   answer: "Respuesta simulada para comprobar la interfaz. No es una recomendación clínica. [E1]",
@@ -50,7 +49,7 @@ for (const width of [390, 375, 1440]) {
     await field.press("Enter");
     await expect(page.getByTestId("demo-loading")).toContainText("Esperando respuesta");
     await field.press("Enter");
-    await page.screenshot({ path: `${shots}/ask-loading-${width}.png`, fullPage: true });
+    await page.screenshot({ path: shot(`ask-loading-${width}.png`), fullPage: true });
     // No time-based claim that generation has started.
     await page.clock.fastForward(11000);
     await expect(page.getByTestId("demo-loading")).toContainText("sigue pendiente");
@@ -74,7 +73,7 @@ for (const width of [390, 375, 1440]) {
     await expect(source.getByRole("link")).toHaveAttribute("href", "https://example.org/clinical-source");
     expect(await source.locator("blockquote").evaluate((el) => getComputedStyle(el).fontSize)).toBe("14px");
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    await page.screenshot({ path: `${shots}/ask-answer-sources-${width}.png`, fullPage: true });
+    await page.screenshot({ path: shot(`ask-answer-sources-${width}.png`), fullPage: true });
     const audit = await new AxeBuilder({ page }).include('[data-testid="demo-ask"]').analyze();
     expect(audit.violations.filter((item) => ["serious", "critical"].includes(item.impact ?? ""))).toEqual([]);
   });
@@ -93,7 +92,7 @@ test("error retry preserves the submitted question, not an edited draft", async 
     send: ask.getByRole("button", { name: "Preguntar", exact: true }),
   });
   await expect(ask.getByRole("alert")).toContainText("no está disponible");
-  await page.screenshot({ path: `${shots}/ask-error.png`, fullPage: true });
+  await page.screenshot({ path: shot("ask-error.png"), fullPage: true });
   await ask.getByLabel(/Escribe tu pregunta/).fill("Borrador editado");
   await ask.getByRole("button", { name: "Reintentar la misma pregunta" }).click();
   await expect(page.getByTestId("demo-answer")).toBeVisible();
