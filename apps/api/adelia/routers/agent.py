@@ -1,9 +1,12 @@
 from __future__ import annotations
+import asyncio
 import json
 import logging
 import uuid
 from typing import Annotated, Literal
 
+import httpx
+import openai
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
 from sse_starlette.sse import EventSourceResponse
@@ -13,9 +16,11 @@ from adelia.auth import get_current_user_id, require_active_subscription
 from adelia.agent.events import AgentEvent
 from adelia.agent.orchestrator import run_turn, turn_child
 from adelia.agent.suggestions import build_suggestions
+from adelia.config import settings
 from adelia.db import AsyncSessionLocal
 from adelia.enrichment import profile_service
 from adelia.services import agent_thread, dismissals, usage
+from adelia.workers.transcribe import transcribe_audio
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/agent", tags=["agent"])
@@ -47,6 +52,19 @@ HISTORY_MAX_CHARS_PER_MESSAGE = 2000
 # is also what orchestrator.sanitize_history was already written to do.
 HISTORY_HARD_LIMIT_MESSAGES = HISTORY_MAX_MESSAGES * 8
 HISTORY_HARD_LIMIT_CHARS = HISTORY_MAX_CHARS_PER_MESSAGE * 8
+
+#: What one dictation may weigh. The panel stops the microphone at two minutes
+#: (components/agent/agent-input.tsx) and records at about 32 kbit/s, half a
+#: megabyte; Safari's AAC can be four times that. 4 MB lets both through and
+#: refuses a consultation sent through the cheap door, whose place is the
+#: recorder with its consent step.
+DICTATION_MAX_BYTES = 4 * 1024 * 1024
+#: She is holding the phone waiting for her own sentence. Past this the field
+#: says it could not hear her and she types it.
+DICTATION_TIMEOUT_S = 45.0
+#: The same ceiling as `AgentTurnRequest.message`: what comes back is a message
+#: she is about to send.
+DICTATION_MAX_CHARS = 4000
 
 
 class CardAction(BaseModel):
@@ -209,6 +227,91 @@ async def post_turn(payload: AgentTurnRequest,
             yield {"event": "thread", "data": json.dumps({"thread_id": str(stored)})}
 
     return EventSourceResponse(event_publisher())
+
+def _stt_configured() -> bool:
+    """Whether a speech-to-text provider has a key. Asked before the audio is
+    read: an instance without one answers 503 and the panel says to type."""
+    if settings.stt_provider == "mistral":
+        return bool(settings.mistral_api_key)
+    return bool(settings.openai_api_key)
+
+
+async def _body_within(request: Request, limit: int) -> bytes | None:
+    """The request body, or None as soon as it passes `limit`.
+
+    Read from the wire and counted as it arrives. A multipart `UploadFile` is
+    parsed whole before the route runs and spooled to a temporary file past
+    one megabyte: the ceiling would be checked after the disk had taken
+    everything, and the audio would have touched a disk at all.
+    """
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > limit:
+        return None
+    chunks: list[bytes] = []
+    size = 0
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > limit:
+            return None
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+@router.post("/dictation", dependencies=[PAID])
+async def post_dictation(
+    request: Request,
+    user_id: Annotated[uuid.UUID, Depends(get_current_user_id)],
+) -> dict[str, str]:
+    """Her voice into text for the panel's field, and nothing else.
+
+    Point 3 of docs/specs/ADELIA_SIMPLE.md: one field for everything, and the
+    microphone in it is Voxtral, the transcriber of the consultation recordings
+    and of the Telegram voice notes (workers/transcribe). The browser's own
+    recognition, which the field used until 2026-12-14, sent her voice to
+    whoever makes the browser, under a policy that named neither Google nor
+    Apple, and did not exist at all in Firefox.
+
+    The audio is the request body itself (`Content-Type: audio/...`), not a
+    form. It is not kept: it lives in this request's memory, goes to the
+    transcriber and is dropped with the request. No blob, no document, no
+    row, no temporary file, no log line with what she said. What stays is the
+    text she then reads in the field and chooses to send
+    (privacy.retentionBody says so, and tests/test_agent_dictation.py holds
+    it to that).
+
+    Paid like a turn: it spends. Its own minute budget in ratelimit.py, so
+    dictating a question does not eat the turn that sends it. No profile: the
+    text belongs to no child until she sends it, and the turn checks whose it
+    is.
+    """
+    mime = request.headers.get("content-type", "").split(";")[0].strip().lower()
+    if not mime.startswith("audio/"):
+        raise HTTPException(status_code=415, detail="Dictation must be audio")
+    if not _stt_configured():
+        raise HTTPException(status_code=503, detail="Dictation is not available")
+    body = await _body_within(request, DICTATION_MAX_BYTES)
+    if body is None:
+        raise HTTPException(status_code=413, detail="Dictation exceeds 4 MB")
+    if not body:
+        raise HTTPException(status_code=422, detail="Empty audio")
+
+    surface = await usage.surface_for_account(user_id, "agent")
+    try:
+        with usage.surface(surface):
+            text = await asyncio.wait_for(
+                transcribe_audio(body, mime, diarize=False), DICTATION_TIMEOUT_S)
+    except RuntimeError as exc:
+        # A configuration error of the transcriber (no key, no credit, a
+        # non-European project): nothing a retry of hers can fix.
+        logger.error("dictation unavailable: %s", exc)
+        raise HTTPException(status_code=503, detail="Dictation is not available") from exc
+    except (httpx.HTTPError, openai.OpenAIError, TimeoutError) as exc:
+        # The class of the failure and never its text: an upstream error body
+        # can quote what it was sent.
+        logger.warning("dictation failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=502, detail="Dictation failed") from exc
+    return {"text": " ".join(text.split())[:DICTATION_MAX_CHARS]}
+
 
 @router.get("/suggestions")
 async def get_suggestions(user_id: Annotated[uuid.UUID, Depends(get_current_user_id)],

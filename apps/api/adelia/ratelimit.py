@@ -28,6 +28,12 @@ ROUTE_BUDGETS: list[tuple[str, str, int]] = [
     # triggers generar_briefing additionally charges the "POST /briefings"
     # bucket below (routers/agent.post_turn), or the 6/min of the 5-stage
     # pipeline would be bypassable by entering through /agent.
+    #
+    # Dictation first (first match wins): one transcription of at most 4 MB,
+    # not a turn. In the turn's bucket every dictated question cost two of
+    # the ten, the dictation and the turn that sends it, and a mother who
+    # dictates would have been stopped at the fifth question of a minute.
+    ("POST", "/agent/dictation", 12),
     ("POST", "/agent", 10),
     # Public and unauthenticated: one embedding plus one generation per call,
     # bought with nobody's consent. The REAL brake is the hard daily ceiling
