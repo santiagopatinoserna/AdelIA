@@ -152,8 +152,13 @@ _CONTENT: dict[str, dict] = {
                 ],
             },
         ],
+        # The first one asks her own notes back (`demo_notes`): the same
+        # sentence the ask screen offers (messages `showcaseAsk.fed`), counted
+        # by code. It took the place of the reflux question on 2026-12-15, so
+        # the landing still offers three; the other two keep their order
+        # (tests/test_demo_parent_language.py).
         "suggested": [
-            "¿Es normal que mi bebé regurgite después de casi todas las tomas?",
+            "¿Cuánto ha comido esta semana?",
             "Con su edad, la lactancia y lo que indicó su pediatra, ¿está preparada para empezar con otros alimentos?",
             "Está comiendo menos. Comparando sus revisiones, ¿qué debería vigilar y qué le pregunto al pediatra?",
         ],
@@ -209,7 +214,7 @@ _CONTENT: dict[str, dict] = {
             },
         ],
         "suggested": [
-            "My baby regurgitates after almost every feed. Is infant reflux normal?",
+            "How much has my baby eaten this week?",
             "Considering her age, breastfeeding and her pediatrician’s advice, is she ready to start other foods?",
             "She is feeding less. Comparing her check-ups, what should I watch for and ask her pediatrician?",
         ],
@@ -265,7 +270,7 @@ _CONTENT: dict[str, dict] = {
             },
         ],
         "suggested": [
-            "Mon bébé régurgite après chaque tétée : à partir de quand ça s’améliore ?",
+            "Combien mon bébé a-t-il mangé cette semaine ?",
             "Avec son âge, l’allaitement et l’avis de sa pédiatre, est-elle prête à découvrir d’autres aliments ?",
             "Elle mange moins. En comparant ses consultations, que dois-je surveiller et demander au pédiatre ?",
         ],
