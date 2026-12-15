@@ -10,7 +10,7 @@ confirm is validated again, because the browser is not trusted.
 from __future__ import annotations
 
 import json
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -929,3 +929,72 @@ def test_everything_she_measured_at_birth_in_one_line_sits_on_her_birthday():
 ])
 def test_the_route_is_told_when_a_line_states_a_length_or_a_head(text, expected):
     assert rec.growth_reading(text) is expected
+
+
+# --- the birth, noted once (Santiago, 2026-12-15, question 31) -------------------
+
+
+def _at_birth(kind, value, unit, *, timed=False, hour=12):
+    at = datetime.combine(BORN_JULY, time(hour, 0), tzinfo=MADRID)
+    return rec.RecordDraft(kind, value, unit, at, "al nacer", timed)
+
+
+def _born_line(text, now=NOW):
+    return rec.extract_by_rules(text, now=now, born=BORN_JULY)
+
+
+@pytest.mark.parametrize("locale, title, body", [
+    ("es", "Ya está anotado", "Peso: 3,205 kg, el 10/07"),
+    ("en", "Already noted", "Weight: 3.205 kg, on 10/07"),
+    ("fr", "C’est déjà noté", "Poids : 3,205 kg, le 10/07"),
+])
+def test_a_birth_weight_she_writes_again_is_already_noted(locale, title, body):
+    """The form has 3205 g and she writes it as she says it, «3,2»: the same one."""
+    check = rec.against_birth(_born_line("al nacer pesó 3,2 kg"),
+                              [_at_birth("weight", 3.205, "kg")], born=BORN_JULY)
+    assert check.draft is None
+    card = rec.noted_card(check, locale=locale, now=NOW)
+    assert card["type"] == "confirm" and card["payload"]["noted"] is True
+    assert card["actions"] == [] and "tool_name" not in card["payload"]
+    assert card["payload"]["title"] == title
+    assert card["payload"]["body"].replace(" ", " ") == body
+
+
+def test_what_is_new_is_offered_and_what_was_there_is_said():
+    noted = [_at_birth("weight", 3.2, "kg")]
+    check = rec.against_birth(_born_line("al nacer pesó 3,2 kg y midió 50 cm"), noted,
+                              born=BORN_JULY)
+    card = rec.birth_confirm_card(check, locale="es", now=NOW)
+    assert card["payload"]["title"] == "Ya está anotado: peso 3,2 kg. ¿Lo anoto así?"
+    assert card["payload"]["body"] == "Talla: 50 cm, el 10/07"
+    assert card["payload"]["tool_args"]["kind"] == "length"
+    assert "also" not in card["payload"]["tool_args"]
+
+
+def test_another_number_at_birth_is_a_correction_and_the_card_says_it():
+    check = rec.against_birth(_born_line("al nacer pesó 3,4 kg"),
+                              [_at_birth("weight", 3.2, "kg")], born=BORN_JULY)
+    card = rec.birth_confirm_card(check, locale="es", now=NOW)
+    assert card["payload"]["title"] == "Ahora pone peso 3,2 kg. ¿Lo anoto así?"
+    assert card["payload"]["body"] == "Peso: 3,4 kg, el 10/07"
+
+
+def test_a_weight_of_that_evening_is_not_the_one_at_birth():
+    """Weighed again in the ward at 20:00: its own reading, in both directions."""
+    evening = _at_birth("weight", 3.1, "kg", timed=True, hour=20)
+    check = rec.against_birth(_born_line("al nacer pesó 3,2 kg"), [evening], born=BORN_JULY)
+    assert check.draft is not None and check.same == () and check.other == ()
+    now = datetime.combine(BORN_JULY, time(20, 0), tzinfo=MADRID)
+    assert not rec.is_at_birth(_born_line("pesa 3,1 kg", now=now), BORN_JULY)
+    # And nothing else is asked of the birth: a feed that day, a weight a week later.
+    assert not rec.is_at_birth(_at_birth("feed", 30, "ml"), BORN_JULY)
+    assert not rec.is_at_birth(_born_line("hace 3 semanas pesó 6,8 kg"), BORN_JULY)
+
+
+@pytest.mark.parametrize("kind, written, noted, same", [
+    ("weight", 3.2, 3.205, True), ("weight", 3.2, 3.2, True), ("weight", 3.21, 3.205, True),
+    ("weight", 3.205, 3.2, False), ("weight", 3.0, 3.4, False), ("weight", 3.3, 3.2, False),
+    ("length", 50.0, 49.5, True), ("length", 50.0, 51.0, False), ("head", 34.5, 34.0, False),
+])
+def test_the_same_number_at_the_precision_she_wrote_it(kind, written, noted, same):
+    assert rec.same_number(written, noted, kind) is same

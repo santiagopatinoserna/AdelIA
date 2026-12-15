@@ -80,6 +80,9 @@ class Store:
     async def previous(self, kind, before):
         return None
 
+    async def on_birth_day(self, born):
+        return []
+
 
 class Surface:
     """An account surface whose fakes record what reached them."""

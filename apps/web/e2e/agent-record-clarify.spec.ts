@@ -80,6 +80,21 @@ test("es: a diary line shows the entry as it will be saved, and yes sends exactl
   } });
 });
 
+test("es: a birth weight she had noted says so, with nothing to answer", async ({ browser, page }) => {
+  // Question 31 (2026-12-15): the same card she knows, without its two buttons.
+  const noted = { type: "confirm", id: "rec2", actions: [], payload: {
+    title: "Ya está anotado", body: "Peso: 3,205 kg, el 10/07", noted: true } };
+  const { p, bodies } = await open(page, browser, [
+    sse([["start", {}], ["card", { card: noted }], final]),
+  ]);
+  await say(p, "al nacer pesó 3,2 kg");
+  const card = p.locator('[data-testid="confirm-card"]:visible');
+  await expect(card).toContainText("Ya está anotado");
+  await expect(card.getByTestId("confirm-body")).toHaveText("Peso: 3,205 kg, el 10/07");
+  await expect(card.getByRole("button")).toHaveCount(0);
+  expect(bodies).toHaveLength(1);
+});
+
 test("es: a clarify card asks one question with tall buttons and sends her question with the value", async ({ browser, page }) => {
   const { p, bodies } = await open(page, browser, [
     sse([["start", {}], ["card", { card: clarifyCard }], final]),

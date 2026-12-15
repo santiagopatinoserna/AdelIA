@@ -878,6 +878,11 @@ _UNIT_WORD = {
 }
 _CARD_TITLE = {"es": "¿Lo anoto así?", "en": "Shall I note it like this?",
                "fr": "Je le note comme ça ?"}
+_ALREADY = {"es": "Ya está anotado", "en": "Already noted", "fr": "C’est déjà noté"}
+_ALREADY_WITH = {"es": "Ya está anotado: {what}.", "en": "Already noted: {what}.",
+                 "fr": "Déjà noté\u00a0: {what}."}
+_NOW_SAYS = {"es": "Ahora pone {what}.", "en": "It now says {what}.",
+             "fr": "Il est noté {what}."}
 _NOTED = {"es": "Anotado: ", "en": "Noted: ", "fr": "C’est noté : "}
 _BEFORE = {"es": " La anterior: ", "en": " The one before: ", "fr": " La précédente : "}
 
@@ -907,6 +912,98 @@ def _parts(draft: RecordDraft) -> list[RecordDraft]:
     return [replace(draft, also=()),
             *(RecordDraft(kind, value, unit, draft.observed_at, draft.text, draft.timed)
               for kind, value, unit in draft.also)]
+
+
+# --- the birth, noted once --------------------------------------------------------
+
+
+def is_at_birth(draft: RecordDraft, born: date | None) -> bool:
+    """Whether this is what she measured when she was born: a growth kind on that
+    day, with no hour or with the birth in her words. «Pesa 3,1 kg» written that
+    same evening is another weighing, and stays one."""
+    if born is None or draft.kind not in GROWTH_UNITS:
+        return False
+    # The draft carries Madrid's zone (graph.LOCAL_TZ), as the day was read in it;
+    # one back from the browser keeps its offset.
+    return draft.observed_at.date() == born and (not draft.timed or says_at_birth(draft.text))
+
+
+def same_number(written: float, noted: float, kind: str) -> bool:
+    """«3,2» is the 3,205 kg of the sign-up form, at the precision she wrote it.
+    Never coarser than 100 g for a weight: «3 kg» is not 3,4."""
+    decimals = len(f"{written:g}".partition(".")[2])
+    step = 10.0 ** -(max(decimals, 1) if kind == "weight" else decimals)
+    return abs(noted - written) <= step / 2 + 1e-9
+
+
+@dataclass(frozen=True)
+class BirthCheck:
+    """A draft against what her record already holds of the day she was born."""
+
+    #: What is left to note, None when everything was there.
+    draft: RecordDraft | None
+    #: Already noted, with the number the record has.
+    same: tuple[RecordDraft, ...] = ()
+    #: Noted at birth with another number: confirming the card corrects it.
+    other: tuple[RecordDraft, ...] = ()
+
+
+def against_birth(draft: RecordDraft, noted: list[RecordDraft], *,
+                  born: date | None) -> BirthCheck:
+    """What she writes of the birth is noted once (Santiago, 2026-12-15, question
+    31). The sign-up form keeps her weight, and «al nacer pesó 3,2 kg» written
+    later put a second one on the same day of her curve.
+
+    A different number is not a second birth weight either: it is the first one
+    put right. The card says which one the record has, and only her «Sí» changes
+    it (services/birth.note_at_birth)."""
+    if not is_at_birth(draft, born):
+        return BirthCheck(draft)
+    left: list[RecordDraft] = []
+    same: list[RecordDraft] = []
+    other: list[RecordDraft] = []
+    for part in _parts(draft):
+        rows = [row for row in noted if row.kind == part.kind and row.value is not None]
+        match = next((r for r in rows
+                      if same_number(part.value or 0.0, r.value or 0.0, part.kind)), None)
+        if match is not None:
+            same.append(match)
+            continue
+        left.append(part)
+        # One weighed later that day, with its hour, is not the one at birth.
+        other += [r for r in rows if not r.timed][-1:]
+    if not left:
+        return BirthCheck(None, tuple(same))
+    first, *rest = left
+    return BirthCheck(
+        replace(first, also=tuple((p.kind, p.value or 0.0, p.unit or "") for p in rest)),
+        tuple(same), tuple(other))
+
+
+def _named_value(draft: RecordDraft, lang: str) -> str:
+    return f"{_KIND_LABEL[lang][draft.kind].lower()} {_value_text(draft, lang)}"
+
+
+def noted_card(check: BirthCheck, *, locale: str, now: datetime) -> dict:
+    """The card of a birth already noted: the same card, with nothing to confirm."""
+    lang = _lang(locale)
+    first, *rest = check.same
+    shown = replace(first, timed=False,
+                    also=tuple((r.kind, r.value or 0.0, r.unit or "") for r in rest))
+    return cards.card_noted(uuid4().hex[:12], _ALREADY[lang],
+                            summary(shown, locale=locale, now=now))
+
+
+def birth_confirm_card(check: BirthCheck, *, locale: str, now: datetime) -> dict:
+    """The confirmation card, saying first what her record has of the birth."""
+    assert check.draft is not None
+    lang = _lang(locale)
+    card = confirm_card(check.draft, locale=locale, now=now)
+    said = [line.format(what=", ".join(_named_value(d, lang) for d in rows))
+            for line, rows in ((_ALREADY_WITH[lang], check.same), (_NOW_SAYS[lang], check.other))
+            if rows]
+    card["payload"]["title"] = " ".join([*said, _CARD_TITLE[lang]])
+    return card
 
 
 def _clock(at: datetime, lang: str) -> str:
@@ -1068,7 +1165,8 @@ def as_draft(row) -> RecordDraft:
 
 
 __all__ = [
-    "GROWTH_UNITS", "RECORD_TOOL", "RecordDraft", "as_draft", "confirm_card", "dated_reading",
+    "BirthCheck", "GROWTH_UNITS", "RECORD_TOOL", "RecordDraft", "against_birth", "as_draft",
+    "birth_confirm_card", "confirm_card", "dated_reading", "is_at_birth", "noted_card",
     "draft_args", "entry_text", "extract_by_rules", "growth_reading",
     "extract_record", "recorded_reply", "summary", "validate_args", "value_flag",
 ]

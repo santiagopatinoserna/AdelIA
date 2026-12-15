@@ -1073,3 +1073,56 @@ async def test_notes_in_hand_read_like_an_accounts(question):
     assert diary.reply(given) == diary.reply(stored)
     assert charts(given) == charts(stored)
     assert [r.kind for r in given] == [r.kind for r in stored]
+
+
+@pg
+async def test_the_birth_weight_is_one_row_however_often_she_says_it():
+    """Question 31 at the last door: the row. The form noted 3205 g; «al nacer pesó
+    3,2 kg» adds nothing, two taps at once add nothing, another number puts that
+    row right, and a sibling's birth on the same day (twins) is not hers."""
+    import asyncio
+
+    import sqlalchemy as sa
+
+    from adelia.agent import record
+    from adelia.agent.orchestrator import _DbRecordStore
+    from adelia.db import AsyncSessionLocal
+    from adelia.models import Observation
+    from adelia.services.birth import BirthFields, save_at_birth
+    from tests.db_helpers import make_user
+
+    user_id = await make_user()
+    born = date(2026, 7, 10)
+    nora, twin = await _child(user_id, "Nora"), await _child(user_id, "Adel", default=False)
+    async with AsyncSessionLocal() as session:
+        for child, grams in ((nora, 3205), (twin, 2900)):
+            await save_at_birth(session, user_id=user_id, profile_id=child.id, born=born,
+                                fields=BirthFields(birth_weight_g=grams))
+        await session.commit()
+
+    async def rows():
+        async with AsyncSessionLocal() as session:
+            found = (await session.scalars(
+                sa.select(Observation).where(Observation.user_id == user_id)
+                .order_by(Observation.created_at))).all()
+        return [(r.profile_id, r.kind, r.value) for r in found]
+
+    store = _DbRecordStore(user_id, nora.id)
+
+    async def says(text):
+        await store.save(record.extract_by_rules(text, now=NOW, born=born))
+
+    assert [(d.kind, d.value) for d in await store.on_birth_day(born)] == [("weight", 3.205)]
+    start = [(nora.id, "weight", 3.205), (twin.id, "weight", 2.9)]
+    await says("al nacer pesó 3,2 kg")
+    assert await rows() == start
+    # Nothing there yet: one length, though she taps «Sí» twice at once.
+    await asyncio.gather(says("al nacer midió 50 cm"), says("al nacer midió 50 cm"))
+    assert await rows() == [*start, (nora.id, "length", 50.0)]
+    await says("al nacer pesó 3,4 kg")
+    assert sorted(v for who, k, v in await rows() if (who, k) == (nora.id, "weight")) == [3.4]
+    assert (twin.id, "weight", 2.9) in await rows()
+    # The same evening, with its hour, is another weighing.
+    evening = datetime(2026, 7, 10, 20, tzinfo=LOCAL_TZ)
+    await store.save(record.RecordDraft("weight", 3.1, "kg", evening, "pesa 3,1 kg", True))
+    assert sorted(v for who, k, v in await rows() if (who, k) == (nora.id, "weight")) == [3.1, 3.4]

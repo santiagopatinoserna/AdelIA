@@ -12,6 +12,11 @@ def card_confirm(card_id: str, title: str, tool_name: str, tool_args: dict[str, 
     return _card("confirm", card_id, {"title": title, "tool_name": tool_name, "tool_args": tool_args},
                  [{"label": "Sí", "intent": "confirm"}, {"label": "No", "intent": "cancel"}])
 
+def card_noted(card_id: str, title: str, body: str) -> dict:
+    """The confirmation card with nothing to confirm: what she wrote is in her record
+    already. It carries no tool, so no tap on it can write."""
+    return _card("confirm", card_id, {"title": title, "body": body, "noted": True})
+
 def card_question(card_id: str, field: str, prompt: str, input_type: str = "text",
                   action_label: str = "Guardar") -> dict:
     return _card("question", card_id, {"field": field, "prompt": prompt, "input_type": input_type},

@@ -247,6 +247,10 @@ class RecordStore(Protocol):
 
     async def previous(self, kind: str, before: datetime) -> rec.RecordDraft | None: ...
 
+    async def on_birth_day(self, born: date) -> list[rec.RecordDraft]:
+        """Her measurements already noted on the day she was born, oldest first."""
+        ...
+
 
 @dataclass
 class WriteOutcome:
@@ -737,7 +741,18 @@ async def record(state: AgentState, runtime: Runtime[GraphDeps]) -> dict:
     if flag is not None:
         logger.info("graph: recorded value raised %s, referral instead of the card", flag.code)
         return _referral(state, flag)
-    _emit({"type": "card", "card": rec.confirm_card(draft, locale=_locale(state), now=now)})
+    born = _born(state)
+    if born is not None and rec.is_at_birth(draft, born):
+        # Her birth is noted once: the sign-up form may have it already.
+        check = rec.against_birth(draft, await deps.record_store.on_birth_day(born), born=born)
+        if check.draft is None:
+            card = rec.noted_card(check, locale=_locale(state), now=now)
+            _emit({"type": "card", "card": card})
+            return {"kind": "recorded", "answer": ""}
+        card = rec.birth_confirm_card(check, locale=_locale(state), now=now)
+    else:
+        card = rec.confirm_card(draft, locale=_locale(state), now=now)
+    _emit({"type": "card", "card": card})
     return {"kind": "confirm", "answer": ""}
 
 

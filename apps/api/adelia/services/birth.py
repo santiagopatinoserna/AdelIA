@@ -19,7 +19,7 @@ were updated with this module (2026-12-14).
 """
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, time, timedelta
 from uuid import UUID
 
 import sqlalchemy as sa
@@ -116,6 +116,53 @@ async def move_birth_notes(
     return len(moved)
 
 
+async def noted_on_birth_day(session: AsyncSession, *, user_id: UUID, profile_id: UUID,
+                             born: date) -> list:
+    """Her weight, length and head circumference noted on the day she was born, by
+    the form or by her, oldest first. Only rows of this child, or of nobody when
+    she is the only one (`Scope.where_counted`)."""
+    from adelia.agent.graph import LOCAL_TZ
+    from adelia.agent.record import GROWTH_UNITS
+    from adelia.models import Observation
+    from adelia.services.scope import Scope
+
+    first = datetime.combine(born, time.min, tzinfo=LOCAL_TZ)
+    last = datetime.combine(born + timedelta(days=1), time.min, tzinfo=LOCAL_TZ)
+    return list((await session.scalars(
+        sa.select(Observation)
+        .where(*Scope(user_id, profile_id).where_counted(Observation),
+               Observation.kind.in_(tuple(GROWTH_UNITS)), Observation.value.is_not(None),
+               Observation.observed_at >= first, Observation.observed_at < last)
+        .order_by(Observation.created_at, Observation.id)
+    )).all())
+
+
+async def note_at_birth(session: AsyncSession, *, user_id: UUID, profile_id: UUID, born: date,
+                        draft) -> bool:
+    """Her «Sí» to a measurement at birth that is already in her record: leave it, or
+    put its number right. False when there is none and the caller must add it.
+    Flushes; the caller commits.
+
+    Checked again here and not only on the card: two taps, or a card that waited
+    on screen while another device noted the same, each wrote a row. The child's
+    row is locked first, so the second of two at once sees the first."""
+    from adelia.agent.record import same_number
+    from adelia.models import Profile
+
+    await session.execute(
+        sa.select(Profile.id).where(Profile.id == profile_id).with_for_update())
+    rows = [row for row in await noted_on_birth_day(
+        session, user_id=user_id, profile_id=profile_id, born=born) if row.kind == draft.kind]
+    if any(same_number(draft.value, row.value, row.kind) for row in rows):
+        return True
+    untimed = [row for row in rows if not row.timed]
+    if not untimed:
+        return False
+    untimed[-1].value, untimed[-1].text = draft.value, draft.text
+    await session.flush()
+    return True
+
+
 def _midday(day: date) -> datetime:
     from adelia.agent.graph import LOCAL_TZ
     from adelia.agent.record import MIDDAY
@@ -123,4 +170,5 @@ def _midday(day: date) -> datetime:
     return datetime.combine(day, MIDDAY, tzinfo=LOCAL_TZ)
 
 
-__all__ = ["BIRTH_TEXT", "BirthFields", "move_birth_notes", "needs_birth_date", "save_at_birth"]
+__all__ = ["BIRTH_TEXT", "BirthFields", "move_birth_notes", "needs_birth_date", "note_at_birth",
+           "noted_on_birth_day", "save_at_birth"]
