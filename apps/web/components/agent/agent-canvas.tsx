@@ -37,7 +37,8 @@ type Msg = {
 };
 
 type DriveInput = {
-  message?: string; card_action?: object; display?: string;
+  message?: string; display?: string;
+  card_action?: { intent: string; tool_name: string; tool_args: object };
   clarification?: { field: string; value: string };
   clarifications?: { field: string; value: string }[];
 };
@@ -162,10 +163,15 @@ export function AgentCanvas({
   const [messages, setMessages] = useState<Msg[]>([]);
   // The stored conversation the next turn continues (services/agent_thread).
   const threadRef = useRef<string | null>(null);
+  // The child that conversation is about: the one of its first turn. A turn
+  // about another child opens its own (Santiago, 2026-12-15), so the screen
+  // starts clean with it instead of mixing the two under one name.
+  const threadChild = useRef<string | null>(null);
   const [resumed, setResumed] = useState(false);
   function resume() {
     if (!resumable) return;
     threadRef.current = resumable.id;
+    threadChild.current = resumable.profile_id ?? activeId;
     setResumed(true);
     setMessages(resumable.messages.map((m) => ({
       role: m.role, content: m.content,
@@ -195,14 +201,18 @@ export function AgentCanvas({
   // and under her other child's name after a switch. The next turn and a new
   // conversation take it away; the child it was drawn for is kept with it, so
   // it is never shown under another one (the filter is in the render below,
-  // not an effect: nothing to set when she switches).
-  const trendChild = useRef(new Map<string, string | null>());
-  function dropTrends() {
-    if (trendChild.current.size === 0) return;
-    trendChild.current.forEach((_, id) => turnCardIds.current.delete(id));
-    trendChild.current.clear();
-    setCards((p) => p.filter((c) => c.type !== "trend"));
+  // not an effect: nothing to set when she switches). A question with buttons
+  // is the same: «¿Cuánto ha marcado el termómetro?» is about the child she
+  // asked for, and pressing it under the other one answered for her.
+  const cardChild = useRef(new Map<string, string | null>());
+  function dropCards(types: string[]) {
+    const gone = new Set(
+      cards.filter((c) => types.includes(c.type) && turnCardIds.current.has(c.id)).map((c) => c.id));
+    if (gone.size === 0) return;
+    gone.forEach((id) => { turnCardIds.current.delete(id); cardChild.current.delete(id); });
+    setCards((p) => p.filter((c) => !gone.has(c.id)));
   }
+  const dropTrends = () => dropCards(["trend"]);
 
   useEffect(() => {
     let alive = true;
@@ -233,10 +243,22 @@ export function AgentCanvas({
     abortRef.current = controller;
     setBusy(true);
     setWaitStage(null);
-    dropTrends();
+    // Her words under another child: a conversation of its own. A confirmed
+    // card is not one, it stays with the child it names.
+    const another = Boolean(body.message) && messages.length > 0 && threadChild.current !== activeId;
+    if (another) {
+      threadRef.current = null;
+      setMessages([]);
+      dropCards(["trend", "clarify"]);
+    } else {
+      dropTrends();
+    }
+    if (another || messages.length === 0) threadChild.current = activeId;
+    const cardsChild =
+      (body.card_action?.tool_args as { profile_id?: string } | undefined)?.profile_id;
     // A failed exchange is not history: neither the error sentence nor the
     // question it failed on (that one is being sent again, or was abandoned).
-    const history = body.message
+    const history = body.message && !another
       ? messages
           .filter((m, k) =>
             !(m.role === "assistant" && ((m.content === "" && !m.asked) || m.retry)) &&
@@ -275,7 +297,9 @@ export function AgentCanvas({
       )) {
         if (stale()) break;
         if (ev.type === "thread") {
-          threadRef.current = ev.thread_id;
+          // A card of the other child, confirmed here, is stored in a
+          // conversation of hers: this one goes on where it was.
+          if (!cardsChild || cardsChild === threadChild.current) threadRef.current = ev.thread_id;
         } else if (ev.type === "status") {
           setWaitStage({ stage: ev.stage, sources: ev.sources });
         } else if (ev.type === "token") {
@@ -283,7 +307,8 @@ export function AgentCanvas({
             if (last?.role === "assistant") n[n.length - 1] = { ...last, content: last.content + ev.content }; return n; });
         } else if (ev.type === "card") {
           turnCardIds.current.add(ev.card.id);
-          if (ev.card.type === "trend") trendChild.current.set(ev.card.id, activeId);
+          if (ev.card.type === "trend" || ev.card.type === "clarify")
+            cardChild.current.set(ev.card.id, activeId);
           setCards((p) => [ev.card, ...p.filter((c) => c.id !== ev.card.id)]);
           if (ev.card.type === "clarify") {
             const pl = ev.card.payload as { question: string; questions?: { question: string }[] };
@@ -395,7 +420,7 @@ export function AgentCanvas({
   const turnCards = cards.filter(
     (c) =>
       turnCardIds.current.has(c.id) &&
-      (c.type !== "trend" || trendChild.current.get(c.id) === activeId),
+      (!cardChild.current.has(c.id) || cardChild.current.get(c.id) === activeId),
   );
   const suggestions = cards.filter((c) => !turnCardIds.current.has(c.id));
 

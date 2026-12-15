@@ -11,6 +11,11 @@ both citation lists. A turn that failed is not stored (she is offered to ask
 again, and a stored half would replay as history). A clarify press re-sends
 her question with the value, so only its answer is stored, not the question a
 second time. Sessions are opened per write and never held across the stream.
+
+A conversation is about one child, the one of its first turn (Santiago,
+2026-12-15, question 34). It used to change hands with the last turn: Nora's
+whole conversation came back the next morning under her brother's name, and was
+gone from hers. A turn about another child opens a conversation of its own.
 """
 from __future__ import annotations
 
@@ -29,6 +34,23 @@ RESUME_WINDOW = timedelta(hours=12)
 _TITLE_CHARS = 80
 
 
+async def about_another_child(
+    *, user_id: uuid.UUID, thread_id: uuid.UUID | None, profile_id: uuid.UUID | None
+) -> bool:
+    """Whether the conversation the browser names is hers and about another child.
+
+    The turn then starts clean: what was said of the brother is no context for a
+    question about the sister, and the model was getting it as such."""
+    if thread_id is None or profile_id is None:
+        return False
+    async with AsyncSessionLocal() as session:
+        child = await session.scalar(
+            sa.select(ChatSession.profile_id).where(
+                ChatSession.id == thread_id, ChatSession.user_id == user_id,
+                ChatSession.surface == "agent", ChatSession.deleted_at.is_(None)))
+    return child is not None and child != profile_id
+
+
 async def record_turn(
     *,
     user_id: uuid.UUID,
@@ -41,8 +63,10 @@ async def record_turn(
 ) -> uuid.UUID | None:
     """Store one turn; returns the thread it went to (None when nothing to store).
 
-    A `thread_id` that is not one of HER agent sessions is ignored and a new
-    thread is opened: the id comes from the browser.
+    A `thread_id` that is not one of HER agent sessions, or is about another of
+    her children, is ignored and a new thread is opened: the id comes from the
+    browser. A conversation with no child yet (her first turn came before she
+    had one registered) takes the first child it is about.
     """
     question = (message or "").strip()
     if not question and not answer:
@@ -56,6 +80,9 @@ async def record_turn(
                     ChatSession.id == thread_id, ChatSession.user_id == user_id,
                     ChatSession.surface == "agent", ChatSession.deleted_at.is_(None))
             )
+            if (chat is not None and profile_id is not None
+                    and chat.profile_id not in (None, profile_id)):
+                chat = None
         if chat is None:
             chat = ChatSession(user_id=user_id, surface="agent", profile_id=profile_id,
                                title=(question or answer)[:_TITLE_CHARS])
@@ -70,7 +97,7 @@ async def record_turn(
                                     evidence_citations=evidence_citations or None,
                                     created_at=now + timedelta(microseconds=1)))
         chat.updated_at = now
-        if profile_id is not None:
+        if chat.profile_id is None:
             chat.profile_id = profile_id
         await session.commit()
         return chat.id

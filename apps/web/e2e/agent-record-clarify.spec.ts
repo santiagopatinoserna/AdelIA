@@ -2,6 +2,7 @@ import { expect, test, type Page, type Route } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import es from "../messages/es.json";
 import { ask } from "./utils/ask";
+import { isoMonthsAgo, seedProfile } from "./utils/seed";
 import { seedUserAndSessionCookie } from "./utils/session";
 
 // AGENT_GRAPH steps 3-5 on /dashboard: a diary line comes back as a card that
@@ -212,4 +213,51 @@ test("es: answering the card in her own words sends the questions in the history
   expect(bodies[1].clarification).toBeUndefined();
   expect(bodies[1].clarifications).toBeUndefined();
   await expect(p.locator('[data-testid="clarify-card"]')).toHaveCount(0);
+});
+
+test("es: asking about her other child opens a conversation of its own", async ({ browser }) => {
+  // Question 34 (2026-12-15). The stored conversation changed hands with the
+  // last turn, and the model got Nora's words as context for Adel's question.
+  const { userId, cookie } = await seedUserAndSessionCookie(`e2e-agent-two-${Date.now()}@adelia.test`);
+  await seedProfile(userId, { displayName: "Nora", dateOfBirth: isoMonthsAgo(5), isDefault: true });
+  await seedProfile(userId, { displayName: "Adel", dateOfBirth: isoMonthsAgo(30), isDefault: false });
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await context.addCookies([cookie]);
+  const p = await context.newPage();
+  const bodies: { thread_id: string | null; history?: { content: string }[]; message?: string }[] = [];
+  const ids = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"];
+  await p.route("**/api/backend/agent/turn", (route: Route) => {
+    bodies.push(JSON.parse(route.request().postData()!));
+    const asks = bodies.length === 2;
+    return route.fulfill({ status: 200, contentType: "text/event-stream", body: sse([
+      ["start", {}], asks ? ["card", { card: clarifyCard }] : ["token", { content: `Respuesta ${bodies.length}.` }],
+      final, ["thread", { thread_id: ids[bodies.length > 2 ? 1 : 0] }],
+    ]) });
+  });
+  // Once the conversation has started the field says it goes on.
+  const goOn = (text: string) => ask(p.getByPlaceholder(es.guestSpace.followUpPlaceholder), text);
+  await p.goto("/es/dashboard");
+  await say(p, "Nora ha dormido mal");
+  await expect(p.getByText("Respuesta 1.")).toBeVisible();
+  await goOn("Tiene fiebre, ¿qué hago?");
+  const question = p.locator('[data-testid="clarify-card"]:visible');
+  await expect(question).toHaveCount(1);
+
+  // Under her brother's name the question about her is not there to be answered.
+  await p.getByRole("button", { name: "Adel", exact: true }).click();
+  await expect(question).toHaveCount(0);
+  await goOn("¿Cuánto debe dormir?");
+  await expect(p.getByText("Respuesta 3.")).toBeVisible();
+  await expect(p.getByText("Nora ha dormido mal")).toHaveCount(0);
+  expect(bodies[1].thread_id).toBe(ids[0]);
+  expect(bodies[1].history?.map((m) => m.content)).toEqual(["Nora ha dormido mal", "Respuesta 1."]);
+  expect(bodies[2].thread_id).toBeNull();
+  expect(bodies[2].history ?? []).toEqual([]);
+
+  // And his goes on as his.
+  await goOn("¿Y la siesta?");
+  await expect(p.getByText("Respuesta 4.")).toBeVisible();
+  expect(bodies[3].thread_id).toBe(ids[1]);
+  expect(bodies[3].history?.[0].content).toBe("¿Cuánto debe dormir?");
+  await context.close();
 });
