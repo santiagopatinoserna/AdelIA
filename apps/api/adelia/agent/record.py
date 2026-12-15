@@ -151,7 +151,7 @@ _CM_VALUE = re.compile(_NUM + r"\s*(?:cm|centimetros?|centimetres?|centimeters?)
 # words.
 _HEAD_BEFORE = re.compile(
     r"\b(?:perimetro(?: craneal| cefalico| de (?:la )?cabeza)?|pc|cabeza|"
-    r"head(?: circumference)?|perimetre cranien|tour de tete)\b[^\d]{0,24}$")
+    r"head(?: circumference)?|perimetre (?:cranien|cephalique)|tour de tete)\b[^\d]{0,24}$")
 _LENGTH_NOUN_BEFORE = re.compile(
     r"\b(?:talla|longitud|altura|estatura|length|height|taille)\b[^\d]{0,24}$")
 _LENGTH_VERB_BEFORE = re.compile(
@@ -163,14 +163,15 @@ _LENGTH_AFTER = re.compile(
 # The head by its full name needs no unit: «perímetro craneal 43», «PC: 43,5».
 # «Talla 68» does: without its cm it is a size of clothes.
 _HEAD_BARE = re.compile(
-    r"\b(?:perimetro (?:craneal|cefalico)|pc|head circumference|perimetre cranien|"
-    r"tour de tete)\b\s*(?:de\s+|es\s+|is\s+|of\s+|est\s+)?[:=]?\s*" + _NUM +
+    r"\b(?:perimetro (?:craneal|cefalico)|pc|head circumference|"
+    r"perimetre (?:cranien|cephalique)|tour de tete)\b\s*(?:de\s+|es\s+|is\s+|of\s+|est\s+)?[:=]?\s*" + _NUM +
     r"(?![.,]?\d)(?!\s*(?:kg|kilos?|g|gr|ml|mg|mes|month|mois|semana|week|semaine|dia|day|"
     r"jour|%|cm|centim))")
 # And the other way round, as she says it after the weight and the length: «y 43
 # de perímetro craneal».
 _HEAD_BARE_AFTER = re.compile(
-    _NUM + r"\s+de (?:perimetro (?:craneal|cefalico)|pc)\b")
+    _NUM + r"\s+(?:de|of) (?:perimetro (?:craneal|cefalico)|pc|head circumference|"
+    r"perimetre (?:cranien|cephalique)|tour de tete)\b")
 _FEED_ML = re.compile(_NUM + r"\s*(?:ml|cc|mililitros?)\b")
 _SLEEP_VERB = re.compile(r"\b(?:dormid\w*|duerme|siestas?|slept|sleep|naps?|napped|dormi|dort|sieste)\b")
 _AWAKE = re.compile(r"\b(?:despiert\w*|awake|eveille\w*|reveille\w*)\b")

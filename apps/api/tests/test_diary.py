@@ -460,6 +460,7 @@ def test_an_ordinary_word_does_not_add_her_length_to_the_answer(message, kinds):
     ("¿cuánto ha subido el perímetro cefálico?", ("head",)),
     ("how is her head circumference?", ("head",)),
     ("comment évolue son périmètre crânien ?", ("head",)),
+    ("comment évolue son périmètre céphalique ?", ("head",)),
 ])
 def test_the_measurements_are_still_read_by_their_names(message, kinds):
     assert parse_question(message).kinds == kinds

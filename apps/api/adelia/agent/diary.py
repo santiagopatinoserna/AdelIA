@@ -112,8 +112,8 @@ _KIND_WORDS: dict[str, re.Pattern[str]] = {
     # semana?» was answered «Perímetro craneal: nada anotado», with no model and
     # no source behind it (review of 2026-12-15).
     "head": re.compile(
-        r"\b(?:perimetro (?:craneal|cefalico)|pc|head circumference|perimetre cranien|"
-        r"tour de tete)\b"),
+        r"\b(?:perimetro (?:craneal|cefalico)|pc|head circumference|"
+        r"perimetre (?:cranien|cephalique)|tour de tete)\b"),
     "medication": re.compile(
         r"\b(?:medicin\w*|medicamento\w*|dosis|apiretal|dalsy|paracetamol|ibuprofeno|jarabe|"
         r"gotas|vitamina d|dose|doses|medicine|medication|syrup|drops|vitamin d|"

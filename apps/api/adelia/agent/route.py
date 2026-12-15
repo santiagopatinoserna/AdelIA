@@ -220,7 +220,7 @@ _NOTES_ASK = re.compile(
     r"\b(?:son|sa) derni(?:er|ere) (?:biberon|tetee|repas|fievre|temperature|dose|selle|couche|"
     r"sieste|poids)\b|"
     r"\bcomment (?:evolue|va) (?:son|sa|ses) (?:poids|fievre|temperature|sommeil|alimentation|"
-    r"taille|croissance|perimetre cranien)\b|"
+    r"taille|croissance|perimetre (?:cranien|cephalique))\b|"
     r"\bce que j'ai note\b|"
     r"\bcombien (?:pese-t-(?:il|elle)|il pese|elle pese|mesure-t-(?:il|elle)|il mesure|"
     r"elle mesure)\b"
