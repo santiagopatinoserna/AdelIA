@@ -4,7 +4,7 @@ import logging
 import pathlib
 import re
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Annotated
 from urllib.parse import quote
 
@@ -22,6 +22,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from adelia.auth import get_current_user_id, require_active_subscription
+from adelia.body_limit import capped_route
 from adelia.config import settings
 from adelia.db import AsyncSessionLocal, get_db
 from adelia.enrichment import profile_service
@@ -44,7 +45,13 @@ from adelia.workers.transcribe import transcribe_audio
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/documents", tags=["documents"])
+MAX_UPLOAD_BYTES = 50 * 1024 * 1024  # 50 MB — Mistral OCR limit
+TOO_BIG = "File exceeds 50 MB limit"
+# The file and the rest of its form: part headers and half a dozen short fields.
+MAX_UPLOAD_FORM_BYTES = MAX_UPLOAD_BYTES + 64 * 1024
+
+router = APIRouter(prefix="/documents", tags=["documents"],
+                   route_class=capped_route(MAX_UPLOAD_FORM_BYTES, TOO_BIG))
 # Uploading is what costs: it runs Mistral OCR / Voxtral on our key. Listing,
 # reading and deleting cost nothing and are the parent's own data.
 # The paywall (adelia/auth.require_active_subscription) is applied PER ROUTE,
@@ -69,8 +76,6 @@ def normalize_mime(content_type: str | None) -> str:
     """MediaRecorder emits 'audio/webm;codecs=opus' — compare/store bare type."""
     return (content_type or "").split(";")[0].strip()
 
-
-MAX_UPLOAD_BYTES = 50 * 1024 * 1024  # 50 MB — Mistral OCR limit
 
 # Confidence threshold below which an extracted entity is flagged for human review.
 # Per spec section 6.1: low-confidence entities should not auto-populate briefings
@@ -637,6 +642,36 @@ async def _process_document_inner(document_id: uuid.UUID, mime_type: str, is_con
             logger.exception("telegram notify failed for document_id=%s", document_id)
 
 
+def recording_start(said: str | None, born: date | None, now: datetime) -> datetime | None:
+    """When a visit uploaded late began, or None for "use the upload's time".
+
+    A visit recovered from the phone is uploaded hours or days after it
+    happened, and it was filed on the day of the upload: Historial put Monday's
+    check-up on Thursday (decided 2026-12-15). The recorder says when it
+    started, by the phone's clock. Nobody else does: never the model, which
+    would be guessing at a date.
+
+    A phone's clock can be wrong, so it is believed only where it can be true:
+    not in the future, and not before the child was born (from 00:00 in Madrid
+    of that day). With no birth date on the profile there is nothing to hold it
+    against and it is not used. Never a 4xx: the recording cannot be made again
+    and its date is not worth losing it for.
+    """
+    from adelia.agent.graph import LOCAL_TZ
+
+    if not said or born is None:
+        return None
+    try:
+        at = datetime.fromisoformat(said)
+    except ValueError:
+        return None
+    if at.tzinfo is None:  # an hour of nowhere: the recorder always sends UTC
+        return None
+    if not datetime.combine(born, time.min, tzinfo=LOCAL_TZ) <= at <= now:
+        return None
+    return at
+
+
 @router.post(
     "",
     response_model=DocumentOut,
@@ -652,6 +687,7 @@ async def upload_document(
     consent_policy_version: Annotated[str | None, Form()] = None,
     locale: Annotated[str, Form()] = "es",
     interrupted: Annotated[bool, Form()] = False,
+    recorded_at: Annotated[str | None, Form()] = None,
 ):
     content_type = normalize_mime(file.content_type)
     if content_type not in ALLOWED_MIME:
@@ -673,6 +709,7 @@ async def upload_document(
             status_code=400,
             detail="consent_policy_version exceeds 64 characters",
         )
+    born: date | None = None
     if profile_id is not None:
         # Ownership check BEFORE the S3 put (fail fast, no orphan blob) — a
         # client-supplied profile_id would otherwise let a request plant a
@@ -684,16 +721,20 @@ async def upload_document(
             )
         if owned_profile is None:
             raise HTTPException(status_code=404, detail="Profile not found")
+        born = owned_profile.date_of_birth
 
+    # What passes the form's ceiling (body_limit.capped_route) by its margin. The
+    # parser counted the file as it came, so it is refused without being read.
+    if (file.size or 0) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail=TOO_BIG)
     body = await file.read()
-    if len(body) > MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail="File exceeds 50 MB limit")
     safe_name = re.sub(r"[^\w.\-]", "_", pathlib.Path(file.filename or "upload").name)
     s3_key = f"users/{user_id}/{uuid.uuid4()}-{safe_name}"
     # Upload to S3 BEFORE acquiring a DB connection — a pooled connection held
     # across the blob upload exhausted the pool under concurrent uploads.
     await storage.put_object(s3_key, io.BytesIO(body), content_type=content_type)
 
+    uploaded = datetime.now(timezone.utc)
     # id generated client-side (not left to the Column default) — the
     # ConsentEvent below needs doc.id before the INSERT flush would assign
     # one; see the _process_document_inner docstring for the same pattern.
@@ -710,6 +751,12 @@ async def upload_document(
         document_metadata=(
             {"interrupted": True, "locale": locale[:8]} if is_consulta and interrupted else None
         ),
+        # The day a visit is filed under, here and in every list. When it was
+        # uploaded stays on its ConsentEvent, and the deletion of the audio
+        # counts from the upload (schedule_audio_deletion), never from this.
+        created_at=(
+            recording_start(recorded_at, born, uploaded) if is_consulta else None
+        ) or uploaded,
     )
     async with AsyncSessionLocal() as db:
         db.add(doc)

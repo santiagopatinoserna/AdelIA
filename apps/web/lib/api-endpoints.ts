@@ -64,13 +64,24 @@ export type EmailAliasDTO = {
   instructions: string;
 };
 
-/** One line of the "Hoy con <nombre>" card (GET /today, computed server-side). */
+/** One thing of "Hoy con <nombre>" (GET /today, computed server-side). */
 export type TodayItem = {
   kind: "vaccine" | "observation" | "remember";
   text: string;
   tone: "neutral" | "warn";
+  /** Vaccines in `items` only: the same sentence in pieces, for a list by visit. */
+  lead?: string;
+  visits?: { at: string; names: string[] }[];
+  close?: string | null;
 };
-export type TodayDTO = { name: string | null; items: TodayItem[] };
+/** `line` is the one Guardar shows, `items` the detail on /dashboard/hoy; null and
+ * empty when nothing is due. */
+export type TodayDTO = {
+  profile_id: string | null;
+  name: string | null;
+  line: TodayItem | null;
+  items: TodayItem[];
+};
 
 /** What a row of a document list shows (components/document-card), never its text. */
 export type DocumentRow = Pick<
@@ -88,6 +99,8 @@ export type HistoryDTO = {
   month: string | null;
   months: string[];
   days: HistoryDay[];
+  /** Any document of this child, in any month. */
+  has_documents: boolean;
 };
 
 export type Fetcher = (path: string, init?: RequestInit) => Promise<Response>;

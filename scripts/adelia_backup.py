@@ -48,7 +48,8 @@ Configuration, from the environment (/etc/adelia-backup.env on the server):
     ADELIA_BACKUP_TAG_PREFIX    default backup-
 
 Standard library, docker and age only: it runs on the server's own python3.
-Exit codes: 0 done, 1 failed, 2 configuration missing or GitHub unreachable for `check`.
+Exit codes: 0 done, 1 failed, 2 configuration missing or GitHub unreachable for `check`,
+3 for `check` when the newest backup is recent but originals were missing from storage.
 """
 from __future__ import annotations
 
@@ -101,7 +102,7 @@ SUMS = "SHA256SUMS"
 STAMP = "%Y%m%d-%H%M%S"  # UTC, in every tag: the backup's age is read from it
 FORMAT = 1
 CHUNK = 1024 * 1024
-FAILED, CONFIG = 1, 2
+FAILED, CONFIG, LOST = 1, 2, 3
 UA = "adelia-backup"
 
 
@@ -903,6 +904,13 @@ def _main(argv: list[str] | None = None) -> int:
             counts = blob_counts(last)
             held = (f"; {counts[0]} originales, {counts[1]} ausentes en el almacenamiento"
                     if counts else "")
+            if counts and counts[1] > 0:
+                # The backup is recent and whole as far as it goes: what is gone is
+                # a family's PDF, from the only place it was. Until 2026-12-15 this
+                # was printed after "ok:" with code 0, and nobody reads an ok. Its
+                # own code, so the monitor tells it from the backups stopping.
+                print(f"faltan originales: {last['tag_name']}, hace {hours:.0f} h{held}")
+                return LOST
             print(f"ok: {last['tag_name']}, hace {hours:.0f} h{held}")
     except ConfigError as exc:
         print(f"configuración: {exc}", file=sys.stderr)

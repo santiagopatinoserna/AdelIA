@@ -72,6 +72,8 @@ DICTATION_MAX_SECONDS = 150
 #: Kept in the limiter's memory (ratelimit.check_window) and not in
 #: services/usage, which counts calls without ever knowing whose they were, as the
 #: privacy policy promises. A restart forgets it; the two ceilings above do not.
+#: Decided on 2026-12-15 (question 44): the API is one process, so one memory
+#: holds every account's day (tests/test_ratelimit keeps that premise).
 DICTATION_DAY_SECONDS = 30 * 60
 DICTATION_GUEST_DAY_SECONDS = 5 * 60
 DICTATION_GUESTS_DAY_SECONDS = 2 * 3600
@@ -199,6 +201,14 @@ async def post_turn(payload: AgentTurnRequest,
     except profile_service.ProfileNotFound:
         raise HTTPException(status_code=404, detail="Profile not found") from None
 
+    # A conversation is about the child of its first turn (services/agent_thread):
+    # for another one this turn opens its own, and what was said of the first
+    # is not handed to the model as hers.
+    continued = payload.thread_id
+    if await agent_thread.about_another_child(
+            user_id=user_id, thread_id=continued, profile_id=profile_id):
+        continued, history = None, None
+
     # A guest's turns are counted apart from paying accounts' (services/usage).
     surface = await usage.surface_for_account(user_id, "agent")
 
@@ -206,7 +216,7 @@ async def post_turn(payload: AgentTurnRequest,
         usage.set_surface(surface)
         # The browser's thread when it has one. A first stored turn opens one,
         # and the `thread` frame after `final` hands its id back.
-        thread_id = payload.thread_id
+        thread_id = continued
         yield {"event": "start", "data": json.dumps(
             {"thread_id": str(thread_id) if thread_id else None})}
         clarification = payload.clarification.model_dump() if payload.clarification else None

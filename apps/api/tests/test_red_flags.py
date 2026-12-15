@@ -198,6 +198,17 @@ def test_everyday_questions_do_not_fire(question, age):
     "mide 41,5 centímetros",
     "head circumference 38.5 cm",
     "tour de tête 38,5 cm",
+    # The whole names in English and French, read like the Spanish ones
+    # (question 42, decided by Santiago on 2026-12-15).
+    "head circumference 38.5",
+    "périmètre crânien 38,5",
+    "périmètre céphalique 38,5",
+    "tour de tête 38,5",
+    "Her head circumference is 38.5",
+    "weighs 4.5 kg, length 55 cm, head circumference: 38.5",
+    "son tour de tête est de 38,5",
+    "elle pèse 4,5 kg et 38,5 de périmètre crânien",
+    "38,5 de tour de tête",
 ])
 def test_a_measure_in_centimetres_is_not_a_fever(line, age):
     assert temperature_in(line) is None, line
@@ -224,6 +235,23 @@ def test_a_measure_in_centimetres_is_not_a_fever(line, age):
     "PC 38,5 °C",
     "PC 37 y 38,5",
     "perímetro craneal bien, 38,5",
+    # Half a name is still in doubt, and so is the name with anything of heat.
+    "perímetro 38,5",
+    "périmètre 38,5",
+    "head 38.5",
+    "head circumference 38.5 and a temperature of 38.2",
+    "head circumference 38.5, she has 38.2",
+    "head circumference 38.5 and she is really hot",
+    "head circumference 38.5, burning since last night",
+    "head circumference fine, 38.5",
+    "she has 38.5",
+    "il a 38,5 de fièvre",
+    "tour de tête 38,5 et il a 38,2",
+    "tour de tête 38,5, elle est toute chaude",
+    "tour de tête 38,5, il brûle",
+    "périmètre crânien 38,5 °C",
+    "43 de tour de tête, 38,5 ce matin",
+    "55 cm de tour de tête 38,5",
 ])
 def test_a_fever_next_to_a_measure_still_fires(line, age):
     flag = detect(line, age_months=age)

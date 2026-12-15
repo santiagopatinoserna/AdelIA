@@ -288,7 +288,7 @@ test("ask: phone (390x844) is the questions and the field, whole, touch targets 
   // Nothing on this screen that is not a question: no record button, no
   // "Hoy", no "Más".
   await expect(page.getByTestId("record-consult")).toHaveCount(0);
-  await expect(page.getByTestId("today-card")).toHaveCount(0);
+  await expect(page.getByTestId("today-line")).toHaveCount(0);
   await expect(more(page)).toHaveCount(0);
   await expect(page.getByPlaceholder(es.agent.askPlaceholder)).toBeVisible();
 

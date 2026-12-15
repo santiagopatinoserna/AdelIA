@@ -116,7 +116,34 @@ for (const locale of ["es", "en", "fr"] as const) {
     await expect(page.locator('nav [aria-current="page"]:visible')).toHaveCount(0);
     await context.close();
   });
+
+  // The installed app's long press: the same three, under the same names, and
+  // each opens the screen its name says.
+  test(`${locale} installed: the shortcuts are ${NAMES.join(", ")}`, async ({ browser }) => {
+    const { context, page } = await openAs(browser, `shortcuts-${locale}`, PHONE);
+    const res = await page.request.get(`/${locale}/manifest.webmanifest`);
+    const manifest = (await res.json()) as {
+      shortcuts: { name: string; short_name: string; description: string; url: string }[];
+    };
+    expect(manifest.shortcuts.map((s) => s.name)).toEqual(NAMES);
+    expect(manifest.shortcuts.map((s) => s.short_name)).toEqual(NAMES);
+    // A URL with no language opens in the one last used (middleware).
+    await context.addCookies([{ name: "NEXT_LOCALE", value: locale, url: new URL(res.url()).origin }]);
+    for (const [i, shortcut] of manifest.shortcuts.entries()) {
+      expect(shortcut.description.length).toBeGreaterThan(10);
+      await page.goto(shortcut.url);
+      await expect(page).toHaveURL(new RegExp(`${PATHS[i]}\\?source=pwa$`));
+      await expect(page.locator('nav [aria-current="page"]:visible')).toHaveText(NAMES[i]);
+    }
+    await context.close();
+  });
 }
+
+// "Garder" is right for a note and is also what one does with a child: in a
+// baby's app the first tab read as childcare (Santiago, 2026-12-15).
+test("fr: the first entry is Noter", () => {
+  expect(fr.dashboard.navSave).toBe("Noter");
+});
 
 test("wide: the header is the same three, and the palette lists what the app links to", async ({ browser }) => {
   const { context, page } = await openAs(browser, "wide", WIDE);

@@ -141,7 +141,38 @@ for (const locale of ["es", "en", "fr"] as const) {
   });
 }
 
+// One spelling in the English catalog, the American one it already had.
+test("the English catalog says pediatric, never paediatric", () => {
+  expect(JSON.stringify(en)).toMatch(/pediatric/);
+  expect(JSON.stringify(en)).not.toMatch(/paediatr/i);
+});
+
+// The French landing speaks to her as "tu", like the Spanish one. Ten strings
+// still said "vous" under a headline that says "ton bébé". The one left is the
+// answer of another chatbot, quoted as it would be given.
+test("the French landing says tu, folded parts included", async ({ page }) => {
+  const VOUS = /\b(vous|votre|vos)\b/i;
+  const { vsGptAnswer, ...home } = fr.home;
+  expect(vsGptAnswer).toMatch(VOUS);
+  expect(JSON.stringify(home)).not.toMatch(VOUS);
+  await page.goto("/fr");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(fr.home.calmTitle);
+  // textContent, not innerText: what is inside a closed fold counts too.
+  const text = await page.locator("body").evaluate((body) => {
+    const copy = body.cloneNode(true) as HTMLElement;
+    copy.querySelectorAll("script, style, noscript").forEach((el) => el.remove());
+    return copy.textContent ?? "";
+  });
+  expect(text).toContain("ton bébé");
+  expect(text.replace(vsGptAnswer, "").match(VOUS)).toBeNull();
+});
+
 const pediatrician = { es: /pediatra/, en: /pediatrician/, fr: /pédiatre/ };
+const guidelines = {
+  es: /guías de pediatría, con la fuente/,
+  en: /pediatric guidelines, with the source/,
+  fr: /recommandations de pédiatrie, avec la source/,
+};
 for (const locale of ["es", "en", "fr"] as const) {
   test(`live ${locale}: the first screen says what AdelIA is and keeps the field in reach`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
@@ -149,10 +180,23 @@ for (const locale of ["es", "en", "fr"] as const) {
     const m = catalogs[locale];
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(m.home.calmTitle);
     // What it is, where answers come from, and that it does not replace the doctor.
+    // "AI" is not a matter of style: whoever is about to talk to one is told so
+    // before she asks (EU AI Act, art. 50). For some hours on 2026-12-15 the
+    // headline was another and said neither thing.
     expect(m.home.calmTitle).toMatch(/IA|AI/);
     const intro = page.getByTestId("home-intro");
     await expect(intro).toHaveText(m.home.calmIntro);
     expect(m.home.calmIntro).toMatch(pediatrician[locale]);
+    expect(m.home.calmIntro).toMatch(guidelines[locale]);
+    await expect(page.getByText(m.home.footerDisclaimer, { exact: true })).toBeVisible();
+    // The tab, the search result and a shared link say the same as the page.
+    await expect(page).toHaveTitle(`AdelIA · ${m.home.calmTitle.replace(/\.$/, "")}`);
+    for (const name of ['name="description"', 'property="og:description"']) {
+      await expect(page.locator(`meta[${name}]`)).toHaveAttribute(
+        "content",
+        new RegExp(`^${m.home.calmTitle.replace(/\./g, "\\.")} `),
+      );
+    }
     const field = (await page.locator("#demo-question").boundingBox())!;
     expect(field.y + field.height).toBeLessThanOrEqual(380);
   });

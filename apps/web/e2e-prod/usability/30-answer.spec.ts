@@ -137,7 +137,7 @@ for (const v of VIEWPORTS) {
         });
         try {
           await page.goto(`/${locale}/dashboard`);
-          await expect(page.getByTestId("today-card")).toBeVisible();
+          await expect(page.getByTestId("today-line")).toBeVisible();
           await send(page, fixtures.plan[locale].message);
           await expect(page.getByTestId("plan-section-today")).toBeVisible({ timeout: 15_000 });
           await settle(page);

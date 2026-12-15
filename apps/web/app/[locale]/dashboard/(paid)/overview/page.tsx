@@ -12,7 +12,7 @@ import { InstallPrompt } from "@/components/install-prompt";
 import { CheckInPrompt } from "@/components/check-in-prompt";
 import { CHECKIN_COOKIE, checkinIndexFromCookie } from "@/lib/checkin";
 import { formatDay, formatMonth } from "@/lib/dates";
-import { MessagesSquare, ClipboardList, UploadCloud, Baby } from "lucide-react";
+import { MessagesSquare, ClipboardList, PencilLine, Baby } from "lucide-react";
 
 export async function generateMetadata({
   params,
@@ -76,14 +76,17 @@ export default async function DashboardOverview({
   // (components/agent/panel-more.tsx).
 
   const steps = [
-    { icon: UploadCloud, title: t("step1Title"), body: t("step1Body") },
+    { icon: PencilLine, title: t("step1Title"), body: t("step1Body") },
     { icon: MessagesSquare, title: t("step2Title"), body: t("step2Body") },
     { icon: ClipboardList, title: t("step3Title"), body: t("step3Body") },
   ];
 
   // First run (nothing noted, nothing filed): a calm, guided welcome, one
   // clear path, no jargon nav. A mom who has never done this should know
-  // exactly what to do.
+  // exactly what to do. That path is the field of Guardar, where she writes,
+  // dictates or attaches (2026-12-15): it led to the upload page, with the
+  // reflux questionnaire for whoever had no report, and what a mother has on
+  // her first day is a feed or a weight, not a PDF.
   // With more than one child an empty record is that child's, not a first
   // run: the page below says whose it is and keeps the way to the other one.
   if (record.months.length === 0 && !siblings) {
@@ -121,16 +124,10 @@ export default async function DashboardOverview({
           ))}
         </ol>
 
-        <div className="mt-9 flex flex-col items-center gap-3">
-          <Link href="/dashboard/upload" className="ad-btn ad-btn-primary px-6 py-3 text-base">
-            <UploadCloud className="h-4.5 w-4.5" strokeWidth={2.2} />
-            {t("firstUploadCta")}
-          </Link>
-          <Link
-            href="/dashboard/questionnaire"
-            className="text-sm text-primary-text underline decoration-primary-tint-line underline-offset-2 hover:text-primary-text-hover"
-          >
-            {t("orQuestionnaire")}
+        <div className="mt-9 flex justify-center">
+          <Link href="/dashboard" className="ad-btn ad-btn-primary px-6 py-3 text-base">
+            <PencilLine className="h-4.5 w-4.5" strokeWidth={2.2} />
+            {t("firstSaveCta")}
           </Link>
         </div>
       </main>
@@ -140,7 +137,10 @@ export default async function DashboardOverview({
   // Check-in card: decided here from the cookie (lib/checkin) so it is in
   // the server HTML; a client-side decision inserted it after hydration and
   // shifted the whole page (CLS 0.138 on a phone).
-  const checkinIndex = checkinIndexFromCookie((await cookies()).get(CHECKIN_COOKIE)?.value);
+  const checkinIndex = checkinIndexFromCookie(
+    (await cookies()).get(CHECKIN_COOKIE)?.value,
+    record.has_documents,
+  );
 
   // Her record. The title names the child: the
   // page reads the default child, the one she picked last on the home, and a

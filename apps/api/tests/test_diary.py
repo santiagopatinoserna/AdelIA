@@ -64,6 +64,53 @@ def test_the_rules_read_which_notes_and_how_far_back(message, kinds, days):
     assert ask.kinds == kinds and ask.days == days
 
 
+@pytest.mark.parametrize("message, days, back", [
+    ("¿cuánto durmió ayer?", None, 1),
+    ("how many feeds yesterday?", None, 1),
+    ("combien de biberons hier ?", None, 1),
+    ("¿cuánto durmió antes de ayer?", None, 2),
+    ("¿cuántas tomas lleva anteayer?", None, 2),
+    ("combien de biberons a-t-elle pris avant-hier ?", None, 2),
+    # Both days when she says both, or says since when.
+    ("¿cuánto ha comido hoy y ayer?", 2, None),
+    ("¿cuánto ha comido desde ayer?", 2, None),
+    ("how much has she eaten since yesterday?", 2, None),
+    ("¿cuánto ha comido desde antes de ayer hasta hoy?", 3, None),
+    # A night starts on one day and ends on the next.
+    ("¿cuánto ha dormido anoche?", 2, None),
+])
+def test_yesterday_is_one_day_of_the_calendar(message, days, back):
+    """Question 27: «¿Cuánto durmió ayer?» was answered with today and yesterday."""
+    ask = parse_question(message)
+    assert ask is not None and (ask.days, ask.back) == (days, back)
+
+
+@pytest.mark.parametrize("locale, title, nothing", [
+    ("es", "**Tomas, ayer**", "Sueño: nada anotado ayer. Lo último: hoy a las 08:00, 9 h."),
+    ("en", "**Feeds, yesterday**",
+     "Sleep: nothing noted yesterday. Last noted: today at 08:00, 9 h."),
+    ("fr", "**Repas, hier**",
+     "Sommeil : rien de noté hier. Dernière note : aujourd’hui à 8 h 00, 9 h."),
+])
+def test_yesterday_is_answered_with_yesterday_alone(locale, title, nothing):
+    """Madrid's midnights on both sides, and a yesterday with nothing noted says
+    so: the last one she noted is today's and is called that."""
+    notes = [_feed(2, 23, 500, minute=59), _feed(1, 0, 90), _feed(1, 23, 80, minute=59),
+             _feed(0, 0, 700), Note("sleep", 9, "h", _at(0, 8), "x")]
+    (feeds, sleep) = diary.read_given(notes, NotesAsk(("feed", "sleep"), back=1), now=NOW,
+                                      locale=locale)
+    assert feeds.text.splitlines()[0] == title
+    assert "170 ml" in feeds.text and "500" not in feeds.text and "700" not in feeds.text
+    assert len(feeds.text.splitlines()) == 2 and feeds.card is None
+    assert sleep.text.replace("\u00a0", " ") == nothing
+
+
+def test_the_tool_can_ask_for_yesterday_alone():
+    assert ask_from_args({"kind": "sleep", "day": "yesterday", "days": 7}) == NotesAsk(
+        ("sleep",), back=1)
+    assert ask_from_args({"kind": "sleep", "day": "lunes"}) == NotesAsk(("sleep",))
+
+
 @pytest.mark.parametrize("message", [
     "¿cuánto debe comer un bebé de 4 meses?",   # a rule of thumb: sourced answer
     "hoy ha comido poco, ¿es normal?",
@@ -108,6 +155,27 @@ def test_feeds_are_summed_per_day_newest_first():
     assert r.text.endswith("Lo último: hoy a las 15:10, 110 ml.")
     assert r.card["type"] == "trend" and r.card["payload"]["style"] == "bars"
     assert [p["value"] for p in r.card["payload"]["points"]] == [220, 130, 230]
+
+
+@pytest.mark.parametrize("values, text, bar", [
+    # Question 26: three bottles and the tally of the same three.
+    ([(90, "ml"), (90, "ml"), (90, "ml"), (3, "count")], "3 tomas, 270 ml", 270),
+    # She noted two of the five: the tally knows more.
+    ([(90, "ml"), (120, "ml"), (5, "count")], "5 tomas, 210 ml", 210),
+    # The tally was written at midday, and two more feeds came after it.
+    ([(90, "ml"), (2, "count"), (90, "ml"), (90, "ml")], "3 tomas, 270 ml", 270),
+    # Two tallies of one day are one count growing.
+    ([(3, "count"), (6, "count")], "6 tomas", 6),
+    ([(15, "min"), (20, "min"), (2, "count")], "2 tomas, 35 min", 2),
+    # «Ha mamado 1 vez», three times in the day: feeds, not a tally of one.
+    ([(1, "count"), (1, "count"), (1, "count")], "3 tomas", 3),
+])
+def test_a_tally_is_not_added_to_the_feeds_it_counts(values, text, bar):
+    notes = [_feed(1, 8 + i, value, unit) for i, (value, unit) in enumerate(values)]
+    unit = "ml" if any(u == "ml" for _, u in values) else "count"
+    assert diary._feed_day(notes, "es", unit) == (text, bar)
+    r = summarize("feed", notes, days=7, now=NOW, locale="es")
+    assert r.text.splitlines()[1] == f"- ayer: {text}"
 
 
 def test_a_day_with_nothing_noted_is_not_a_day_of_zero():
@@ -392,6 +460,7 @@ def test_an_ordinary_word_does_not_add_her_length_to_the_answer(message, kinds):
     ("¿cuánto ha subido el perímetro cefálico?", ("head",)),
     ("how is her head circumference?", ("head",)),
     ("comment évolue son périmètre crânien ?", ("head",)),
+    ("comment évolue son périmètre céphalique ?", ("head",)),
 ])
 def test_the_measurements_are_still_read_by_their_names(message, kinds):
     assert parse_question(message).kinds == kinds
@@ -715,6 +784,43 @@ async def test_an_only_childs_reports_filed_under_nobody_stay_on_her_curve():
 
 
 @pg
+async def test_a_note_of_no_child_is_added_up_for_an_only_child_alone():
+    """Question 33. A row of before profiles was added to every child's day: the
+    same 500 ml in Nora's feeds and in her brother's, and the same weight on both
+    curves. Every kind that is summed, drawn or compared is asked here, each with
+    a number that would change the answer. A dose is not a sum: it stays in both
+    lists, where a mother who sees it does not give it twice."""
+    from adelia.services.observations import COUNTED_KINDS
+    from tests.db_helpers import make_user
+
+    user_id = await make_user()
+    nora = await _child(user_id, "Nora")
+    summed = {"feed": (150, "ml"), "sleep": (2, "h"), "stool": (3, "count"), "nappy": (4, "count"),
+              "temperature": (38.1, "°C"), "weight": (6.2, "kg"), "length": (62, "cm"),
+              "head": (41, "cm")}
+    assert summed.keys() == COUNTED_KINDS
+    for kind, (value, unit) in summed.items():
+        await _note(user_id, nora.id, kind, value, unit, _at(0, 10))
+        await _note(user_id, None, kind, value + 1.5, unit, _at(1, 10))
+    await _note(user_id, None, "medication", 2.5, "ml", _at(1, 11), text="apiretal 2,5 ml")
+
+    async def read(child, kind):
+        (reading,) = await diary.read_notes(Scope(user_id, child.id), NotesAsk((kind,), 7),
+                                            now=NOW, locale="es")
+        return reading
+
+    for kind in summed:
+        assert (await read(nora, kind)).card is not None, kind  # both days: she is the only one
+    adel = await _child(user_id, "Adel", dob=date(2025, 1, 15), default=False)
+    for kind in summed:
+        hers, his = await read(nora, kind), await read(adel, kind)
+        assert hers.card is None and "ayer" not in hers.text, kind
+        assert "nada anotado" in his.text and "Lo último" not in his.text, kind
+    for child in (nora, adel):
+        assert "apiretal 2,5 ml" in (await read(child, "medication")).text
+
+
+@pg
 async def test_the_same_weight_in_three_reports_is_one_point():
     """The discharge report, the first check-up and the health booklet all say
     3,2 kg at birth. Reports were deduplicated against her notes and not against
@@ -774,6 +880,28 @@ async def test_a_report_weight_under_a_kilo_and_a_half_is_hers_only_near_birth()
     (reading,) = await diary.read_notes(Scope(user_id, lucia.id), NotesAsk(("weight",)),
                                         now=NOW, locale="es", facts=facts)
     assert [p["value"] for p in reading.card["payload"]["points"]] == [1.2, 1.35]
+
+
+@pg
+async def test_a_report_weight_of_a_baby_of_28_weeks_is_hers_on_day_90():
+    """Question 43: her due date is day 84, and a report of day 90 that says 1,4 kg
+    is the unit's. Past two months from that date the rule is everybody's again."""
+    from adelia.services.scope import Scope
+    from tests.db_helpers import make_user
+
+    user_id = await make_user()
+    born = date(2026, 6, 1)
+    lucia = await _child(user_id, "Lucía", dob=born)
+    await _report_weight(user_id, lucia.id, "Peso", 1.4, "kg", born + timedelta(days=90))
+    await _report_weight(user_id, lucia.id, "Peso", 1.3, "kg", born + timedelta(days=145))
+    await _report_weight(user_id, lucia.id, "Peso", 3.9, "kg", born + timedelta(days=150))
+    await _report_weight(user_id, lucia.id, "Peso", 4.1, "kg", born + timedelta(days=160))
+
+    for weeks, kilos in ((28, [1.4, 3.9, 4.1]), (39, [3.9, 4.1]), (None, [3.9, 4.1])):
+        facts = ProfileFacts(lucia.id, "Lucía", born, "F", 5, gestational_weeks=weeks)
+        (reading,) = await diary.read_notes(Scope(user_id, lucia.id), NotesAsk(("weight",)),
+                                            now=NOW, locale="es", facts=facts)
+        assert [p["value"] for p in reading.card["payload"]["points"]] == kilos, weeks
 
 
 @pg
@@ -930,6 +1058,8 @@ async def test_how_is_her_growth_reads_what_she_measured_and_skips_what_she_did_
     "¿Qué he anotado esta semana?",       # every kind, and never a report's line
     "¿Cómo va su crecimiento?",           # sparse: only what she measured
     "¿Cuánto ha dormido esta semana?",    # a kind with nothing at all
+    "¿Cuánto comió ayer?",                # one day, closed on both sides
+    "¿Qué he anotado ayer?",
 ])
 async def test_notes_in_hand_read_like_an_accounts(question):
     """`read_given` is `read_notes` without the database (the keyless demo has
@@ -966,3 +1096,56 @@ async def test_notes_in_hand_read_like_an_accounts(question):
     assert diary.reply(given) == diary.reply(stored)
     assert charts(given) == charts(stored)
     assert [r.kind for r in given] == [r.kind for r in stored]
+
+
+@pg
+async def test_the_birth_weight_is_one_row_however_often_she_says_it():
+    """Question 31 at the last door: the row. The form noted 3205 g; «al nacer pesó
+    3,2 kg» adds nothing, two taps at once add nothing, another number puts that
+    row right, and a sibling's birth on the same day (twins) is not hers."""
+    import asyncio
+
+    import sqlalchemy as sa
+
+    from adelia.agent import record
+    from adelia.agent.orchestrator import _DbRecordStore
+    from adelia.db import AsyncSessionLocal
+    from adelia.models import Observation
+    from adelia.services.birth import BirthFields, save_at_birth
+    from tests.db_helpers import make_user
+
+    user_id = await make_user()
+    born = date(2026, 7, 10)
+    nora, twin = await _child(user_id, "Nora"), await _child(user_id, "Adel", default=False)
+    async with AsyncSessionLocal() as session:
+        for child, grams in ((nora, 3205), (twin, 2900)):
+            await save_at_birth(session, user_id=user_id, profile_id=child.id, born=born,
+                                fields=BirthFields(birth_weight_g=grams))
+        await session.commit()
+
+    async def rows():
+        async with AsyncSessionLocal() as session:
+            found = (await session.scalars(
+                sa.select(Observation).where(Observation.user_id == user_id)
+                .order_by(Observation.created_at))).all()
+        return [(r.profile_id, r.kind, r.value) for r in found]
+
+    store = _DbRecordStore(user_id, nora.id)
+
+    async def says(text):
+        await store.save(record.extract_by_rules(text, now=NOW, born=born))
+
+    assert [(d.kind, d.value) for d in await store.on_birth_day(born)] == [("weight", 3.205)]
+    start = [(nora.id, "weight", 3.205), (twin.id, "weight", 2.9)]
+    await says("al nacer pesó 3,2 kg")
+    assert await rows() == start
+    # Nothing there yet: one length, though she taps «Sí» twice at once.
+    await asyncio.gather(says("al nacer midió 50 cm"), says("al nacer midió 50 cm"))
+    assert await rows() == [*start, (nora.id, "length", 50.0)]
+    await says("al nacer pesó 3,4 kg")
+    assert sorted(v for who, k, v in await rows() if (who, k) == (nora.id, "weight")) == [3.4]
+    assert (twin.id, "weight", 2.9) in await rows()
+    # The same evening, with its hour, is another weighing.
+    evening = datetime(2026, 7, 10, 20, tzinfo=LOCAL_TZ)
+    await store.save(record.RecordDraft("weight", 3.1, "kg", evening, "pesa 3,1 kg", True))
+    assert sorted(v for who, k, v in await rows() if (who, k) == (nora.id, "weight")) == [3.1, 3.4]

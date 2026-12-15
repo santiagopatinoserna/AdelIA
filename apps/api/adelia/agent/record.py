@@ -43,6 +43,7 @@ from uuid import uuid4
 from pydantic import BaseModel, ValidationError
 
 from adelia.agent import cards
+from adelia.agent.pediatrics import PRETERM_BEFORE_WEEKS, TERM_WEEKS
 from adelia.clinical import red_flags
 from adelia.clinical.red_flags import normalize, temperature_in
 from adelia.models import OBSERVATION_KINDS
@@ -78,8 +79,10 @@ RANGES: dict[tuple[str, str], tuple[float, float]] = {
 }
 #: A weight under this is a preterm baby in her first weeks, or it is not her
 #: weight: «se ha comido 0,5 kg de fruta» put 0,5 kg on the curve of a child of
-#: seven months (review of 2026-12-15). Two months is wide for the smallest of
-#: them to reach it, and no baby that age eats half a kilo of anything.
+#: seven months (review of 2026-12-15). Two months from birth, and for one born
+#: before 37 weeks two months from the day she was due: a baby of 28 weeks may
+#: still be under it when the calendar says three months, and her unit weighs her
+#: every day (question 43). Nobody that age eats half a kilo of anything.
 SMALL_WEIGHT_KG = 1.5
 SMALL_WEIGHT_AGE = timedelta(days=60)
 #: Kinds that may be stored with no value at all.
@@ -151,7 +154,7 @@ _CM_VALUE = re.compile(_NUM + r"\s*(?:cm|centimetros?|centimetres?|centimeters?)
 # words.
 _HEAD_BEFORE = re.compile(
     r"\b(?:perimetro(?: craneal| cefalico| de (?:la )?cabeza)?|pc|cabeza|"
-    r"head(?: circumference)?|perimetre cranien|tour de tete)\b[^\d]{0,24}$")
+    r"head(?: circumference)?|perimetre (?:cranien|cephalique)|tour de tete)\b[^\d]{0,24}$")
 _LENGTH_NOUN_BEFORE = re.compile(
     r"\b(?:talla|longitud|altura|estatura|length|height|taille)\b[^\d]{0,24}$")
 _LENGTH_VERB_BEFORE = re.compile(
@@ -163,14 +166,15 @@ _LENGTH_AFTER = re.compile(
 # The head by its full name needs no unit: «perímetro craneal 43», «PC: 43,5».
 # «Talla 68» does: without its cm it is a size of clothes.
 _HEAD_BARE = re.compile(
-    r"\b(?:perimetro (?:craneal|cefalico)|pc|head circumference|perimetre cranien|"
-    r"tour de tete)\b\s*(?:de\s+|es\s+|is\s+|of\s+|est\s+)?[:=]?\s*" + _NUM +
+    r"\b(?:perimetro (?:craneal|cefalico)|pc|head circumference|"
+    r"perimetre (?:cranien|cephalique)|tour de tete)\b\s*(?:de\s+|es\s+|is\s+|of\s+|est\s+)?[:=]?\s*" + _NUM +
     r"(?![.,]?\d)(?!\s*(?:kg|kilos?|g|gr|ml|mg|mes|month|mois|semana|week|semaine|dia|day|"
     r"jour|%|cm|centim))")
 # And the other way round, as she says it after the weight and the length: «y 43
 # de perímetro craneal».
 _HEAD_BARE_AFTER = re.compile(
-    _NUM + r"\s+de (?:perimetro (?:craneal|cefalico)|pc)\b")
+    _NUM + r"\s+(?:de|of) (?:perimetro (?:craneal|cefalico)|pc|head circumference|"
+    r"perimetre (?:cranien|cephalique)|tour de tete)\b")
 _FEED_ML = re.compile(_NUM + r"\s*(?:ml|cc|mililitros?)\b")
 _SLEEP_VERB = re.compile(r"\b(?:dormid\w*|duerme|siestas?|slept|sleep|naps?|napped|dormi|dort|sieste)\b")
 _AWAKE = re.compile(r"\b(?:despiert\w*|awake|eveille\w*|reveille\w*)\b")
@@ -198,6 +202,18 @@ _CLOCK = re.compile(
 _LATER_HALF = {"de la tarde", "de la noche", "pm", "du soir", "de l'apres-midi"}
 #: Said after a 12, these make it midnight: «a las 12 de la noche» is 00:00, not noon.
 _MIDNIGHT = {"de la noche", "de la madrugada", "am"}
+#: The part of the day said away from the hour («esta mañana a las 8»), and the
+#: hours it can be. «Anoche» is besides never after this morning.
+_LAST_NIGHT = re.compile(r"\b(?:anoche|last night)\b")
+_PART_OF_DAY: tuple[tuple[re.Pattern[str], frozenset[int]], ...] = (
+    (re.compile(r"\b(?:(?:esta|por la) manana|(?:this|in the) morning|ce matin)\b"),
+     frozenset(range(0, 13))),
+    (re.compile(r"\b(?:(?:esta|por la) tarde|(?:this|in the) afternoon|cet(?:te)? apres-midi)\b"),
+     frozenset(range(12, 22))),
+    (re.compile(r"\b(?:anoche|(?:esta|por la|de) noche|last night|tonight|at night|"
+                r"cette nuit|la nuit)\b"),
+     frozenset((*range(19, 24), *range(0, 9)))),
+)
 _YESTERDAY = re.compile(r"\b(?:ayer|yesterday|hier)\b")
 _TODAY = re.compile(r"\b(?:hoy|today|aujourd'hui)\b")
 
@@ -235,20 +251,56 @@ def _when(n: str, now: datetime) -> tuple[datetime, bool]:
             return datetime.combine(day.date(), MIDDAY, tzinfo=now.tzinfo), False
         return now, True
     hour, minute, period = clock
+    if period is None and yesterday:
+        hour = _hour_of_part(n, hour)
     candidate = day.replace(hour=hour, minute=minute, second=0, microsecond=0)
     if period is not None or yesterday:
         # Said with a period, or about yesterday: the hour as written.
         at = candidate if candidate <= now + MAX_AHEAD else candidate - timedelta(days=1)
         return at, True
-    # Today with a bare hour: "a las 4" at six in the evening is 16:00. Take
-    # the latest of h and h+12 that has already happened; if neither has,
-    # she means yesterday (a dose "a las 22" noted the next morning). An hour
-    # written as 0 is midnight and nothing else: «a las 00:30» is never 12:30.
-    options = [candidate]
-    if 0 < hour < 12:
-        options.append(candidate.replace(hour=hour + 12))
-    past = [o for o in options if o <= now + MAX_AHEAD]
-    return (max(past) if past else max(options) - timedelta(days=1)), True
+    return _latest_reading(n, candidate, now), True
+
+
+def _part_hours(n: str) -> frozenset[int] | None:
+    """The hours of the one part of the day the line names, or None."""
+    parts = [hours for words, hours in _PART_OF_DAY if words.search(n)]
+    return parts[0] if len(parts) == 1 else None
+
+
+def _hour_of_part(n: str, hour: int) -> int:
+    """The hour on a day she names, which is taken as written («ayer a las 9» is
+    09:00) unless the part of the day says the other one: «ayer por la tarde a
+    las 4» was 04:00."""
+    part = _part_hours(n)
+    if part is None or not 0 < hour <= 12 or hour in part:
+        return hour
+    return next((h for h in (hour % 12 + 12, hour % 12) if h in part), hour)
+
+
+def _latest_reading(n: str, candidate: datetime, now: datetime) -> datetime:
+    """A bare hour is the latest moment, already past, of its two readings on a
+    twelve-hour clock (Santiago, 2026-12-15, question 29).
+
+    "A las 4" at six in the evening is 16:00, and "a las 12" at 09:30 is last
+    midnight: it was noon of the day before, because twelve was the one hour
+    with a single reading. When neither has happened today she means yesterday
+    (a dose "a las 22" noted the next morning). An hour over 12 or written as 0
+    has one reading: «a las 00:30» is never 12:30.
+
+    An hour with its part of the day is not a bare one: «esta mañana a las 8»,
+    written at nine in the evening, was stored at 20:00, and «anoche a las 11»,
+    written after lunch, at 11:00 of today."""
+    hour = candidate.hour
+    hours = (hour % 12, hour % 12 + 12) if 0 < hour <= 12 else (hour,)
+    readings = [candidate.replace(hour=h) - timedelta(days=back)
+                for back in (0, 1) for h in hours]
+    part = _part_hours(n)
+    if part is not None:
+        readings = [r for r in readings if r.hour in part] or readings
+    limit = now + MAX_AHEAD
+    if _LAST_NIGHT.search(n):
+        limit = min(limit, now.replace(hour=9, minute=0, second=0, microsecond=0))
+    return max((r for r in readings if r <= limit), default=min(readings))
 
 
 # --- the day she names --------------------------------------------------------------
@@ -301,12 +353,34 @@ _AT_BIRTH = re.compile(
 _AT_AGE = re.compile(
     rf"\b(?:a los|a las|at|(?<!il )(?<!elle )(?<!on )(?<!il y )a)\s+{_COUNT}\s+{_UNIT}\b"
     rf"|\bcon\s+{_COUNT}\s+(mes(?:es)?)\b")
-# How long, not when: «hace 3 días que tiene 38,5», «desde hace 3 días», «il y a 3
-# jours qu'elle a», "since 3 days ago". Read as dates, they put the fever she has
-# today on a day three days back (review of the stack, 2026-12-14).
+# How long, not when: «desde hace 3 días», "since 3 days ago". Read as dates, they
+# put the fever she has today on a day three days back (review of the stack,
+# 2026-12-14). With a «que» it depends on the verb: `_AGO_THAT`.
 _AGO = re.compile(
     rf"\b(?<!desde )(?:hace|il y a)\s+{_COUNT}\s+{_UNIT}\b(?!\s+qu(?:e\b|'))"
     rf"|\b(?<!since ){_COUNT}\s+{_UNIT}\s+ago\b")
+# «Hace 3 días que le pusieron la vacuna» is a date and «hace 3 días que tiene
+# 38,5» is how long: the same words, told apart by the verb that follows. Every
+# «que» was left alone until Santiago settled it on 2026-12-15 (question 28), so
+# a vaccine of Friday was noted on Monday.
+_AGO_THAT = re.compile(
+    rf"\b(?<!desde )(?:hace|il y a|ca fait|voila)\s+(?:ya\s+|deja\s+)?{_COUNT}\s+{_UNIT}"
+    rf"\s+qu(?:e\b|')"
+    rf"|\b(?<!for ){_COUNT}\s+{_UNIT}\s+since\b")
+# What is still going on, in the present or not happening: that is how long. Only
+# the verbs a line about a baby uses; anything else after «que» is an event.
+_GOING_ON = re.compile(
+    r"\b(?:no|apenas|tiene|tienen|tengo|lleva|llevamos|llevan|sigue|siguen|anda|va|"
+    r"estan|estamos|esta(?! (?:vacuna|dosis|toma|medicina|manana|tarde|noche|semana|vez))|"
+    r"hay|hace|come|duerme|toma|vomita|llora|tose|pesa|mide|duele|noto|veo|doy|damos|"
+    r"rechaza|moquea|"
+    r"is|isn't|hasn't|won't|doesn't|keeps|still|eats|sleeps|weighs|has (?=an? |\d|fever)|"
+    r"ne|est (?=malade|enrhume|fatigue|chaud)|a (?=\d|de la |du |des |un |une |mal )|"
+    r"tousse|vomit|pleure|mange|dort|pese|mesure|prend|(?<!a )(?<!ont )(?<!ai )fait|garde)\b|\bn'")
+# In the second half of the line, what is of today or yesterday and not of that day.
+_ANOTHER_MOMENT = re.compile(
+    r"\b(?:hoy|ahora|ayer|today|now|yesterday|aujourd'hui|maintenant|hier|ha|han|has|have)\b")
+_CLAUSE = re.compile(r"[;:]|[,.](?!\d)|\b(?:y|e|pero|and|but|et|mais)\b")
 #: «de 2 a 3 días»: the "a 3 días" of a range is no age.
 _RANGE_BEFORE = re.compile(rf"\bde\s+{_COUNT}\s+$")
 _TWO_DAYS_AGO = re.compile(
@@ -369,6 +443,25 @@ def _pair(m: re.Match) -> tuple[str, str]:
     return (m.group(1), m.group(2)) if m.group(1) else (m.group(3), m.group(4))
 
 
+def _dates_the_line(after: str) -> bool | None:
+    """Whether «hace 3 días que» dates what the line says, from the words after it.
+
+    False for how long («que tiene 38,5», «que no hace caca») and for an event
+    that is only the background of a reading of now: in «hace 3 días que le
+    pusieron la vacuna y hoy tiene 37,8» the day is the vaccine's, and the 37,8
+    stored three days back would be a fever on the wrong day. None when each half
+    has its own number («que pesó 6,8 y hoy pesa 7»): two days, no telling which."""
+    cut = _CLAUSE.search(after)
+    head, tail = (after[:cut.start()], after[cut.end():]) if cut else (after, "")
+    if _GOING_ON.search(head):
+        return False
+    if re.search(r"\d", tail) and (_GOING_ON.search(tail) or _ANOTHER_MOMENT.search(tail)):
+        # «La vacuna de los 4 meses» is a name, not a reading.
+        told = re.sub(rf"\b{_COUNT}\s+{_UNIT}\b", " ", head)
+        return None if re.search(r"\d", told) else False
+    return True
+
+
 def _day_named(n: str, today: date, born: date | None) -> tuple[date, str] | _Out | None:
     """The day the line names and the line without those words, None when it names
     none, or OUT. The words go before the clock is read: «à 2 mois» is no 02:00.
@@ -381,6 +474,13 @@ def _day_named(n: str, today: date, born: date | None) -> tuple[date, str] | _Ou
     if (m := _AGO.search(n)) is not None:
         count, unit = _pair(m)
         return found(_shift(today, -_count(count), unit), m)
+    if (m := _AGO_THAT.search(n)) is not None:
+        dates = _dates_the_line(n[m.end():])
+        if dates is None:
+            return OUT
+        if dates:
+            count, unit = _pair(m)
+            return found(_shift(today, -_count(count), unit), m)
     m = next((m for m in _AT_AGE.finditer(n) if not _RANGE_BEFORE.search(n[:m.start()])), None)
     if m is not None:
         count, unit = _pair(m)
@@ -425,7 +525,10 @@ def _clock_on(rest: str) -> tuple[int, int] | None:
     """The hour written in the line, as written ("a las 10 de la noche": 22:00)."""
     m = _CLOCK.search(rest)
     clock = _hour_said(m) if m is not None else None
-    return clock[:2] if clock is not None else None
+    if clock is None:
+        return None
+    hour, minute, period = clock
+    return (hour if period is not None else _hour_of_part(rest, hour)), minute
 
 
 def _another_day(rest: str, day: date, today: date, born: date | None) -> bool:
@@ -566,8 +669,8 @@ def _read_twice(n: str, kind: str, unit: str) -> bool:
     return len(pattern.findall(n)) > 1
 
 
-def extract_by_rules(message: str, *, now: datetime,
-                     born: date | None = None) -> RecordDraft | None:
+def extract_by_rules(message: str, *, now: datetime, born: date | None = None,
+                     weeks: int | None = None) -> RecordDraft | None:
     """One observation read without a model, or None when the rules cannot tell.
 
     A line with a day of its own and two values of one kind («ha pesado 7 kg,
@@ -589,13 +692,14 @@ def extract_by_rules(message: str, *, now: datetime,
     # `_day_named`: «mide 68 cm y ayer medía 67» was 68 cm, yesterday.
     if (named or _YESTERDAY.search(n)) and _read_twice(n, kind, unit):
         return RecordDraft("note", None, None, now, text)
-    if not _in_range(kind, value, unit, at=at, born=born):
+    if not _in_range(kind, value, unit, at=at, born=born, weeks=weeks):
         return None
-    return RecordDraft(kind, value, unit, at, text, timed, _also(n, kind, at=at, born=born))
+    also = _also(n, kind, at=at, born=born, weeks=weeks)
+    return RecordDraft(kind, value, unit, at, text, timed, also)
 
 
-def _also(n: str, kind: str, *, at: datetime,
-          born: date | None) -> tuple[tuple[str, float, str], ...]:
+def _also(n: str, kind: str, *, at: datetime, born: date | None,
+          weeks: int | None) -> tuple[tuple[str, float, str], ...]:
     """The other growth measurements of a check-up line, for the same card.
 
     A check-up gives three numbers and she writes them in one breath: «pesa 7,2
@@ -610,7 +714,7 @@ def _also(n: str, kind: str, *, at: datetime,
     return tuple(
         (other, growth[other][0], unit) for other, unit in GROWTH_UNITS.items()
         if other != kind and len(growth[other]) == 1
-        and _in_range(other, growth[other][0], unit, at=at, born=born)
+        and _in_range(other, growth[other][0], unit, at=at, born=born, weeks=weeks)
     )
 
 
@@ -632,24 +736,30 @@ def growth_reading(message: str) -> bool:
     return bool(growth["length"] or growth["head"])
 
 
-def plausible_weight(kg: float, day: date, born: date | None) -> bool:
+def plausible_weight(kg: float, day: date, born: date | None,
+                     weeks: int | None = None) -> bool:
     """Whether a weight can be hers on that day: the range, and a very small one
-    only in her first weeks (`SMALL_WEIGHT_KG`). With no date of birth nobody
-    can say it was then, so it stays in her words, with no number on the curve."""
+    only in her first weeks (`SMALL_WEIGHT_KG`), which for a preterm are counted
+    from the day she was due. `weeks` is her gestation at birth; not known, she
+    is read as born at term. With no date of birth nobody can say it was then,
+    so it stays in her words, with no number on the curve."""
     low, high = RANGES[("weight", "kg")]
     if not low <= kg <= high:
         return False
     if kg >= SMALL_WEIGHT_KG:
         return True
-    return born is not None and abs(day - born) <= SMALL_WEIGHT_AGE
+    if born is None:
+        return False
+    early = TERM_WEEKS - weeks if weeks is not None and weeks < PRETERM_BEFORE_WEEKS else 0
+    return born <= day <= born + timedelta(weeks=early) + SMALL_WEIGHT_AGE
 
 
 def _in_range(kind: str, value: float, unit: str | None, *, at: datetime,
-              born: date | None) -> bool:
+              born: date | None, weeks: int | None) -> bool:
     bounds = RANGES.get((kind, unit or ""))
     if bounds is None or not bounds[0] <= value <= bounds[1]:
         return False
-    return kind != "weight" or plausible_weight(value, at.date(), born)
+    return kind != "weight" or plausible_weight(value, at.date(), born, weeks)
 
 
 # --- extraction: model ------------------------------------------------------------
@@ -677,7 +787,7 @@ CompleteJson = Callable[..., Awaitable[str]]
 
 async def extract_by_model(
     message: str, *, locale: str, now: datetime, complete_json: CompleteJson,
-    provider: str | None = None, born: date | None = None,
+    provider: str | None = None, born: date | None = None, weeks: int | None = None,
 ) -> RecordDraft | None:
     units = sorted({u for (_, u) in RANGES})
     system = _MODEL_PROMPT.format(kinds=", ".join(OBSERVATION_KINDS), units=", ".join(units))
@@ -707,18 +817,19 @@ async def extract_by_model(
         if data.kind not in VALUELESS:
             return None
         return RecordDraft(data.kind, None, None, at, text, timed)
-    if not _in_range(data.kind, data.value, data.unit, at=at, born=born):
+    if not _in_range(data.kind, data.value, data.unit, at=at, born=born, weeks=weeks):
         return None
     return RecordDraft(data.kind, float(data.value), data.unit, at, text, timed)
 
 
 async def extract_record(
     message: str, *, locale: str, now: datetime, complete_json: CompleteJson | None = None,
-    provider: str | None = None, born: date | None = None,
+    provider: str | None = None, born: date | None = None, weeks: int | None = None,
 ) -> RecordDraft:
     """Rules, then the model, then a note: never None, never an invented number.
-    `born` is the child's date of birth: the floor of the day she may name."""
-    draft = extract_by_rules(message, now=now, born=born)
+    `born` is the child's date of birth: the floor of the day she may name.
+    `weeks`, her gestation at birth: until when a very small weight is hers."""
+    draft = extract_by_rules(message, now=now, born=born, weeks=weeks)
     if draft is not None:
         return draft
     if complete_json is None:
@@ -727,7 +838,7 @@ async def extract_record(
         with usage.json_purpose("record"):
             draft = await extract_by_model(
                 message, locale=locale, now=now, complete_json=complete_json, provider=provider,
-                born=born,
+                born=born, weeks=weeks,
             )
     except Exception as exc:  # noqa: BLE001 - a dead model costs the structure, not the note
         logger.info("record: model extraction unavailable (%s)", type(exc).__name__)
@@ -779,6 +890,11 @@ _UNIT_WORD = {
 }
 _CARD_TITLE = {"es": "¿Lo anoto así?", "en": "Shall I note it like this?",
                "fr": "Je le note comme ça ?"}
+_ALREADY = {"es": "Ya está anotado", "en": "Already noted", "fr": "C’est déjà noté"}
+_ALREADY_WITH = {"es": "Ya está anotado: {what}.", "en": "Already noted: {what}.",
+                 "fr": "Déjà noté\u00a0: {what}."}
+_NOW_SAYS = {"es": "Ahora pone {what}.", "en": "It now says {what}.",
+             "fr": "Il est noté {what}."}
 _NOTED = {"es": "Anotado: ", "en": "Noted: ", "fr": "C’est noté : "}
 _BEFORE = {"es": " La anterior: ", "en": " The one before: ", "fr": " La précédente : "}
 
@@ -808,6 +924,98 @@ def _parts(draft: RecordDraft) -> list[RecordDraft]:
     return [replace(draft, also=()),
             *(RecordDraft(kind, value, unit, draft.observed_at, draft.text, draft.timed)
               for kind, value, unit in draft.also)]
+
+
+# --- the birth, noted once --------------------------------------------------------
+
+
+def is_at_birth(draft: RecordDraft, born: date | None) -> bool:
+    """Whether this is what she measured when she was born: a growth kind on that
+    day, with no hour or with the birth in her words. «Pesa 3,1 kg» written that
+    same evening is another weighing, and stays one."""
+    if born is None or draft.kind not in GROWTH_UNITS:
+        return False
+    # The draft carries Madrid's zone (graph.LOCAL_TZ), as the day was read in it;
+    # one back from the browser keeps its offset.
+    return draft.observed_at.date() == born and (not draft.timed or says_at_birth(draft.text))
+
+
+def same_number(written: float, noted: float, kind: str) -> bool:
+    """«3,2» is the 3,205 kg of the sign-up form, at the precision she wrote it.
+    Never coarser than 100 g for a weight: «3 kg» is not 3,4."""
+    decimals = len(f"{written:g}".partition(".")[2])
+    step = 10.0 ** -(max(decimals, 1) if kind == "weight" else decimals)
+    return abs(noted - written) <= step / 2 + 1e-9
+
+
+@dataclass(frozen=True)
+class BirthCheck:
+    """A draft against what her record already holds of the day she was born."""
+
+    #: What is left to note, None when everything was there.
+    draft: RecordDraft | None
+    #: Already noted, with the number the record has.
+    same: tuple[RecordDraft, ...] = ()
+    #: Noted at birth with another number: confirming the card corrects it.
+    other: tuple[RecordDraft, ...] = ()
+
+
+def against_birth(draft: RecordDraft, noted: list[RecordDraft], *,
+                  born: date | None) -> BirthCheck:
+    """What she writes of the birth is noted once (Santiago, 2026-12-15, question
+    31). The sign-up form keeps her weight, and «al nacer pesó 3,2 kg» written
+    later put a second one on the same day of her curve.
+
+    A different number is not a second birth weight either: it is the first one
+    put right. The card says which one the record has, and only her «Sí» changes
+    it (services/birth.note_at_birth)."""
+    if not is_at_birth(draft, born):
+        return BirthCheck(draft)
+    left: list[RecordDraft] = []
+    same: list[RecordDraft] = []
+    other: list[RecordDraft] = []
+    for part in _parts(draft):
+        rows = [row for row in noted if row.kind == part.kind and row.value is not None]
+        match = next((r for r in rows
+                      if same_number(part.value or 0.0, r.value or 0.0, part.kind)), None)
+        if match is not None:
+            same.append(match)
+            continue
+        left.append(part)
+        # One weighed later that day, with its hour, is not the one at birth.
+        other += [r for r in rows if not r.timed][-1:]
+    if not left:
+        return BirthCheck(None, tuple(same))
+    first, *rest = left
+    return BirthCheck(
+        replace(first, also=tuple((p.kind, p.value or 0.0, p.unit or "") for p in rest)),
+        tuple(same), tuple(other))
+
+
+def _named_value(draft: RecordDraft, lang: str) -> str:
+    return f"{_KIND_LABEL[lang][draft.kind].lower()} {_value_text(draft, lang)}"
+
+
+def noted_card(check: BirthCheck, *, locale: str, now: datetime) -> dict:
+    """The card of a birth already noted: the same card, with nothing to confirm."""
+    lang = _lang(locale)
+    first, *rest = check.same
+    shown = replace(first, timed=False,
+                    also=tuple((r.kind, r.value or 0.0, r.unit or "") for r in rest))
+    return cards.card_noted(uuid4().hex[:12], _ALREADY[lang],
+                            summary(shown, locale=locale, now=now))
+
+
+def birth_confirm_card(check: BirthCheck, *, locale: str, now: datetime) -> dict:
+    """The confirmation card, saying first what her record has of the birth."""
+    assert check.draft is not None
+    lang = _lang(locale)
+    card = confirm_card(check.draft, locale=locale, now=now)
+    said = [line.format(what=", ".join(_named_value(d, lang) for d in rows))
+            for line, rows in ((_ALREADY_WITH[lang], check.same), (_NOW_SAYS[lang], check.other))
+            if rows]
+    card["payload"]["title"] = " ".join([*said, _CARD_TITLE[lang]])
+    return card
 
 
 def _clock(at: datetime, lang: str) -> str:
@@ -882,9 +1090,12 @@ def confirm_card(draft: RecordDraft, *, locale: str, now: datetime) -> dict:
     return card
 
 
-def validate_args(args: dict, *, now: datetime, born: date | None = None) -> RecordDraft | None:
+def validate_args(args: dict, *, now: datetime, born: date | None = None,
+                  weeks: int | None = None) -> RecordDraft | None:
     """The card's args as they came back from the browser, or None if anything is off.
-    The moment must be one this record holds: from birth when `born` is known."""
+    The moment must be one this record holds: from birth when `born` is known. And
+    `weeks` as `extract_record` had them, or the card that proposed the weight of
+    a preterm is refused when she says yes."""
     if not isinstance(args, dict):
         return None
     kind, value, unit = args.get("kind"), args.get("value"), args.get("unit")
@@ -899,7 +1110,7 @@ def validate_args(args: dict, *, now: datetime, born: date | None = None) -> Rec
         return None
     if at.tzinfo is None or not _holds(at, now, born):
         return None
-    also = _valid_also(args.get("also"), kind, at=at, born=born)
+    also = _valid_also(args.get("also"), kind, at=at, born=born, weeks=weeks)
     if also is None:
         return None
     if value is None:
@@ -908,13 +1119,13 @@ def validate_args(args: dict, *, now: datetime, born: date | None = None) -> Rec
         return RecordDraft(kind, None, None, at, text, timed)
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    if not _in_range(kind, float(value), unit, at=at, born=born):
+    if not _in_range(kind, float(value), unit, at=at, born=born, weeks=weeks):
         return None
     return RecordDraft(kind, float(value), unit, at, text, timed, also)
 
 
-def _valid_also(raw, kind: str, *, at: datetime,
-                born: date | None) -> tuple[tuple[str, float, str], ...] | None:
+def _valid_also(raw, kind: str, *, at: datetime, born: date | None,
+                weeks: int | None) -> tuple[tuple[str, float, str], ...] | None:
     """The card's other measurements, checked like the first; None if anything is
     off. Only growth next to growth, each kind once, each in its range: the list
     comes back from the browser and is as untrusted as the rest of the args."""
@@ -934,7 +1145,7 @@ def _valid_also(raw, kind: str, *, at: datetime,
             return None
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             return None
-        if not _in_range(other, float(value), unit, at=at, born=born):
+        if not _in_range(other, float(value), unit, at=at, born=born, weeks=weeks):
             return None
         seen.add(other)
         out.append((other, float(value), unit))
@@ -969,7 +1180,8 @@ def as_draft(row) -> RecordDraft:
 
 
 __all__ = [
-    "GROWTH_UNITS", "RECORD_TOOL", "RecordDraft", "as_draft", "confirm_card", "dated_reading",
+    "BirthCheck", "GROWTH_UNITS", "RECORD_TOOL", "RecordDraft", "against_birth", "as_draft",
+    "birth_confirm_card", "confirm_card", "dated_reading", "is_at_birth", "noted_card",
     "draft_args", "entry_text", "extract_by_rules", "growth_reading",
     "extract_record", "recorded_reply", "summary", "validate_args", "value_flag",
 ]

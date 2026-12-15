@@ -247,6 +247,10 @@ class RecordStore(Protocol):
 
     async def previous(self, kind: str, before: datetime) -> rec.RecordDraft | None: ...
 
+    async def on_birth_day(self, born: date) -> list[rec.RecordDraft]:
+        """Her measurements already noted on the day she was born, oldest first."""
+        ...
+
 
 @dataclass
 class WriteOutcome:
@@ -316,6 +320,12 @@ def _born(state: AgentState) -> date | None:
     """The child's date of birth: the first day her notes may be dated."""
     facts = state.get("facts")
     return facts.date_of_birth if facts is not None else None
+
+
+def _weeks(state: AgentState) -> int | None:
+    """Her gestation at birth: how long a very small weight may still be hers."""
+    facts = state.get("facts")
+    return facts.gestational_weeks if facts is not None else None
 
 
 def _emit(event: dict) -> None:
@@ -405,7 +415,7 @@ async def write(state: AgentState, runtime: Runtime[GraphDeps]) -> dict:
     name, args = action.get("tool_name"), action.get("tool_args") or {}
     if name == rec.RECORD_TOOL and deps.can_write and deps.record_store is not None:
         now = deps.now()
-        draft = rec.validate_args(args, now=now, born=_born(state))
+        draft = rec.validate_args(args, now=now, born=_born(state), weeks=_weeks(state))
         if draft is None:
             return {"kind": "recorded", "answer": _RECORD_REFUSED[_lang(state)]}
         flag = rec.value_flag(draft, age_months=_age(state))
@@ -731,13 +741,24 @@ async def record(state: AgentState, runtime: Runtime[GraphDeps]) -> dict:
     now = deps.now()
     draft = await rec.extract_record(
         state["message"], locale=_locale(state), now=now, complete_json=deps.complete_json,
-        born=_born(state),
+        born=_born(state), weeks=_weeks(state),
     )
     flag = rec.value_flag(draft, age_months=_age(state))
     if flag is not None:
         logger.info("graph: recorded value raised %s, referral instead of the card", flag.code)
         return _referral(state, flag)
-    _emit({"type": "card", "card": rec.confirm_card(draft, locale=_locale(state), now=now)})
+    born = _born(state)
+    if born is not None and rec.is_at_birth(draft, born):
+        # Her birth is noted once: the sign-up form may have it already.
+        check = rec.against_birth(draft, await deps.record_store.on_birth_day(born), born=born)
+        if check.draft is None:
+            card = rec.noted_card(check, locale=_locale(state), now=now)
+            _emit({"type": "card", "card": card})
+            return {"kind": "recorded", "answer": ""}
+        card = rec.birth_confirm_card(check, locale=_locale(state), now=now)
+    else:
+        card = rec.confirm_card(draft, locale=_locale(state), now=now)
+    _emit({"type": "card", "card": card})
     return {"kind": "confirm", "answer": ""}
 
 

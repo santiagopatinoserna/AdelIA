@@ -13,7 +13,7 @@ is written until she confirms it; a confirmed card is validated again.
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -32,9 +32,13 @@ AGE_6 = ProfileFacts(None, "Lucía", None, "F", 6)
 
 
 class Store:
-    def __init__(self, previous=None):
+    def __init__(self, previous=None, at_birth=()):
         self.saved: list[rec.RecordDraft] = []
         self._previous = previous
+        self._at_birth = list(at_birth)
+
+    async def on_birth_day(self, born):
+        return self._at_birth
 
     async def save(self, draft):
         self.saved.append(draft)
@@ -305,3 +309,43 @@ async def test_a_surface_that_cannot_show_a_card_never_records_even_with_a_store
     events, final = await _run(deps, "hoy ha tenido 37,8")
     assert final["intent"] == "plan"
     assert not [e for e in events if e["type"] == "card"] and store.saved == []
+
+
+async def test_a_birth_weight_already_noted_shows_the_card_with_nothing_to_confirm():
+    """Question 31, through the node: one read of the day she was born, no write."""
+    born = date(2026, 7, 10)
+    facts = ProfileFacts(None, "Lucía", born, "F", 3)
+    at = datetime(2026, 7, 10, 12, tzinfo=MADRID)
+    store = Store(at_birth=[rec.RecordDraft("weight", 3.205, "kg", at, "al nacer", False)])
+    fakes = Account(intent="record", store=store)
+    events, _ = await _run(fakes.agent(), "al nacer pesó 3,2 kg", facts=facts)
+    (card,) = [e["card"] for e in events if e["type"] == "card"]
+    assert card["payload"]["title"] == "Ya está anotado" and card["payload"]["noted"] is True
+    assert _tokens(events) == "" and store.saved == []
+
+    # Nothing noted that day: the card she knows.
+    events, final = await _run(Account(intent="record", store=Store()).agent(),
+                               "al nacer pesó 3,2 kg", facts=facts)
+    (card,) = [e["card"] for e in events if e["type"] == "card"]
+    assert card["payload"]["title"] == "¿Lo anoto así?" and "noted" not in card["payload"]
+    assert final["kind"] == "confirm"
+
+
+async def test_the_turn_reads_a_small_weight_with_her_weeks_of_gestation():
+    """Question 43, through the two nodes: the card that proposes the weight and the
+    «Sí» that stores it ask the same profile. Day 90 of a baby of 28 weeks."""
+    born = NOW.date() - timedelta(days=90)
+    preterm = ProfileFacts(None, "Lucía", born, "F", 2, gestational_weeks=28)
+    store = Store()
+    fakes = Account(intent="record", store=store)
+    events, final = await _run(fakes.agent(), "hoy pesa 1,4 kg", facts=preterm)
+    (card,) = [e["card"] for e in events if e["type"] == "card"]
+    assert final["kind"] == "confirm" and card["payload"]["tool_args"]["value"] == 1.4
+
+    yes = {"intent": "confirm", "tool_name": rec.RECORD_TOOL,
+           "tool_args": card["payload"]["tool_args"]}
+    at_term = ProfileFacts(None, "Lucía", born, "F", 2)
+    await _run(fakes.agent(), "", facts=at_term, card_action=yes)
+    assert store.saved == []
+    await _run(fakes.agent(), "", facts=preterm, card_action=yes)
+    assert [(d.kind, d.value) for d in store.saved] == [("weight", 1.4)]

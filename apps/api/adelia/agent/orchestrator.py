@@ -324,7 +324,9 @@ class _DbRecordStore:
 
     async def save(self, draft) -> None:
         from adelia.db import AsyncSessionLocal
+        from adelia.agent.record import is_at_birth
         from adelia.enrichment.profile_service import get_profile
+        from adelia.services.birth import note_at_birth
         from adelia.services.observations import add_observation
 
         async with AsyncSessionLocal() as session:
@@ -333,15 +335,33 @@ class _DbRecordStore:
             # is to profiles.id alone: without this check a note could be filed
             # under another account's child, or under one she had deleted in
             # another tab, where no Historial would ever show it again.
-            if self.profile_id is not None and await get_profile(
-                    session, profile_id=self.profile_id, user_id=self.user_id) is None:
-                raise ProfileNotHers(self.profile_id)
+            if self.profile_id is not None:
+                child = await get_profile(
+                    session, profile_id=self.profile_id, user_id=self.user_id)
+                if child is None:
+                    raise ProfileNotHers(self.profile_id)
+                if is_at_birth(draft, child.date_of_birth) and await note_at_birth(
+                        session, user_id=self.user_id, profile_id=self.profile_id,
+                        born=child.date_of_birth, draft=draft):
+                    await session.commit()
+                    return
             await add_observation(
                 session, user_id=self.user_id, profile_id=self.profile_id, kind=draft.kind,
                 value=draft.value, unit=draft.unit, text=draft.text,
                 observed_at=draft.observed_at, source="agent", timed=draft.timed,
             )
             await session.commit()
+
+    async def on_birth_day(self, born):
+        from adelia.agent.record import as_draft
+        from adelia.db import AsyncSessionLocal
+        from adelia.services.birth import noted_on_birth_day
+
+        if self.profile_id is None:
+            return []
+        async with AsyncSessionLocal() as session:
+            return [as_draft(row) for row in await noted_on_birth_day(
+                session, user_id=self.user_id, profile_id=self.profile_id, born=born)]
 
     async def previous(self, kind: str, before):
         from adelia.agent.record import as_draft

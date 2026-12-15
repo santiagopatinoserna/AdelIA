@@ -71,6 +71,49 @@ async function openAs(browser: Browser, tag: string) {
   return { context, page: await context.newPage(), userId };
 }
 
+// «Sube el último informe de tu bebé…» asks for the first one (2026-12-15).
+test("with a report in it, Historial does not ask her to upload one", async ({ browser }) => {
+  const { context, page, userId } = await openAs(browser, "checkin");
+  const nora = await seedProfile(userId, { displayName: "Nora", dateOfBirth: BORN });
+  await noteAnHourAgo(userId, nora, "feed", 120, "ml");
+  const main = page.getByRole("main");
+  // Notes and no document: there is something to ask for.
+  await page.goto("/es/dashboard/overview");
+  await expect(main.getByText(es.checkin.upload)).toBeVisible();
+
+  // One from months ago is not on the month she sees, and it counts.
+  await sql(
+    `INSERT INTO documents (id, user_id, profile_id, source, mime_type, s3_key, raw_text, processed_at, created_at)
+     VALUES (gen_random_uuid(), $1, $2, 'web', 'application/pdf', $3, 'texto', now(), $4::date + time '12:00')`,
+    [userId, nora, `users/${userId}/${randomUUID()}-cartilla.pdf`, BORN],
+  );
+  await page.reload();
+  await expect(main.getByText("Toma: 120 ml")).toBeVisible();
+  await expect(main).not.toContainText("cartilla.pdf");
+  await expect(main.getByText(es.checkin.upload)).toHaveCount(0);
+  await expect(main.getByRole("link", { name: es.checkin.uploadCta, exact: true })).toHaveCount(0);
+  // Its turn goes to the next one, and dismissing that one still works.
+  await expect(main.getByText(es.checkin.weight)).toBeVisible();
+  await waitHydrated(main.getByRole("button", { name: es.checkin.dismiss }));
+  await main.getByRole("button", { name: es.checkin.dismiss }).click();
+  await page.reload();
+  await expect(main.getByText("Toma: 120 ml")).toBeVisible();
+  await expect(main.getByRole("button", { name: es.checkin.dismiss })).toHaveCount(0);
+  await context.close();
+});
+
+// The guest's Lucía comes with her reports (services/guest).
+test("the guest is not asked for a report either", async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await page.goto("/es");
+  await page.getByTestId("landing-record").click();
+  await expect(page).toHaveURL(/\/es\/dashboard\/consulta\/grabar/, NAVIGATION);
+  await page.goto("/es/dashboard/overview");
+  const main = page.getByRole("main");
+  await expect(main.getByRole("heading", { level: 1 })).toHaveText("Historial de Lucía");
+  await expect(main.getByText(es.checkin.upload)).toHaveCount(0);
+});
+
 const ymd = (d: Date) =>
   new Intl.DateTimeFormat("en-CA", { timeZone: ZONE, year: "numeric", month: "2-digit", day: "2-digit" })
     .format(d);

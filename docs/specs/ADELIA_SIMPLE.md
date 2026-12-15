@@ -39,7 +39,8 @@ descifrado, restauración en una base temporal). Falta instalarla en el servidor
 
 Los cinco puntos del «Orden» están hechos en la rama `night/cc-fable` (encima de las PR #83 a #86),
 con las correcciones de la revisión independiente del 15 de diciembre en un sexto grupo que se
-fusiona con ellos. Sin fusionar y sin desplegar. La columna «Medido» es la primera pantalla de un
+fusiona con ellos y lo que Santiago decidió ese día sobre las 39 preguntas en un séptimo. Sin
+fusionar y sin desplegar. La columna «Medido» es la primera pantalla de un
 móvil de 390x844 (`apps/web/scripts/redesign/simple.shots.ts`): palabras que lee y controles que
 puede tocar, antes y después. La barra de arriba y el menú se cuentan aparte.
 
@@ -48,12 +49,12 @@ puede tocar, antes y después. La barra de arriba y el menú se cuentan aparte.
 | Anotar desde el panel (`record`, tarjeta de confirmación) | Hecho, en producción | |
 | Subir archivos (OCR, extracción) y grabar consulta (Voxtral) | Hecho; la subida también desde el clip del campo | |
 | Preguntar a lo anotado, con tendencia y gráfica (`agent/diary.py`) | Hecho (PR #83). Peso, talla y perímetro con su percentil OMS; todo lo cuenta el código | Respuesta a «¿Cuánto ha comido esta semana?»: 65 palabras, 5 controles |
-| Historial con lo anotado | Hecho (PR #86): lo anotado, sus documentos y sus grabaciones por día, del niño elegido, mes a mes hasta el mes en que nació (`GET /history`) | 56 palabras y 6 controles → 52 y 3 |
+| Historial con lo anotado | Hecho (PR #86): lo anotado, sus documentos y sus grabaciones por día, del niño elegido, mes a mes hasta el mes en que nació (`GET /history`). La primera vez lleva al campo de Guardar | 56 palabras y 6 controles → 50 y 3 |
 | Datos del nacimiento | Hecho: peso, talla, perímetro y semanas en el alta (plegado, opcional); talla y perímetro como tipos; una revisión entera en una tarjeta; edad corregida en prematuros | Alta: 63 palabras y 5 controles → 52 y 6 (82 y 10 con «Datos al nacer» abierto) |
 | Curvas OMS 0-24 meses | Hecho: peso, longitud (PR #85) y perímetro craneal, niños y niñas, con el método de la OMS (L, M y S de cada día de vida): el número es el suyo, no una aproximación | |
 | Adjuntar y dictar desde el mismo campo | Hecho: clip para archivos y micro con Voxtral; el texto dictado no se envía solo y AdelIA no guarda el audio. El mismo micro en Modo Consulta | Panel: 104 palabras y 6 controles, igual antes y después |
-| Menos superficie | Hecho: el menú es Guardar, Historial y Preguntar; lo demás bajo «Más» o apagado, sin borrar ninguna página | Guardar: 104 y 6 → 93 y 5. Barra y menú: 7 palabras y 7 elementos → 5 y 5 |
-| Demo | Hecho: Lucía llega con una semana de anotaciones y la primera pregunta de la landing la contesta el código con su tendencia | Landing: 116 palabras y 11 controles → 117 y 12 (la primera sugerencia es más corta y la tercera entra en pantalla) |
+| Menos superficie | Hecho: el menú es Guardar, Historial y Preguntar; lo demás bajo «Más» o apagado, sin borrar ninguna página. «Hoy» es una línea con lo pendiente y el detalle está en `/dashboard/hoy` | Guardar con siete vacunas sin anotar: 104 y 6 → 34 y 6 (93 y 5 antes de la línea). Barra y menú: 7 palabras y 7 elementos → 5 y 5 |
+| Demo | Hecho: Lucía llega con una semana de anotaciones y la primera pregunta de la landing la contesta el código con su tendencia | Landing: 116 palabras y 11 controles → 115 y 11 (la primera sugerencia es más corta y la tercera entra en pantalla; el titular es otro y debajo dice que no sustituye a su pediatra) |
 
 ## Orden
 
@@ -68,8 +69,8 @@ puede tocar, antes y después. La barra de arriba y el menú se cuentan aparte.
 
 ## Decisiones (14 y 15 de diciembre de 2026)
 
-Tomadas sin poder preguntar, cada una con su porqué. Lo que solo puede decidir Santiago no está
-aquí: está en la lista de preguntas que acompaña a las PR.
+Tomadas sin poder preguntar, cada una con su porqué, salvo las de la última sección, que son de
+Santiago. Lo que falta por decidir no está aquí: está en la lista de preguntas que acompaña a las PR.
 
 ### Desde el nacimiento
 
@@ -140,7 +141,7 @@ aquí: está en la lista de preguntas que acompaña a las PR.
 - **Ajustes es el engranaje de la barra de arriba en todos los anchos.** Exportar y borrar los
   datos tienen que estar a un toque desde cualquier pantalla, y ya no hay pestaña de Ajustes.
 - **Se quita el botón «Subir archivo» de la barra.** La puerta es el clip del campo. La página de
-  subida sigue detrás de la bienvenida de Historial.
+  subida sigue detrás de la tarjeta «Sube el último informe» de Historial, hasta el primero.
 - **La pregunta de la landing se sigue contestando en Guardar (`/dashboard`).** El recorrido de la
   invitada no cambia.
 - **Las preguntas de ejemplo viven en Preguntar**, las dos primeras sobre lo suyo. Guardar ya no
@@ -184,13 +185,14 @@ aquí: está en la lista de preguntas que acompaña a las PR.
 
 - **Un número no es fiebre si lleva centímetros detrás**, o si es el valor de perímetro craneal (o
   cefálico), PC, talla, mide o longitud y en todo el mensaje no hay ninguna palabra de fiebre. Todo
-  lo demás dispara como antes: ante la duda, dispara. También «perímetro 38,5» a secas y los
-  nombres en inglés y francés sin unidad («head circumference 38.5»), que nadie ha revisado.
+  lo demás dispara como antes: ante la duda, dispara. También «perímetro 38,5» a secas. Los nombres
+  completos en inglés y en francés valen como los españoles desde la decisión 42.
 - **Solo los nombres completos preguntan por el perímetro craneal** («¿se ha golpeado la cabeza?»
   no). Se conserva «périmètre crânien», que es como lo llama la propia app en francés.
 - **Un peso por debajo de 1,5 kg solo vale en los primeros 60 días.** «Cerca del día en que nació»
   pedía un número y este es una elección, no una cifra clínica: deja sitio a un prematuro ingresado
-  y fuera a «0,5 kg» de fruta de un niño de un año.
+  y fuera a «0,5 kg» de fruta de un niño de un año. Si nació antes de la semana 37, los 60 días
+  cuentan desde la fecha prevista (decisión 43).
 - **Un hijo que no existe es un error, nunca «toda la cuenta».** El chat contesta 404 como el panel,
   y un fallo de la base de datos no ensancha la lectura.
 - **Una consulta recuperada sin su hijo pregunta de quién es.** No se sube nada hasta que lo elija;
@@ -201,3 +203,129 @@ aquí: está en la lista de preguntas que acompaña a las PR.
   aunque se haya borrado, se quedan fuera: pueden ser suyos.
 - **Las copias se podan con el reloj de GitHub** y tres por noche como mucho. Si los dos relojes no
   coinciden se publica la copia y no se borra nada.
+
+### Las 39 preguntas (decidido por Santiago el 15 de diciembre)
+
+El número es el de la lista de preguntas. «Elegido al hacerlo» es lo que la decisión no decía y
+hubo que resolver al escribir el código.
+
+Se quedan como estaban:
+
+- **1. Guardar y Preguntar son dos pantallas.** Cada una invita a una cosa; lo que se escriba se
+  trata igual en las dos.
+- **2. «¿Cuánto ha comido esta semana?» abre las sugerencias de la landing.** Enseña lo que AdelIA
+  hace con lo anotado; las otras dos siguen siendo de las guías.
+- **4. El chat anterior sigue bajo «Más».** Guarda las conversaciones de quien lo usó.
+- **5. Ajustes es un engranaje**, con `aria-label` en los tres idiomas: quien no ve el icono oye su
+  nombre. Ya lo tenía y tiene test.
+- **9. Con texto escrito, en el sitio del micro está «Enviar».** Un cuarto botón corta la pista a
+  360 px.
+- **10. El dictado de la landing es el del navegador.** Sin cuenta, ese audio no debe llegar al
+  servidor. La política y la DPIA lo dicen desde la revisión.
+- **12. La ficha de Lucía en la landing no enseña la semana.** La respuesta sí, y la ficha sería más
+  texto.
+- **13. El eje de las barras empieza en cero.** Es el honesto; la bajada la dicen los números.
+- **14. La pregunta sobre lo anotado no gasta el presupuesto de la demo.** No llama a un modelo.
+- **15. La regla de fiebre usa la edad de calendario.** Es la que usan las guías, y cambiar un
+  umbral clínico pide a un pediatra. **Pregunta para un pediatra:** en un prematuro de 4 meses con 2
+  de edad corregida, ¿la regla de los menores de 3 meses debería mirar la corregida?
+- **16. La talla y el perímetro de los informes no entran en la curva.** Para más adelante.
+- **17. Un audio que sube ella es un documento suyo**: se queda y entra en las copias. Solo tiene
+  fecha de borrado el de «Grabar la consulta».
+- **20. Cerrar sesión no borra la consulta que quedó sin subir.** Es la única copia. Borrar la
+  cuenta sí la borra.
+- **22. Una consulta puede subirse dos veces** si la respuesta se pierde por el camino. Pide un
+  identificador de subida: para más adelante.
+- **39. No hay script para las e2e en local.** Basta con `docs/HANDOFF_CLAUDE_CODE.md`.
+
+Se cambian, lo que ve la madre:
+
+- **3. El titular dice lo que hace AdelIA y que es una IA**: «La IA que guarda todo lo de tu bebé
+  desde que nació.» Debajo, que responde con lo suyo y con las guías, con la fuente, y que no
+  sustituye a su pediatra. La primera versión de esta decisión («Todo lo de tu bebé, desde que
+  nació, en un solo sitio.») quitó «IA», y con ella el aviso que el Reglamento europeo de IA (art.
+  50) pide para quien habla con una: ni esa palabra ni la frase del pediatra salen de la primera
+  pantalla, y `mother-first-page.spec.ts` lo exige. El título, la descripción y la imagen para
+  compartir salen de las mismas frases. Elegido al hacerlo: en el móvil el titular baja a 26 px y,
+  en inglés y en francés, la frase de debajo es más corta que la decidida. Con la entera el campo
+  acababa en 394 y 388 px, y el tope es 380. La entera está en la descripción de la página.
+- **3. La landing en francés trata de «tu» de principio a fin**, como la app. La única excepción es
+  la respuesta citada de otro chatbot (`vsGptAnswer`), que son sus palabras.
+- **6. La pestaña en francés es «Noter».** «Garder» suena a guardería.
+- **7. Historial, la primera vez, lleva al campo de Guardar.** El primer día hay una toma o un peso,
+  no un PDF. La tarjeta «Sube el último informe» no sale si el niño ya tiene algún documento, de
+  cualquier mes; la invitada los tiene. Elegido al hacerlo: en su lugar sale la siguiente tarjeta de
+  la rueda, no un hueco.
+- **8. Los accesos directos de la app son los tres del menú**, con las mismas palabras.
+- **11. «Hoy» es una línea en Guardar con lo pendiente y un enlace** («7 vacunas pendientes»,
+  «Ver»). Siete dosis sin anotar eran ocho líneas de nombres encima del campo. Elegido al hacerlo:
+  primero las vacunas y después el «No olvides» de su plan; la última medida no es algo pendiente y
+  solo ocupa la línea si no hay nada más, como con Lucía. La línea dice lo primero, no un resumen de
+  todo. El detalle es una página (`/dashboard/hoy`), con las dosis en lista por visita, y solo se
+  llega desde esa línea. Cuenta dosis: las que no están anotadas, que pueden estar puestas.
+- **21. El borrador de una grabación va por cuenta.** Otra cuenta en el mismo navegador no borra el
+  de la primera ni lo ve. Elegido al hacerlo: a los 7 días se borra sea de quien sea, como antes.
+- **23. Una consulta recuperada lleva la hora en que empezó a grabarse** (`recorded_at`), del reloj
+  del dispositivo. Nunca futura ni anterior al nacimiento; si no vale, la de la subida. Elegido al
+  hacerlo: solo se envía cuando la subida llega tarde, y sin fecha de nacimiento no se usa, porque
+  no hay con qué comprobarla.
+- **25. El aviso distingue «se cortó» de «la terminaste y no se subió».** A quien la terminó, lo
+  primero le hace pensar que perdió una parte.
+
+Se cambian, las cuentas y las fechas:
+
+- **26. Un recuento no se suma a las tomas que cuenta.** El número del día es el mayor entre las
+  tomas sueltas y el recuento más alto; los ml, la suma de las sueltas.
+- **27. «Ayer» es solo ayer en Madrid.** Si no hay nada anotado, lo dice, en vez de contestar con
+  hoy.
+- **28. «Hace N días» y «hace N semanas», también con «que», son una fecha.** Elegido al hacerlo:
+  «hace 3 días que tiene 38,5» sigue siendo de hoy, porque es una duración y no un día. Lo decide el
+  verbo.
+- **29. Una hora suelta es el momento pasado más reciente de sus dos lecturas**, también las 12.
+  Elegido al hacerlo: «esta mañana a las 8» no es una hora suelta, manda la parte del día; y en un
+  día nombrado la hora se queda como la escribió.
+- **31. Lo que midió al nacer se anota una vez.** Repetirlo enseña «Ya está anotado». Elegido al
+  hacerlo: un número distinto es una corrección; la tarjeta dice cuál había, y su sí cambia esa
+  anotación en vez de crear otra.
+- **33. Una anotación sin niño solo cuenta con un hijo único**, en todas las sumas, las curvas,
+  «Hoy» y las vacunas pendientes (`Scope.where_counted`). Con hermanos no es de ninguno. Documentos
+  e Historial no cambian: verla en una lista es mejor que no verla.
+- **34. Una conversación es del niño de su primer turno.** Con otro niño empieza una nueva. Elegido
+  al hacerlo: el modelo tampoco recibe lo hablado del primero al preguntar por el segundo.
+
+Se cambian, lo que no se ve:
+
+- **18. Las consultas antiguas reciben fecha de borrado al desplegar** (migración
+  `0031_old_consultation_audio`): 48 horas si están transcritas, 7 días si no, desde que corre. Así
+  se cumple la política sin tocar producción a mano. Volver atrás no devuelve un audio ya borrado, y
+  la migración lo dice.
+- **35. CI instala `age`**, para que los cuatro tests de copias corran allí. El lint sigue el
+  último.
+- **36. El monitor avisa si la copia ve originales que faltan**, una vez y otra si el número cambia.
+  Contarlo en un registro que nadie lee no es un aviso.
+- **37. La subida corta al pasar de 50 MB**, sin tener el archivo entero en memoria.
+- **38. Las e2e no dejan nada en el equipo de quien las pasa.** `document-original.spec.ts` borra lo
+  que crea, y las capturas van con los demás resultados (`test-results`): las de
+  `guest-journey.spec.ts`, las de `today-card.spec.ts` y las de las cuatro specs antiguas que aún
+  escribían en `~/dev/adelia-design`. `ask-helper.spec.ts` comprueba que ninguna vuelva a hacerlo.
+
+Las cuatro que abrió el grupo 6, decididas al revisar este:
+
+- **42. Los nombres completos del perímetro craneal en inglés y en francés se tratan como los
+  españoles**: «head circumference», «périmètre crânien», «périmètre céphalique» y «tour de tête».
+  «Head circumference 38.5» a un mes es una medida; mandar a urgencias por ella enseña a no hacer
+  caso del aviso. «Perímetro 38,5» a secas sigue disparando, y cualquier palabra de fiebre en el
+  mensaje también. Elegido al hacerlo: entre esas palabras entran las de calor en inglés y francés
+  («hot», «warm», «burning», «chaud», «brûlant»), que en español ya estaban; y lo que el aviso deja
+  de parar se anota como perímetro también en esos idiomas.
+- **43. Un peso de menos de 1,5 kg vale los primeros 60 días, o hasta 60 días después de la fecha
+  prevista si nació antes de la semana 37.** Un bebé de 28 semanas puede seguir por debajo el día 90
+  y la unidad lo pesa a diario. Sin las semanas en el perfil se lee como nacido a término. Vale para
+  la tarjeta, para su «Sí» y para los pesos de los informes.
+- **44. El techo del dictado se queda en memoria.** Hay un solo proceso de la API, así que una
+  memoria tiene la cuenta de todos, y lo dictado por cada cuenta no se escribe en ningún sitio. Un
+  reinicio la pone a cero, y se acepta. `test_ratelimit.py` comprueba que la imagen arranca un solo
+  proceso: con dos, cada uno daría su media hora.
+- **45. `/profesionales` y la política dicen lo mismo del audio de una consulta**: se borra en
+  cuanto se transcribe, como máximo a las 48 horas, y a los 7 días si la transcripción falla. Un
+  test compara las dos páginas entre sí y con los plazos del código, en los tres idiomas.

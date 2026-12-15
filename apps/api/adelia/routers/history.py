@@ -83,17 +83,18 @@ async def history(
     async with AsyncSessionLocal() as session:
         facts = await get_profile_facts(session, user_id=user_id, profile_id=profile_id)
         if profile_id is not None and facts.profile_id is None:
-            return {"profile_id": None, "name": None, "month": month, "months": [], "days": []}
+            return {"profile_id": None, "name": None, "month": month, "months": [], "days": [],
+                    "has_documents": False}
         scope = Scope(user_id=user_id, profile_id=facts.profile_id)
         documents = (*scope.where(Document), Document.deleted_at.is_(None))
         noted = await session.scalars(
             sa.select(_month_of(Observation.observed_at))
             .where(*scope.where(Observation)).distinct()
         )
-        filed = await session.scalars(
+        filed = set(await session.scalars(
             sa.select(_month_of(Document.created_at)).where(*documents).distinct()
-        )
-        months = sorted(set(noted) | set(filed), reverse=True)
+        ))
+        months = sorted(set(noted) | filed, reverse=True)
         shown = month or (months[0] if months else datetime.now(LOCAL_TZ).strftime("%Y-%m"))
         start, end = _bounds(shown)
         notes = (await session.scalars(
@@ -137,4 +138,7 @@ async def history(
         "month": shown,
         "months": months,
         "days": [days[key] for key in sorted(days, reverse=True)],
+        # In any month, not in the one shown: the page asks for her first report
+        # only while there is none (lib/checkin, decided 2026-12-15).
+        "has_documents": bool(filed),
     }

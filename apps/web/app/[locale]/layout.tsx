@@ -47,7 +47,9 @@ export async function generateMetadata({
   // Middle dot, the same separator as the sub-page template below: no em
   // dashes in user-facing text (tab title, og/twitter title, search snippet).
   const title = `${c("appName")} · ${c("tagline")}`;
-  const description = `${h("hero")} ${h("subhero")}`;
+  // The landing's own headline and the line under it: what a shared link and a
+  // search result say is what the page then says (2026-12-15).
+  const description = `${h("calmTitle")} ${h("calmIntro")}`;
   return {
     metadataBase: new URL(SITE_URL),
     title: { default: title, template: `%s · ${c("appName")}` },

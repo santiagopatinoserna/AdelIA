@@ -76,7 +76,7 @@ test("2 Invitada: grabar abre su espacio con Lucía", async () => {
 
   await page.goto("/es/dashboard");
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Lucía");
-  await expect(page.getByTestId("today-card")).toContainText("Hoy con Lucía");
+  await expect(page.getByTestId("today-line")).toContainText("Hoy con Lucía");
 
   // "Grabar la consulta" on the first screen, without scrolling.
   const record = page.getByTestId("record-consult");

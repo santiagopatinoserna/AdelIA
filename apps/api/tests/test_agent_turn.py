@@ -383,6 +383,12 @@ async def test_a_check_up_line_is_one_card_and_three_notes_of_the_same_child():
      "Peso: 4,5 kg · Talla: 55 cm · Perímetro craneal: 38,5 cm"),
     ("peso 4,6 kg, talla 55,5 cm, perímetro cefálico 38,2 cm",
      "Peso: 4,6 kg · Talla: 55,5 cm · Perímetro craneal: 38,2 cm"),
+    ("head circumference 38.5", "Perímetro craneal: 38,5 cm"),
+    ("périmètre crânien 38,5", "Perímetro craneal: 38,5 cm"),
+    ("périmètre céphalique 38,5", "Perímetro craneal: 38,5 cm"),
+    ("tour de tête 38,5", "Perímetro craneal: 38,5 cm"),
+    ("elle pèse 4,5 kg et 38,5 de périmètre crânien",
+     "Peso: 4,5 kg · Perímetro craneal: 38,5 cm"),
 ])
 async def test_the_head_of_a_one_month_old_is_a_note_and_not_a_referral(line, body):
     """The red flags run before the note, and read 38,5 cm of head as 38,5 °C:

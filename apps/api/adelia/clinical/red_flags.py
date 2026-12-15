@@ -512,22 +512,33 @@ _TEMPERATURE_BARE = re.compile(
 #
 # Everything in doubt is still a temperature: "PC 38,5 y 38,2 de temperatura",
 # "mide 55 de talla 38,5" (the name already has its 55), "le mide 38,5" (that is
-# how a thermometer is told), a number with its own degrees, and the same names
-# in English or French, which nobody has reviewed yet.
+# how a thermometer is told), a number with its own degrees, and half a name
+# ("perimetro 38,5", "head 38.5").
+#
+# In English and French only the whole names of the head, since 2026-12-15
+# (question 42): "head circumference 38.5" sent the mother of a newborn to the
+# emergency department where "perimetro craneal 38,5" was noted. With them came
+# the words of heat of those languages that the fever rule reads only with a
+# subject ("she feels hot"): here any of them is enough to keep the fever.
+_HEAD_NAME = (
+    r"perimetro (?:craneal|cefalico)|head circumference"
+    r"|perimetre (?:cranien|cephalique)|tour de tete"
+)
 _LENGTH_UNIT_AFTER = re.compile(r"\d*\s*(?:cms?|mm|centimet\w*|milimet\w*|millimet\w*)\b")
 _MEASURE_BEFORE = re.compile(
-    r"(\d\s*(?:cms?|mm)?\s*de )?"
-    r"\b(?:perimetro (?:craneal|cefalico)|pc|talla|(?<!\ble )(?<!\bme )mide|longitud)"
-    r"\s*[:=]?\s*(?:es )?(?:de )?$"
+    r"(\d\s*(?:cms?|mm)?\s*(?:de|of) )?"
+    r"\b(?:" + _HEAD_NAME + r"|pc|talla|(?<!\ble )(?<!\bme )mide|longitud)"
+    r"\s*[:=]?\s*(?:(?:es|is|est) )?(?:(?:de|of) )?$"
 )
 _MEASURE_AFTER = re.compile(
-    r"\d*\s*de (?:perimetro (?:craneal|cefalico)|pc|talla|longitud)\b"
-    r"(?!\s*[:=]?\s*(?:es )?(?:de )?\d)"
+    r"\d*\s*(?:de|of) (?:" + _HEAD_NAME + r"|pc|talla|longitud)\b"
+    r"(?!\s*[:=]?\s*(?:(?:es|is|est) )?(?:(?:de|of) )?\d)"
 )
 #: Any hint of heat, misspelt included: stems, not words, so "fiebe" counts.
 _HEAT_HINT = re.compile(
     r"fieb|fiev|febr|fever|calor|calient|calent|ardiendo|temp|tª|grado|degre|celsius|[°º]"
     r"|\d\s*c\b"
+    r"|\bhot\b|\bwarm|\bburn|\bchaud|\bbrul"
 )
 
 # "[\s-]*" and not "\s*": "my 2-month-old" and "a 6-week-old" are how English

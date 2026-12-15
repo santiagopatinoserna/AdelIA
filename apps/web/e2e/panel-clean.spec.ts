@@ -129,9 +129,13 @@ test("the first screen is the conversation; the rest is once, folded, under Más
 
   // Few things to tap: record, Más, the clip, the field and the mic. The
   // example question left for "Preguntar" (2026-12-15), so one fewer than
-  // the six this allowed.
+  // the six this allowed. "Hoy" is one line with a link to its detail since
+  // the same day (question 11 of ADELIA_SIMPLE.md): counted by its name, so
+  // the five stay five for everything else.
   const controls = await panelControls(page);
-  expect(controls.length, controls.join(" | ")).toBeLessThanOrEqual(5);
+  const others = controls.filter((name) => name !== "Ver lo de hoy");
+  expect(others.length, controls.join(" | ")).toBeLessThanOrEqual(5);
+  expect(controls.length - others.length, controls.join(" | ")).toBe(1);
   await expect(page.getByTestId("ask-example")).toHaveCount(0);
 
   // Más: closed, one line, and each door once.

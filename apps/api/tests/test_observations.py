@@ -93,6 +93,22 @@ async def test_a_sibling_never_sees_the_other_childs_observations():
     assert prev is None
 
 
+async def test_a_reading_of_no_child_is_the_one_before_only_for_an_only_child():
+    """Question 33: «La anterior: ayer, 39,1 °C» from a row that may be her brother's."""
+    user_id = await make_user()
+    lucia = await _child(user_id, "Lucía")
+    await _add(user_id, None, value=39.1, at=NOW - timedelta(days=1))
+
+    async def before():
+        async with AsyncSessionLocal() as session:
+            return await previous_comparable(
+                session, scope=Scope(user_id, lucia.id), kind="temperature", before=NOW)
+
+    assert (await before()).value == 39.1
+    await _child(user_id, "Mateo")
+    assert await before() is None
+
+
 async def test_an_unknown_kind_is_refused_by_the_database():
     user_id = await make_user()
     with pytest.raises(IntegrityError):

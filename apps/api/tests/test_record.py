@@ -10,7 +10,7 @@ confirm is validated again, because the browser is not trusted.
 from __future__ import annotations
 
 import json
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -411,8 +411,57 @@ def test_how_long_is_not_when(text, kind, value):
     assert rec.dated_reading(text) is False, text
 
 
+@pytest.mark.parametrize("text, days", [
+    ("hace 3 días que le pusieron la vacuna", 3),
+    ("hace ya dos semanas que le pusieron la vacuna de los 4 meses", 14),
+    ("Hace una semana que se cayó de la cama", 7),
+    ("hace 2 días que le pusieron esta vacuna", 2),
+    ("it's been 3 days since she had her vaccine", 3),
+    ("two weeks since her vaccine", 14),
+    ("il y a 3 jours qu'on lui a fait le vaccin", 3),
+    ("ça fait deux semaines qu’elle a eu son vaccin", 14),
+])
+async def test_three_days_since_it_happened_is_a_date(text, days):
+    """Question 28: «hace 3 días que le pusieron la vacuna» was noted as of today.
+    The kind is the model's, the day is the rules'."""
+    async def _model(system, user, *, provider=None):
+        return json.dumps({"kind": "vaccine", "value": None, "unit": None})
+
+    draft = await rec.extract_record(text, locale="es", now=NOW, complete_json=_model, born=BORN)
+    assert draft.kind == "vaccine" and not draft.timed, text
+    assert draft.observed_at.astimezone(MADRID).date() == NOW.date() - timedelta(days=days), text
+
+
+@pytest.mark.parametrize("text, kind, value, days", [
+    ("hace 2 semanas que pesó 6,8 kg", "weight", 6.8, 14),
+    ("hace 2 semanas que pesó 6,8 kg y midió 66 cm", "weight", 6.8, 14),
+    ("il y a 2 jours qu'elle a bu 120 ml", "feed", 120.0, 2),
+    # The day is the vaccine's; the reading is of now, or of yesterday.
+    ("hace 3 días que le pusieron la vacuna y tiene 37,8", "temperature", 37.8, 0),
+    ("hace 3 días que le pusieron la vacuna de los 4 meses y hoy ha tenido 37,8",
+     "temperature", 37.8, 0),
+    ("hace 3 días que le pusieron la vacuna, ayer tuvo 38,2", "temperature", 38.2, 1),
+    ("it's been 3 days since her vaccine and she has 38.2", "temperature", 38.2, 0),
+    # Still going on: how long, as before.
+    ("hace 2 semanas que pesa 6,8 kg", "weight", 6.8, 0),
+    ("ça fait 3 jours qu'elle a 38,5", "temperature", 38.5, 0),
+    ("hace 3 días que está con 38,5", "temperature", 38.5, 0),
+])
+def test_a_reading_after_that_many_days_goes_to_its_own_day(text, kind, value, days):
+    draft = rec.extract_by_rules(text, now=NOW, born=BORN)
+    assert draft is not None and (draft.kind, draft.value) == (kind, value), text
+    assert draft.observed_at.astimezone(MADRID).date() == NOW.date() - timedelta(days=days), text
+
+
+def test_two_numbers_of_two_days_keep_her_words_and_no_number():
+    draft = rec.extract_by_rules("hace 2 semanas que pesó 6,8 kg y hoy pesa 7,1 kg",
+                                 now=NOW, born=BORN)
+    assert (draft.kind, draft.value) == ("note", None)
+
+
 @pytest.mark.parametrize("text", [
     "hace 3 semanas pesó 6,8 kg",
+    "hace 3 semanas que pesó 6,8 kg",
     "il y a 2 jours elle a bu 120 ml",
     "2 weeks ago she weighed 6.9 kg",
     "a los 2 meses pesaba 5,1 kg",
@@ -442,6 +491,55 @@ def test_midnight_is_not_noon(text, now_hm, day_back, clock):
     assert draft.kind == "feed" and draft.timed, text
     assert (local.date(), local.hour, local.minute) == (
         (now - timedelta(days=day_back)).date(), *clock), text
+
+
+@pytest.mark.parametrize("text, now_hm, day_back, clock", [
+    # Question 29: the latest of 00:00 and 12:00 that has already happened.
+    ("a las 12 ha tomado 90 ml", (9, 30), 0, (0, 0)),
+    ("a las 12 ha tomado 90 ml", (0, 5), 0, (0, 0)),
+    ("a las 12 ha tomado 90 ml", (13, 0), 0, (12, 0)),
+    ("a las 12 ha tomado 90 ml", (23, 50), 0, (12, 0)),
+    ("a las 12:30 ha tomado 90 ml", (9, 30), 0, (0, 30)),
+    ("a las 12:30 ha tomado 90 ml", (0, 5), 1, (12, 30)),
+    ("at 12 she had 90 ml", (9, 30), 0, (0, 0)),
+    # The other bare hours follow the same rule, and did already.
+    ("a la 1 ha tomado 90 ml", (9, 30), 0, (1, 0)),
+    ("a la 1 ha tomado 90 ml", (18, 0), 0, (13, 0)),
+    ("a las 11 ha tomado 90 ml", (9, 30), 1, (23, 0)),
+    ("a las 8 ha tomado 90 ml", (21, 0), 0, (20, 0)),
+    ("a las 8 ha tomado 90 ml", (0, 30), 1, (20, 0)),
+    # One reading only: over 12, or written with its zero.
+    ("a las 22 ha tomado 90 ml", (9, 30), 1, (22, 0)),
+    ("a las 00:30 ha tomado 90 ml", (0, 5), 1, (0, 30)),
+    # With the part of the day it is not a bare hour.
+    ("esta mañana a las 8 ha tomado 90 ml", (21, 0), 0, (8, 0)),
+    ("esta tarde a las 4 ha tomado 90 ml", (18, 0), 0, (16, 0)),
+    ("anoche a las 11 tomó 90 ml", (13, 0), 1, (23, 0)),
+    ("anoche a las 3 tomó 90 ml", (18, 0), 0, (3, 0)),
+    ("anoche a las 8 tomó 90 ml", (22, 0), 0, (8, 0)),
+    ("last night at 12 she had 90 ml", (18, 0), 0, (0, 0)),
+    ("ce matin elle a bu 90 ml à 8h", (21, 0), 0, (8, 0)),
+])
+def test_a_bare_hour_is_the_latest_of_its_two_readings(text, now_hm, day_back, clock):
+    now = NOW.replace(hour=now_hm[0], minute=now_hm[1])
+    draft = rec.extract_by_rules(text, now=now)
+    local = draft.observed_at.astimezone(MADRID)
+    assert draft.kind == "feed" and draft.timed, text
+    assert (local.date(), local.hour, local.minute) == (
+        (now - timedelta(days=day_back)).date(), *clock), text
+
+
+@pytest.mark.parametrize("text, day, hour", [
+    ("ayer a las 9 tomó 90 ml", date(2026, 10, 22), 9),  # as written
+    ("ayer por la tarde a las 4 tomó 90 ml", date(2026, 10, 22), 16),
+    ("ayer a las 11 por la noche tomó 90 ml", date(2026, 10, 22), 23),
+    ("el 12 de octubre por la tarde a las 5 tomó 90 ml", date(2026, 10, 12), 17),
+    ("el 12 de octubre a las 5 tomó 90 ml", date(2026, 10, 12), 5),
+])
+def test_an_hour_of_another_day_is_as_written_unless_she_says_the_part(text, day, hour):
+    draft = rec.extract_by_rules(text, now=NOW, born=BORN)
+    local = draft.observed_at.astimezone(MADRID)
+    assert (local.date(), local.hour) == (day, hour), text
 
 
 def test_midnight_of_a_day_she_names_is_that_days_first_minute():
@@ -541,6 +639,8 @@ def test_an_hour_before_she_was_born_is_not_offered_as_a_card():
     "ayer pesó 6,2 kg", "ayer ha tenido 37,5 a las 9", "hace una semana pesó 6,8 kg",
     "al nacer pesó 3,2 kg", "a los 2 meses pesaba 5,1 kg", "el 12 de octubre pesó 7,1 kg",
     "a las 12 de la noche tomó 120 ml", "a las 00:30 ha tomado 90 ml",
+    "a las 12 ha tomado 120 ml", "anoche a las 11 tomó 90 ml",
+    "hace 2 semanas que pesó 6,8 kg",
 ])
 def test_every_card_the_rules_offer_is_one_the_write_accepts(text, hour, born):
     """The card and the write check the same thing, whatever the hour she writes at
@@ -724,6 +824,50 @@ def test_a_very_small_weight_is_hers_only_in_her_first_weeks():
     assert rec.validate_args(args, now=NOW) is None
 
 
+@pytest.mark.parametrize("weeks, last_day", [
+    # Due on day 84, and sixty days more.
+    (28, 144),
+    # One week early and not preterm: the sixty days from birth, like any baby.
+    (36, 88), (37, 60), (40, 60), (None, 60),
+])
+def test_a_preterm_keeps_her_small_weight_until_two_months_past_her_due_date(weeks, last_day):
+    """Question 43, answered on 2026-12-15. A baby of 28 weeks may still be under
+    1,5 kg when she is three months old by the calendar: sixty days from birth
+    refused the weight her unit had just read out to her mother."""
+    born = date(2026, 3, 2)
+    for day, hers in ((last_day, True), (last_day + 1, False)):
+        assert rec.plausible_weight(1.4, born + timedelta(days=day), born, weeks) is hers
+
+
+async def test_a_baby_of_28_weeks_weighs_1_4_kg_on_day_90():
+    """The same day for the three ways in: the rules, the model, and the card that
+    comes back from the browser, its other measurements included."""
+    born = NOW.date() - timedelta(days=90)
+    draft = rec.extract_by_rules("hoy pesa 1,4 kg", now=NOW, born=born, weeks=28)
+    assert (draft.kind, draft.value, draft.unit) == ("weight", 1.4, "kg")
+    args = rec.draft_args(draft)
+    assert rec.validate_args(args, now=NOW, born=born, weeks=28) == draft
+
+    checkup = rec.extract_by_rules("mide 38 cm y pesa 1,4 kg", now=NOW, born=born, weeks=28)
+    assert ("weight", 1.4) in [(p.kind, p.value) for p in rec._parts(checkup)]
+    assert rec.validate_args(rec.draft_args(checkup), now=NOW, born=born, weeks=28) == checkup
+
+    async def model(system, user, **_):
+        return '{"kind": "weight", "value": 1.4, "unit": "kg"}'
+
+    read = await rec.extract_record("la báscula de la uci marcaba uno coma cuatro", locale="es",
+                                    now=NOW, complete_json=model, born=born, weeks=28)
+    assert (read.kind, read.value) == ("weight", 1.4)
+
+    # Born at term, or nobody has said when: that day it is not her weight.
+    for weeks in (39, None):
+        assert rec.extract_by_rules("hoy pesa 1,4 kg", now=NOW, born=born, weeks=weeks) is None
+        assert rec.validate_args(args, now=NOW, born=born, weeks=weeks) is None
+        read = await rec.extract_record("hoy pesa 1,4 kg", locale="es", now=NOW,
+                                        complete_json=model, born=born, weeks=weeks)
+        assert (read.kind, read.value) == ("note", None)
+
+
 CHECKUP = "En la revisión: peso 7,2 kg, talla 68 cm, PC 43 cm"
 
 
@@ -829,3 +973,72 @@ def test_everything_she_measured_at_birth_in_one_line_sits_on_her_birthday():
 ])
 def test_the_route_is_told_when_a_line_states_a_length_or_a_head(text, expected):
     assert rec.growth_reading(text) is expected
+
+
+# --- the birth, noted once (Santiago, 2026-12-15, question 31) -------------------
+
+
+def _at_birth(kind, value, unit, *, timed=False, hour=12):
+    at = datetime.combine(BORN_JULY, time(hour, 0), tzinfo=MADRID)
+    return rec.RecordDraft(kind, value, unit, at, "al nacer", timed)
+
+
+def _born_line(text, now=NOW):
+    return rec.extract_by_rules(text, now=now, born=BORN_JULY)
+
+
+@pytest.mark.parametrize("locale, title, body", [
+    ("es", "Ya está anotado", "Peso: 3,205 kg, el 10/07"),
+    ("en", "Already noted", "Weight: 3.205 kg, on 10/07"),
+    ("fr", "C’est déjà noté", "Poids : 3,205 kg, le 10/07"),
+])
+def test_a_birth_weight_she_writes_again_is_already_noted(locale, title, body):
+    """The form has 3205 g and she writes it as she says it, «3,2»: the same one."""
+    check = rec.against_birth(_born_line("al nacer pesó 3,2 kg"),
+                              [_at_birth("weight", 3.205, "kg")], born=BORN_JULY)
+    assert check.draft is None
+    card = rec.noted_card(check, locale=locale, now=NOW)
+    assert card["type"] == "confirm" and card["payload"]["noted"] is True
+    assert card["actions"] == [] and "tool_name" not in card["payload"]
+    assert card["payload"]["title"] == title
+    assert card["payload"]["body"].replace(" ", " ") == body
+
+
+def test_what_is_new_is_offered_and_what_was_there_is_said():
+    noted = [_at_birth("weight", 3.2, "kg")]
+    check = rec.against_birth(_born_line("al nacer pesó 3,2 kg y midió 50 cm"), noted,
+                              born=BORN_JULY)
+    card = rec.birth_confirm_card(check, locale="es", now=NOW)
+    assert card["payload"]["title"] == "Ya está anotado: peso 3,2 kg. ¿Lo anoto así?"
+    assert card["payload"]["body"] == "Talla: 50 cm, el 10/07"
+    assert card["payload"]["tool_args"]["kind"] == "length"
+    assert "also" not in card["payload"]["tool_args"]
+
+
+def test_another_number_at_birth_is_a_correction_and_the_card_says_it():
+    check = rec.against_birth(_born_line("al nacer pesó 3,4 kg"),
+                              [_at_birth("weight", 3.2, "kg")], born=BORN_JULY)
+    card = rec.birth_confirm_card(check, locale="es", now=NOW)
+    assert card["payload"]["title"] == "Ahora pone peso 3,2 kg. ¿Lo anoto así?"
+    assert card["payload"]["body"] == "Peso: 3,4 kg, el 10/07"
+
+
+def test_a_weight_of_that_evening_is_not_the_one_at_birth():
+    """Weighed again in the ward at 20:00: its own reading, in both directions."""
+    evening = _at_birth("weight", 3.1, "kg", timed=True, hour=20)
+    check = rec.against_birth(_born_line("al nacer pesó 3,2 kg"), [evening], born=BORN_JULY)
+    assert check.draft is not None and check.same == () and check.other == ()
+    now = datetime.combine(BORN_JULY, time(20, 0), tzinfo=MADRID)
+    assert not rec.is_at_birth(_born_line("pesa 3,1 kg", now=now), BORN_JULY)
+    # And nothing else is asked of the birth: a feed that day, a weight a week later.
+    assert not rec.is_at_birth(_at_birth("feed", 30, "ml"), BORN_JULY)
+    assert not rec.is_at_birth(_born_line("hace 3 semanas pesó 6,8 kg"), BORN_JULY)
+
+
+@pytest.mark.parametrize("kind, written, noted, same", [
+    ("weight", 3.2, 3.205, True), ("weight", 3.2, 3.2, True), ("weight", 3.21, 3.205, True),
+    ("weight", 3.205, 3.2, False), ("weight", 3.0, 3.4, False), ("weight", 3.3, 3.2, False),
+    ("length", 50.0, 49.5, True), ("length", 50.0, 51.0, False), ("head", 34.5, 34.0, False),
+])
+def test_the_same_number_at_the_precision_she_wrote_it(kind, written, noted, same):
+    assert rec.same_number(written, noted, kind) is same

@@ -17,12 +17,25 @@ from adelia.models import OBSERVATION_KINDS, OBSERVATION_SOURCES, Observation
 from adelia.services.scope import Scope
 
 __all__ = [
+    "COUNTED_KINDS",
     "OBSERVATION_KINDS",
     "OBSERVATION_SOURCES",
     "add_observation",
     "notes_since",
     "previous_comparable",
 ]
+
+#: The kinds that are added up, drawn on a curve or compared with the one before.
+#: A note of these filed under no child counts only for an only child
+#: (`Scope.where_counted`). The rest are read as lines in her own words, where a
+#: dose of apiretal noted under nobody is better seen than left out.
+COUNTED_KINDS = frozenset(
+    {"temperature", "feed", "sleep", "stool", "nappy", "weight", "length", "head"})
+
+
+def _whose(scope: Scope, kinds: tuple[str, ...] | None) -> list:
+    counted = bool(kinds) and COUNTED_KINDS.issuperset(kinds or ())
+    return scope.where_counted(Observation) if counted else scope.where(Observation)
 
 
 async def add_observation(
@@ -53,12 +66,12 @@ async def previous_comparable(
 ) -> Observation | None:
     """The most recent observation of the same kind for the same child, before `before`.
 
-    Scoped like every other read (services/scope): this profile or rows not
-    assigned to any, never a sibling's.
+    Scoped like every other read (services/scope), never a sibling's, and a
+    number filed under no child only for an only child (`COUNTED_KINDS`).
     """
     return await session.scalar(
         sa.select(Observation)
-        .where(*scope.where(Observation), Observation.kind == kind,
+        .where(*_whose(scope, (kind,)), Observation.kind == kind,
                Observation.observed_at < before)
         .order_by(Observation.observed_at.desc())
         .limit(1)
@@ -72,17 +85,21 @@ async def notes_since(
     kinds: tuple[str, ...] | None,
     since: datetime | None,
     limit: int,
+    until: datetime | None = None,
 ) -> list[Observation]:
-    """Her notes of these kinds (all kinds when None) from `since` on, oldest first.
+    """Her notes of these kinds (all kinds when None) from `since` on, and before
+    `until` when there is one, oldest first.
 
     The newest `limit` rows when there are more: a question about a year of
     feeds reads the recent ones, never an unbounded scan.
     """
-    stmt = sa.select(Observation).where(*scope.where(Observation))
+    stmt = sa.select(Observation).where(*_whose(scope, kinds))
     if kinds:
         stmt = stmt.where(Observation.kind.in_(kinds))
     if since is not None:
         stmt = stmt.where(Observation.observed_at >= since)
+    if until is not None:
+        stmt = stmt.where(Observation.observed_at < until)
     rows = (await session.scalars(
         stmt.order_by(Observation.observed_at.desc(), Observation.created_at.desc()).limit(limit)
     )).all()

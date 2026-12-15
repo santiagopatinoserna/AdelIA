@@ -82,6 +82,16 @@ jobs:
               pass
           PY
 
+      # Four tests of scripts/adelia_backup.py encrypt a copy and open it again,
+      # and skipped here for want of the binary (decided 2026-12-15). A tool of
+      # this job, like MinIO above, and not a dependency of the project. Without
+      # it the job stops: those four skipping in silence is what this fixes.
+      - name: Install age (backup round trip)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends age
+          age --version
+
       - name: Migrations
         run: uv run alembic upgrade head
 

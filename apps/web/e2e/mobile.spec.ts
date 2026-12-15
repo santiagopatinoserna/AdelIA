@@ -185,6 +185,15 @@ test("mobile 390: /dashboard and /dashboard/overview never scroll sideways, with
   await expect(fresh.page.getByRole("heading", { name: "Bienvenida a AdelIA" })).toBeVisible();
   const w = await widths(fresh.page);
   expect(w.scrollWidth, "first-run overview scrolls sideways").toBe(w.clientWidth);
+  // Its one way on is the field of Guardar, whatever she has to put in it: no
+  // upload page first, and no questionnaire for who has no report (2026-12-15).
+  const ways = fresh.page.getByRole("main").getByRole("link");
+  await expect(ways).toHaveText(["Guardar lo primero"]);
+  await ways.click();
+  await expect(fresh.page).toHaveURL(/\/es\/dashboard$/);
+  await expect(
+    fresh.page.getByRole("textbox", { name: "Escribe o pulsa el micro…" }),
+  ).toBeVisible();
   await fresh.context.close();
 });
 

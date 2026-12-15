@@ -22,7 +22,7 @@ test("00 Invitada de la batería", async ({ page, context }) => {
   await context.storageState({ path: join(RUN_DIR, `guest-${id}.json`) });
   copyFileSync(join(RUN_DIR, `guest-${id}.json`), GUEST_STATE());
   await page.goto("/es/dashboard");
-  await expect(page.getByTestId("today-card")).toContainText("Lucía");
+  await expect(page.getByTestId("today-line")).toContainText("Lucía");
   expect(guard.modelRequests).toEqual([]);
   note(`guest ${id!.slice(0, 8)}`);
 });

@@ -5,7 +5,7 @@ import { Pool } from "pg";
 import es from "../messages/es.json";
 import { waitHydrated } from "./utils/ask";
 import { isoMonthsAgo, seedProfile } from "./utils/seed";
-import { seedUserAndSessionCookie } from "./utils/session";
+import { eraseSeededAccount, seedUserAndSessionCookie } from "./utils/session";
 
 // The vault promise (docs/specs/ADELIA_SIMPLE.md, 2026-11-24): what she sends
 // she can open again, byte for byte, even when reading it failed. Against the
@@ -29,10 +29,20 @@ function pgPool() {
   });
 }
 
+// What each test made, its PDF in MinIO included, goes when it ends, pass or
+// fail: one run left three accounts, four documents and one object behind for
+// good (2026-12-15).
+const made: Awaited<ReturnType<typeof seedUserAndSessionCookie>>[] = [];
+test.afterEach(async ({ request }) => {
+  for (const account of made.splice(0)) await eraseSeededAccount(request, account);
+});
+
 async function signedIn(browser: Browser, tag: string) {
-  const { cookie, userId } = await seedUserAndSessionCookie(
+  const account = await seedUserAndSessionCookie(
     `e2e-original-${tag}-${Date.now()}@adelia.test`,
   );
+  made.push(account);
+  const { cookie, userId } = account;
   const profileId = await seedProfile(userId, { displayName: "Lucía", dateOfBirth: isoMonthsAgo(5) });
   // Reduced motion: axe reads the page whole below, and a card caught halfway
   // through its fade-in (ad-rise) has text at partial opacity, which axe counts

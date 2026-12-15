@@ -294,6 +294,45 @@ def test_whoever_transcribes_may_keep_the_audio_and_both_pages_say_so(locale):
             assert phrase in said, (locale, phrase)
 
 
+#: How long AdelIA keeps the audio of a visit, in the same words on the mother's
+#: page and on the professional's. Until 2026-12-15 the second one stopped at "48
+#: hours at most" and left out the week a failed transcription gets: the person
+#: whose voice it is read the shorter promise. The same day both said "as soon as
+#: it is transcribed", and the code waits 48 hours after the transcript
+#: (AUDIO_GRACE_PROCESSED), so the promise was more than the code kept.
+VISIT_AUDIO = {
+    "es": "48 horas después de transcribirlo, y como mucho 7 días después de subirlo aunque no se "
+          "haya podido transcribir",
+    "en": "48 hours after it is transcribed, and at most 7 days after upload even if it could not "
+          "be transcribed",
+    "fr": "48 heures après sa transcription, et au plus tard 7 jours après l’envoi même s’il n’a pas "
+          "pu être transcrit",
+}
+
+#: The wording that promised deletion the moment the transcript exists.
+VISIT_AUDIO_STALE = {
+    "es": "en cuanto se transcribe",
+    "en": "once it's transcribed",
+    "fr": "dès qu’il est transcrit",
+}
+
+
+@pytest.mark.parametrize("locale", LOCALES)
+def test_both_pages_promise_the_same_about_the_audio_of_a_visit(locale):
+    from adelia.routers.documents import AUDIO_GRACE_PROCESSED, AUDIO_GRACE_UNPROCESSED
+
+    cat = _catalog(locale)
+    for page in ("privacy", "professionals"):
+        body = cat[page]["retentionBody"]
+        assert body.count(VISIT_AUDIO[locale]) == 1, (locale, page)
+        assert VISIT_AUDIO_STALE[locale] not in body, (locale, page)
+        # No second figure for it anywhere else in the section.
+        assert len(re.findall(r"\b48\b", body)) == 1, (locale, page)
+    # And they are the two windows of the code.
+    assert AUDIO_GRACE_PROCESSED.total_seconds() == 48 * 3600
+    assert AUDIO_GRACE_UNPROCESSED.days == 7
+
+
 @pytest.mark.parametrize("locale, says, stale", [
     ("es", "AdelIA no guarda el audio", "El audio no se guarda"),
     ("en", "AdelIA does not keep the audio", "The audio is not kept"),
