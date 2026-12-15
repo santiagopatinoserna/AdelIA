@@ -473,11 +473,24 @@ def test_a_database_with_no_originals_yet_is_still_backed_up(github, keyless, mo
 
 
 def test_check_says_how_many_originals_the_newest_backup_holds(github, keyless, capsys):
-    github.add_release(
-        _tag(datetime.now(timezone.utc) - timedelta(hours=2)),
-        body="Copia cifrada (age) de AdelIA. Originales: 41; ausentes en el almacenamiento: 3.")
+    """And fails when any of them was not in storage (decided 2026-12-15): it used
+    to print the same count after "ok:" with code 0, and the monitor said nothing."""
+    note = "Copia cifrada (age) de AdelIA. Originales: 41; ausentes en el almacenamiento: {}."
+    github.add_release(_tag(datetime.now(timezone.utc) - timedelta(hours=3)), body=note.format(0))
     assert backup.main(["check"]) == 0
-    assert "41 originales, 3 ausentes en el almacenamiento" in capsys.readouterr().out
+    said = capsys.readouterr().out
+    assert said.startswith("ok:")
+    assert "41 originales, 0 ausentes en el almacenamiento" in said
+
+    github.add_release(_tag(datetime.now(timezone.utc) - timedelta(hours=2)), body=note.format(3))
+    assert backup.main(["check"]) == backup.LOST
+    said = capsys.readouterr().out
+    assert said.startswith("faltan originales:")
+    assert "41 originales, 3 ausentes en el almacenamiento" in said
+
+    # Too old comes first: with the backups stopped, its count says nothing of today.
+    assert backup.main(["check", "--max-age-hours", "1"]) == backup.FAILED
+    assert "2 h" in capsys.readouterr().out
 
 
 def test_check_refuses_a_backup_stamped_in_the_future(github, keyless, capsys):

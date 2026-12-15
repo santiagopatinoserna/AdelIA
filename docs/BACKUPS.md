@@ -126,7 +126,8 @@ la copia siguiente al empezar.
 
 Cada copia lleva en sus notas cuántos originales contiene y cuántos faltaban en el
 almacenamiento, y `check` lo imprime: `ok: adelia-..., hace 3 h; 412 originales, 0 ausentes en el
-almacenamiento`. Un salto en los ausentes es el almacenamiento perdiendo archivos.
+almacenamiento`. Con uno o más ausentes, `check` dice `faltan originales: ...` y sale con código 3,
+y el monitor avisa: es el almacenamiento perdiendo archivos que solo estaban ahí.
 
 `blob_archive.py` sale con código 3 cuando no puede hablar con el almacenamiento, y escribe solo
 el tipo de error, nunca una clave ni un nombre de archivo. `--bucket ""` se rechaza: vacío era el
@@ -140,3 +141,16 @@ Necesita `ADELIA_BACKUP_REPO` y `gh` en el PATH del plist (`scripts/com.godi.ade
 Si durante seis comprobaciones seguidas no consigue preguntar a GitHub (sin red, `gh` sin sesión,
 `python3` fuera del PATH de launchd) también avisa, y repite cada seis: antes se callaba para
 siempre y un monitor muerto no decía nada el día que las copias paraban.
+
+También avisa cuando a la última copia le faltaban originales en el almacenamiento (desde el 15 de
+diciembre de 2026; antes solo se contaban). Lo dice una vez, otra si el número cambia y otra cuando
+ya no falta ninguno, aparte del aviso de copia atrasada: un archivo perdido puede no volver nunca, y
+no debe tapar el día en que las copias paren. Qué hacer, en la máquina que tiene la clave privada:
+
+1. Saber cuáles son: `fetch --out DIR` y leer la lista `missing` del manifiesto que va dentro
+   (`tar -xOf DIR/blobs.tar manifest.json`). Da la clave de cada archivo y su documento.
+2. Buscar cada uno en una copia anterior, que lo tendrá si se perdió después de ella:
+   `fetch --tag <una anterior> --out OTRO` y `tar -xf OTRO/blobs.tar "objects/<clave>"`.
+3. Volver a subir a MinIO solo esos, cada uno con su clave. El `import` entero de una copia vieja
+   no sirve para esto: devolvería también lo que las familias borraron después de aquella fecha.
+4. Si no está en ninguna, el documento sigue en el historial con su texto y sin su original.

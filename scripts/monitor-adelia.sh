@@ -54,10 +54,17 @@ notify() {
 # the review of 2026-12-14 this branch stayed silent for good, so a check that had
 # died said nothing on the day the backups stopped. It repeats every six checks
 # while it lasts, because the first message may be the one the same outage ate.
+#
+# Code 3: the backup is recent, and some originals its database names were not in
+# storage any more. It was only counted in the notes until 2026-12-15. It has its own
+# state, the number last said: a file that is gone may stay gone for good, and under
+# the same "alerted" the day the backups stopped would have made no noise. It speaks
+# again when the number changes, and once when nothing is missing.
 backup_check() {
   [[ -n "${ADELIA_BACKUP_REPO:-}" ]] || return 0
   local checked="${STATE_DIR}/backup_checked" state="${STATE_DIR}/backup" now out rc
   local unknown="${STATE_DIR}/backup_unknown" blind
+  local lost="${STATE_DIR}/backup_lost" gone
   now=$(date +%s)
   (( now - $(cat "${checked}" 2>/dev/null || echo 0) < 3600 )) && return 0
   echo "${now}" > "${checked}"
@@ -66,11 +73,21 @@ backup_check() {
   if [[ ${rc} -eq 1 && "$(cat "${state}" 2>/dev/null)" != "alerted" ]]; then
     echo alerted > "${state}"
     notify "🟠 Copia de seguridad de AdelIA: ${out} (docs/BACKUPS.md)."
-  elif [[ ${rc} -eq 0 && "$(cat "${state}" 2>/dev/null)" == "alerted" ]]; then
+  elif [[ ${rc} -eq 0 || ${rc} -eq 3 ]] && [[ "$(cat "${state}" 2>/dev/null)" == "alerted" ]]; then
     echo ok > "${state}"
     notify "🟢 Copias de seguridad de AdelIA al día (${out})."
   fi
-  if [[ ${rc} -eq 0 || ${rc} -eq 1 ]]; then
+  if [[ ${rc} -eq 3 ]]; then
+    gone=$(printf '%s' "${out}" | sed -nE 's/.*, ([0-9]+) ausentes.*/\1/p')
+    if [[ "$(cat "${lost}" 2>/dev/null)" != "${gone}" ]]; then
+      echo "${gone}" > "${lost}"
+      notify "🟠 AdelIA ha perdido archivos de las familias: ${out} (docs/BACKUPS.md)."
+    fi
+  elif [[ ${rc} -eq 0 && -f "${lost}" ]]; then
+    rm -f "${lost}"
+    notify "🟢 Ya no falta ningún original de AdelIA (${out})."
+  fi
+  if [[ ${rc} -eq 0 || ${rc} -eq 1 || ${rc} -eq 3 ]]; then
     rm -f "${unknown}"
   else
     blind=$(( $(cat "${unknown}" 2>/dev/null || echo 0) + 1 ))
