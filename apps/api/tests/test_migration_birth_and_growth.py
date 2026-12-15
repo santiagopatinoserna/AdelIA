@@ -26,11 +26,15 @@ REVISION = "0030_birth_and_growth"
 PREVIOUS = "0029_observation_timed"
 
 
-def test_this_revision_is_the_only_head_and_follows_the_timed_notes():
+def test_this_revision_is_on_the_single_chain_and_follows_the_timed_notes():
+    """It was the only head until 0031_old_consultation_audio followed it; that
+    revision's own test now holds "the only head". What stays true here: one
+    head, and this revision in its history, right after the timed notes."""
     heads = _alembic_words("heads")
     chain = _alembic_words("history", "-r", f"{PREVIOUS}:{REVISION}")
 
-    assert heads == [REVISION]
+    assert len(heads) == 1
+    assert REVISION in _alembic_words("history", "-r", f"{REVISION}:{heads[0]}")
     assert [w.rstrip(",") for w in chain[:2]] == [PREVIOUS, REVISION]
 
 
