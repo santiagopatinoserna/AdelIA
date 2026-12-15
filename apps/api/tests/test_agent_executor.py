@@ -201,7 +201,8 @@ async def test_percentil_tool_reads_a_head_circumference_against_its_table():
     assert out.text == "El perímetro craneal está en el percentil 50 para 6 meses."
     length = await execute_tool("percentil_crecimiento", {"metric": "height", "value": 65.7},
                                 user_id=uuid4(), profile_id=None, facts=_child(6, "F"))
-    assert length.text == "La talla está en el percentil 50 para 6 meses."
+    # 65,7 cm on day 183: WHO's median there is 65,8.
+    assert length.text == "La talla está en el percentil 49 para 6 meses."
 
 
 async def test_percentil_tool_uses_the_corrected_age_of_a_preterm_baby_and_says_it():

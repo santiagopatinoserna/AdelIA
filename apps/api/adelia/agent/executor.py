@@ -247,8 +247,9 @@ def _growth_tool(args: dict, *, facts: ProfileFacts) -> ToolOutcome:
     Born before 37 weeks, the table is read at her corrected age until she is
     two, and the answer says so (docs/specs/ADELIA_SIMPLE.md, point 2).
 
-    With a date of birth the age is exact, to the day (pediatrics._edges_at):
-    the month already completed read a 29-day-old against the newborn row.
+    With a date of birth the age is exact, to the day
+    (pediatrics.growth_percentile): the month already completed read a
+    29-day-old against the newborn row.
     Outside the table's outer lines the answer says so («por debajo del
     percentil 3») and the card warns; it used to say "percentil 3" in the tone
     of good news, because the clamp made the `p < 3` below unreachable.

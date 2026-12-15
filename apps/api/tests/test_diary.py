@@ -173,12 +173,14 @@ def test_a_weight_curve_says_the_change_and_its_rate():
     # today's. (Until 2026-11-25 the WHO table had no row at 4 months and no
     # percentile was said here at all.) 35, not the 41 this line asserted until
     # 2026-12-14: 41 is 6,2 kg against the row of 4 months, and on 18/11 she is
-    # 131 days old, a third of the way to the row of 5.
-    assert "Percentil OMS: 50 el 10/07, 35 el 18/11." in r.text
+    # 131 days old, a third of the way to the row of 5. And 32, not that 35,
+    # since 2026-12-15: WHO's number for day 131 (L, M and S), where 35 was a
+    # straight line between its rows. At birth 47: WHO's median is 3,23 kg.
+    assert "Percentil OMS: 47 el 10/07, 32 el 18/11." in r.text
 
 
 def test_a_baby_who_barely_gains_does_not_read_as_climbing():
-    """Born at 3,2 kg (P50), 3,3 kg at 29 days. Against the row of the month she
+    """Born at 3,2 kg (P47), 3,3 kg at 29 days. Against the row of the month she
     had completed the line said «50 el 14/06, 57 el 13/07», and 6 a day later."""
     born = date(2026, 6, 14)
     facts = ProfileFacts(None, "Lucía", born, "F", 5)
@@ -188,7 +190,7 @@ def test_a_baby_who_barely_gains_does_not_read_as_climbing():
     r = summarize("weight", notes, days=None, now=NOW, locale="es", facts=facts)
     (line,) = [x for x in r.text.splitlines() if x.startswith("Percentil OMS")]
     first, last = re.findall(r"(<?\d+) el", line)
-    assert first == "50" and int(last) < 15
+    assert first == "47" and int(last) < 15
 
 
 def test_off_the_table_the_line_says_below_3_not_3():
@@ -409,7 +411,7 @@ def test_a_length_curve_says_the_change_and_its_percentile():
         "- 10/07: 49,5 cm",
         "",
         "Desde el 10/07: +13 cm en 134 días.",
-        "Percentil OMS: 57 el 10/07, 44 hoy.",
+        "Percentil OMS: 58 el 10/07, 43 hoy.",
     ])
     # No grams a day for a length: that rate is how weight is talked about.
     assert "al día" not in reading.text
@@ -427,7 +429,7 @@ def test_a_head_circumference_reads_against_its_own_table():
     assert "**Perímetro craneal**" in reading.text
     assert "Desde el 10/07: +7 cm en 134 días." in reading.text
     # 41 cm of LENGTH at four months would be "<3": the head table says 51.
-    assert "Percentil OMS: 53 el 10/07, 51 hoy." in reading.text
+    assert "Percentil OMS: 54 el 10/07, 51 hoy." in reading.text
     assert reading.card["payload"]["unit"] == "cm"
 
 
@@ -442,14 +444,14 @@ def test_the_growth_summary_speaks_her_language(locale, title):
 def test_a_preterm_baby_is_read_at_her_corrected_age_and_the_answer_says_so():
     """Born at 32 weeks, 1,7 kg; 5,2 kg at 134 days. At her calendar age both
     read "<3", for a baby growing as she should. At her corrected age (78 days)
-    she is on the 34th line, and the line says which age that is."""
+    she is at P30, and the line says which age that is."""
     weights = [Note("weight", 1.7, "kg", BIRTH, "al nacer", timed=False),
                Note("weight", 5.2, "kg", _at(0, 10), "x")]
     preterm = ProfileFacts(None, "Lucía", date(2026, 7, 10), "F", 4, gestational_weeks=32)
 
     corrected = summarize("weight", weights, days=None, now=NOW, locale="es", facts=preterm)
     assert corrected.text.splitlines()[-1] == (
-        "Percentil OMS, a su edad corregida (nació en la semana 32): 34 hoy.")
+        "Percentil OMS, a su edad corregida (nació en la semana 32): 30 hoy.")
     # Her birth weight has no WHO percentile: the standards start at term.
     assert "<3" not in corrected.text and "10/07," not in corrected.text.splitlines()[-1]
 
@@ -459,7 +461,7 @@ def test_a_preterm_baby_is_read_at_her_corrected_age_and_the_answer_says_so():
 
     english = summarize("weight", weights, days=None, now=NOW, locale="en", facts=preterm)
     assert english.text.splitlines()[-1] == (
-        "WHO percentile, at the corrected age (born at 32 weeks): 34 today.")
+        "WHO percentile, at the corrected age (born at 32 weeks): 30 today.")
 
 
 def test_born_at_term_the_weeks_change_nothing():

@@ -320,7 +320,7 @@ def test_her_weight_is_the_reports_and_the_one_she_noted():
         "- 19/11: 6,4 kg (informe)\n"
         "\n"
         "Desde el 19/11: +0,4 kg en 21 días (+19 g al día).\n"
-        "Percentil OMS: 40 el 19/11, 43 el 10/12."
+        "Percentil OMS: 37 el 19/11, 42 el 10/12."
     )
     card = readings[0].card
     assert card["payload"]["style"] == "line"
