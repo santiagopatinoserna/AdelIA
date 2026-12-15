@@ -3,6 +3,50 @@
 Estado al 2 de noviembre de 2026, escrito por Hermes al pasar el trabajo a Claude Code.
 Leer entero antes de tocar nada. El diseño del agente está en `docs/specs/AGENT_GRAPH.md`.
 
+## 0. AdelIA simple (añadido el 15 de diciembre de 2026)
+
+Desde el 21 de noviembre el producto se ordena por `docs/specs/ADELIA_SIMPLE.md`: guardar todo lo
+del bebé desde que nace, verlo en Historial y preguntar, con la respuesta primero de lo suyo. Lo
+que sigue en este documento es anterior y vale como contexto (corpus, golden, herramientas).
+
+Dónde está el trabajo. Las PR #83 a #86 (`claude/simple-core`, `claude/safe-vault`,
+`claude/from-birth`, `claude/historial`) siguen abiertas. Encima de #86 está la rama
+`night/cc-fable`, local y sin subir, con cinco grupos pensados como cinco PR:
+
+| Grupo | Termina en | Qué es |
+|---|---|---|
+| Revisión de #83 a #86 | `b35f25c` | Arreglos: hermanos que no comparten bóveda, `observed_at` nunca del modelo, percentil a la edad exacta, audio de consulta, copias |
+| 2. Desde el nacimiento | `529072e` | Datos al nacer en el alta, talla y perímetro como tipos, edad corregida, migración `0030_birth_and_growth` |
+| 3. Un campo para todo | `d52b4dd` | Clip y micro con Voxtral en el campo del panel (`POST /agent/dictation`) |
+| 4. Quitar antes de añadir | `77db540` | Menú de tres: Guardar, Historial, Preguntar (`/dashboard/preguntar`) |
+| 5. Demo | la cabeza de la rama (código hasta `ab31860`) | Lucía con una semana de anotaciones; `/demo/ask` contesta de ellas por código |
+
+Qué leer antes de tocar esa parte:
+
+- `agent/diary.py` cuenta lo anotado. Ningún modelo suma: `read_notes` lee de la base y
+  `read_given` de una lista en memoria (la demo), y un test obliga a que den lo mismo.
+- Una pregunta sobre lo anotado la deciden las reglas (`agent/route.asks_about_notes`) y la
+  contesta el nodo `track` sin modelo. Las tres superficies siguen pasando por el mismo grafo y
+  las banderas rojas van antes.
+- La semana de Lucía es una constante (`demo/fixture.demo_notes`). La invitada la recibe como
+  filas suyas (`services/guest.py`); `/demo/ask` la lee de la constante. No va en el expediente
+  que lee el prompt de la demo.
+- El menú y las puertas de «Más»: `components/mobile-bottom-nav.tsx`,
+  `components/dashboard-section-nav.tsx`, `components/agent/panel-more.tsx`. Las páginas apagadas
+  siguen existiendo.
+- Las medidas a 390 px salen de `apps/web/scripts/redesign/simple.shots.ts` (`SHOTS_PHASE` y
+  `SHOTS_OUT`), no de mirar la pantalla.
+
+Para pasar las e2e en local sin tocar la base compartida: una base propia migrada a `head`, la API
+en un puerto propio con `ADMIN_EMAILS=e2e-analytics-admin@adelia.test` (lo pone CI; sin él fallan
+`analytics-consent` y `poc-journey`) y las claves de modelo vacías, y la web con `next build` y
+`next start` apuntando a esa API y con las variables `POSTGRES_*` (el adaptador de Auth.js las
+necesita). Tras un `next build` hay que reiniciar `next start`.
+
+Sin hacer, y no es de código: fusionar las cinco PR en orden, instalar la copia diaria en el
+servidor (`docs/BACKUPS.md`), confirmar las filas nuevas de la DPIA y decidir lo que queda en la
+lista de preguntas que acompaña a las PR.
+
 ## 1. Cómo queremos AdelIA (visión de producto)
 
 - La usuaria es una madre con el bebé llorando y sin tiempo para leer ni escribir. Primera
