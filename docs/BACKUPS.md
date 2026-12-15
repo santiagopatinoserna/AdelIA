@@ -109,8 +109,16 @@ estos casos, y lo dice en el diario (`journalctl -u adelia-backup`):
 - **Hay una copia con fecha más de una hora en el futuro**: uno de los relojes está mal y todas
   las edades se miden contra un reloj. No se poda nada hasta que alguien borre esa copia o el
   tiempo la alcance. `check` falla mientras tanto.
+- **El reloj del servidor y el de GitHub no coinciden** (más de una hora). La copia se publica,
+  porque una copia con mala fecha sigue siendo una copia, y no se poda nada. La hora de GitHub sale
+  de la cabecera `Date` de sus respuestas. Sin este contraste, la noche en que el servidor iba 45
+  días adelantado la copia recién hecha no parecía futura y se borraban las 29 anteriores.
 - **Otra copia está en marcha** en la misma máquina (cerrojo en el directorio de trabajo).
 - **`ADELIA_BACKUP_KEEP_DAYS` no es un número de días, 1 o más.**
+
+Cada ejecución borra tres copias caducadas como mucho, las más antiguas primero. Una noche normal
+caduca una; si hay más (una semana con el servidor parado, un `ADELIA_BACKUP_KEEP_DAYS` más corto)
+el script dice cuántas quedan y las borra las noches siguientes.
 
 Parada con `systemctl stop`, un reinicio o el límite de 6 h (SIGTERM, SIGHUP), la copia borra
 antes sus archivos en claro. Lo que deje una muerte sin aviso (SIGKILL, un corte de luz) lo borra
