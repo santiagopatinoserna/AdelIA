@@ -60,7 +60,7 @@ test("the bands meet at the ages a parent's questions change", () => {
   expect(askExampleKey(400)).toBe("noAge");
 });
 
-test("the four examples are distinct in every locale and the catalogs share their keys", () => {
+test("the examples are distinct in every locale and the catalogs share their keys", () => {
   for (const catalog of Object.values(CATALOGS)) {
     const texts = Object.values(catalog.showcaseAsk);
     expect(new Set(texts).size).toBe(texts.length);

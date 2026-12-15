@@ -1,7 +1,7 @@
 import { auth } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { getLocale, getTranslations } from "next-intl/server";
-import { Settings, UploadCloud } from "lucide-react";
+import { Settings } from "lucide-react";
 
 import { Link } from "@/lib/navigation";
 import { LocaleSwitcher } from "@/components/locale-switcher";
@@ -12,8 +12,15 @@ import { OnlineStatus } from "@/components/online-status";
 import { RecordingGuardProvider } from "@/lib/recording-guard";
 
 // Persistent chrome for every authenticated page: wordmark (→ dashboard),
-// language, settings, upload. Sub-pages used to render bare, with no way to
-// navigate, switch locale, or get home — this gives the app a consistent shell.
+// the three-entry menu, language and settings. Sub-pages used to render bare,
+// with no way to navigate, switch locale, or get home — this gives the app a
+// consistent shell.
+//
+// No upload button here any more (docs/specs/ADELIA_SIMPLE.md, "Quitar antes
+// de añadir"): a file goes in through the clip of the one field on "Guardar".
+// The button was a second door to the same thing, and on the phone the
+// strongest shape of the top bar. /dashboard/upload is intact; Historial's
+// first-run screen still opens it.
 export default async function DashboardLayout({
   children,
 }: {
@@ -50,36 +57,26 @@ export default async function DashboardLayout({
           <DashboardSectionNav />
         </div>
         <div data-nav-lock className="flex shrink-0 items-center gap-2.5">
-          {/* Search, language and settings live in the bottom nav / Settings
-              on mobile; keeping them here squeezed the section nav (and even
-              the logo) to zero width on a 390px viewport, and the language
-              pill alone took 174px of it. */}
+          {/* Search and language stay off the phone: keeping them here
+              squeezed the section nav (and even the logo) to zero width on a
+              390px viewport, and the language pill alone took 174px of it.
+              The language is in Settings there. */}
           <div className="hidden sm:block">
             <CommandPalette />
           </div>
           <div className="hidden md:block">
             <LocaleSwitcher current={locale} />
           </div>
+          {/* At every width since the tab bar went down to three: "Ajustes"
+              was its fifth tab, and export, erasure, the language and signing
+              out must stay one tap from any screen (GDPR art. 17 and 20).
+              `ad-btn-icon` is a 44 px box; the aria-label is its name. */}
           <Link
             href="/dashboard/settings"
             aria-label={t("settingsLink")}
-            className="ad-btn ad-btn-ghost ad-btn-icon hidden md:inline-flex"
+            className="ad-btn ad-btn-ghost ad-btn-icon"
           >
-            <Settings className="h-4 w-4" strokeWidth={2} />
-          </Link>
-          {/* Icon-only below sm: the aria-label is its accessible name, and
-              the 44px box is the minimum touch target. Quiet on the phone,
-              where the tab bar already has "Subir": it was the strongest
-              thing on the home and it is not what she came for. */}
-          <Link
-            href="/dashboard/upload"
-            aria-label={t("uploadCta")}
-            className="ad-btn ad-btn-primary min-h-[44px] min-w-[44px] px-3.5 py-2 text-sm max-sm:border-line-control max-sm:bg-surface max-sm:text-ink max-sm:shadow-none max-sm:hover:bg-surface-2"
-          >
-            <UploadCloud className="h-4 w-4" strokeWidth={2.2} />
-            {/* The word from lg: on a tablet the section icons need its room
-                to be 44 px targets, all of them on screen (2026-11-11). */}
-            <span className="hidden lg:inline">{t("uploadCta")}</span>
+            <Settings className="h-4 w-4" strokeWidth={2} aria-hidden />
           </Link>
         </div>
       </header>

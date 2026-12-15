@@ -84,8 +84,18 @@ test("mobile: dashboard fits and core nav is reachable", async ({ browser }) => 
   const w = await widths(page);
   expect(w.scrollWidth, "page overflows horizontally on 375px").toBe(w.clientWidth);
 
-  // The tab bar reaches the consult section from the phone.
-  await page.getByRole("navigation", { name: "Inicio" }).getByRole("link", { name: "Consulta" }).click();
+  // The tab bar is the menu on the phone: three tabs, and each one arrives
+  // (2026-12-15; it had five, "Consulta" among them).
+  const tabs = page.getByRole("navigation", { name: "Secciones" });
+  await expect(tabs.getByRole("link")).toHaveText(["Guardar", "Historial", "Preguntar"]);
+  await tabs.getByRole("link", { name: "Preguntar" }).click();
+  await expect(page).toHaveURL(/\/dashboard\/preguntar$/);
+  await expect(tabs.getByRole("link", { name: "Preguntar" })).toHaveAttribute("aria-current", "page");
+  await tabs.getByRole("link", { name: "Guardar" }).click();
+  await expect(page).toHaveURL(/\/dashboard$/);
+  // The consult section is still one fold away, under "Más".
+  await page.getByTestId("panel-more").locator(":scope > summary").click();
+  await page.getByTestId("panel-more").getByRole("link", { name: "Modo Consulta" }).click();
   await expect(page).toHaveURL(/\/dashboard\/consulta$/);
   await context.close();
 });
@@ -105,7 +115,7 @@ test("mobile: chat sidebar is a drawer, not a fixed column", async ({ browser })
   // would squeeze it to ~100px).
   expect(box!.width).toBeGreaterThan(200);
   // ...and sit above the tab bar, not behind it.
-  const bar = await page.getByRole("navigation", { name: "Inicio" }).boundingBox();
+  const bar = await page.getByRole("navigation", { name: "Secciones" }).boundingBox();
   expect(bar).not.toBeNull();
   expect(box!.y + box!.height).toBeLessThanOrEqual(bar!.y + 0.5);
 
@@ -162,7 +172,7 @@ test("mobile 390: /dashboard and /dashboard/overview never scroll sideways, with
   await expect(page.getByRole("button", { name: "Ahora no" })).toBeVisible();
   // The document list is on screen and the tab bar sits flush with the viewport.
   await expect(page.getByRole("heading", { name: "Historial" })).toBeVisible();
-  const bar = await page.getByRole("navigation", { name: "Inicio" }).boundingBox();
+  const bar = await page.getByRole("navigation", { name: "Secciones" }).boundingBox();
   expect(bar).not.toBeNull();
   expect(bar!.x).toBe(0);
   expect(bar!.width).toBe(390);
@@ -183,7 +193,7 @@ test("mobile 390: the tab bar gets out of the way while the chat field has focus
   await page.goto("/es/dashboard");
 
   const input = page.getByRole("textbox", { name: "Escribe o pulsa el micro…" });
-  const bar = page.getByRole("navigation", { name: "Inicio" });
+  const bar = page.getByRole("navigation", { name: "Secciones" });
   await expect(input).toBeVisible();
   await expect(bar).toBeVisible();
   // Resting state: the input row ends above the bar (nothing hidden behind it).

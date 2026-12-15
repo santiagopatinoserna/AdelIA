@@ -8,9 +8,13 @@ who is reporting a symptom or asking for help to `other`.
 """
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import pytest
 from pydantic import ValidationError
 
+from adelia.agent import diary
 from adelia.agent.route import RouteDecision, route_by_rules
 from adelia.enrichment.profile_service import ProfileFacts
 
@@ -134,6 +138,14 @@ def test_without_an_account_there_is_no_record_to_track_so_it_is_a_question():
     "combien de biberons aujourd'hui ?",
     "comment évolue son poids ?",
     "quand a-t-il mangé la dernière fois ?",
+    # «my baby» and «mon bébé»: a catalog cannot say «she» or «il» of a child
+    # whose sex it does not know, and these went to the classifier.
+    "How much has my baby eaten this week?",
+    "How is my baby's weight going?",
+    "How is my baby’s weight going?",
+    "how many bottles did the baby have yesterday?",
+    "Combien mon bébé a-t-il mangé cette semaine ?",
+    "combien de biberons mon bébé a-t-il pris hier ?",
 ])
 def test_a_question_about_what_she_noted_is_track(message):
     d = route_by_rules(message, locale="es", has_account=True, facts=KNOWN_AGE)
@@ -152,7 +164,10 @@ def test_without_an_account_a_question_about_notes_is_a_question():
     "hoy ha comido poco, ¿es normal?",
     "¿cuántos ml toma un bebé de 2 meses?",
     "how much should a 3 month old eat?",
+    "how much should my baby eat?",
     "combien de biberons doit boire un bébé de 3 mois ?",
+    "combien mon bébé doit-il manger ?",
+    "combien un bébé de 3 mois a-t-il besoin de dormir ?",
     # A worry keeps the plan.
     "¿cuántas veces ha vomitado? estoy preocupada",
     "no ha comido nada desde ayer y está muy decaída, qué hago",
@@ -429,3 +444,28 @@ def test_a_measurement_with_a_worry_is_not_filed_away():
     d = route_by_rules("mide 68 cm y me preocupa que no crezca, ¿qué hago?", locale="es",
                        has_account=True, facts=KNOWN_AGE)
     assert d is None or d.intent != "record"
+
+
+# --- the questions the "Preguntar" screen offers (2026-12-15) -----------------
+#
+# The screen shows two questions about her own notes, one tap each
+# (apps/web/components/agent/agent-canvas.tsx, `showcaseAsk.fed` and
+# `showcaseAsk.weight`). An example the product itself offers must not depend on
+# a classifier that is down without a key: the rule reads it, and the diary
+# knows what to count. Read from the catalogs, so a reworded example that the
+# rule no longer reads fails here and not in front of her.
+
+MESSAGES_DIR = Path(__file__).resolve().parents[3] / "apps" / "web" / "messages"
+OFFERED = {"fed": (("feed",), 7), "weight": (("weight",), None)}
+
+
+@pytest.mark.parametrize("locale", ["es", "en", "fr"])
+@pytest.mark.parametrize("key", sorted(OFFERED))
+def test_the_questions_the_ask_screen_offers_are_answered_from_her_notes(locale, key):
+    catalog = json.loads((MESSAGES_DIR / f"{locale}.json").read_text(encoding="utf-8"))
+    question = catalog["showcaseAsk"][key]
+    d = route_by_rules(question, locale=locale, has_account=True, facts=KNOWN_AGE)
+    assert d is not None and d.intent == "track" and d.via == "rule", question
+    ask = diary.parse_question(question)
+    kinds, days = OFFERED[key]
+    assert ask is not None and ask.kinds == kinds and ask.days == days, question

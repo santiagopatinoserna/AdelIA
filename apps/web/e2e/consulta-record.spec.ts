@@ -255,7 +255,7 @@ test.describe("consulta recorder", () => {
         }),
       );
       const recorderUrl = /\/es\/dashboard\/consulta\/grabar$/;
-      const tabBar = page.getByRole("navigation", { name: "Inicio" });
+      const tabBar = page.getByRole("navigation", { name: "Secciones" });
       const historyTab = tabBar.getByRole("link", { name: "Historial" });
       const dialog = page.getByRole("dialog");
 
@@ -278,8 +278,8 @@ test.describe("consulta recorder", () => {
       await expect(page.getByRole("status")).toContainText("Grabando");
       await expect(page).toHaveURL(recorderUrl);
 
-      // Header link ("Subir", icon-only on a phone) and Escape: same guard, same outcome.
-      await page.getByRole("link", { name: "Subir archivo" }).click();
+      // Header link (the settings gear) and Escape: same guard, same outcome.
+      await page.getByRole("link", { name: "Ajustes de cuenta" }).click();
       await expect(dialog).toBeVisible();
       await expect(page).toHaveURL(recorderUrl);
       await page.keyboard.press("Escape");
@@ -315,7 +315,7 @@ test.describe("consulta recorder", () => {
         return route.fulfill({ status: 500 });
       });
       const recorderUrl = /\/es\/dashboard\/consulta\/grabar$/;
-      const historyTab = page.getByRole("navigation", { name: "Inicio" }).getByRole("link", { name: "Historial" });
+      const historyTab = page.getByRole("navigation", { name: "Secciones" }).getByRole("link", { name: "Historial" });
       const dialog = page.getByRole("dialog");
       const failure = page.getByRole("alert").filter({ hasText: "No se pudo subir la grabación" });
 
