@@ -1,0 +1,91 @@
+"""What she measured the day she was born, filled in on her child's sign-up form.
+
+"Toda la info del bebé, desde el nacimiento" (docs/specs/ADELIA_SIMPLE.md, point
+2). The form that registers a child asks, optionally, for the four numbers of
+the discharge report: weight, length, head circumference and the weeks she was
+born at. The first three are kept as notes of the day she was born, the same
+rows a line like «al nacer pesó 3,2 kg» leaves (agent/record), so the curve,
+the WHO percentile, "Hoy" and Historial read them with no second path. The
+source says where they came from (`profile`), and the day carries no hour,
+because nobody gave one (`timed` false, stored at midday like every day
+without an hour).
+
+The weeks are a fact about the child, not a measurement of a day: they live on
+the profile (`profiles.gestational_weeks`) and move the age her growth is read
+at (agent/pediatrics.growth_age).
+
+Health data of a minor entered in a new place: the DPIA and the privacy policy
+were updated with this module (2026-12-14).
+"""
+from __future__ import annotations
+
+from datetime import date, datetime
+from uuid import UUID
+
+from pydantic import BaseModel, Field
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from adelia.models import GESTATIONAL_WEEKS_MAX, GESTATIONAL_WEEKS_MIN
+
+#: What a newborn can measure, wider than any healthy one: a baby born at 22
+#: weeks weighs about 400 g, the heaviest on record about 6,5 kg. Outside these
+#: the form made a mistake (a weight in kg typed where grams go), and a 422 is
+#: kinder than a point at 3 kg x 1000 on her curve.
+BIRTH_WEIGHT_G = (300, 7000)
+BIRTH_LENGTH_CM = (20.0, 65.0)
+BIRTH_HEAD_CM = (15.0, 45.0)
+#: The words kept with each row. Never shown next to a number (Historial and the
+#: answers print the kind and the value); they mark the row for whoever reads
+#: the table.
+BIRTH_TEXT = "al nacer"
+SOURCE = "profile"
+
+
+class BirthFields(BaseModel):
+    """The optional part of a child's sign-up form. Every field may be absent."""
+
+    birth_weight_g: int | None = Field(default=None, ge=BIRTH_WEIGHT_G[0], le=BIRTH_WEIGHT_G[1])
+    birth_length_cm: float | None = Field(
+        default=None, ge=BIRTH_LENGTH_CM[0], le=BIRTH_LENGTH_CM[1])
+    birth_head_cm: float | None = Field(default=None, ge=BIRTH_HEAD_CM[0], le=BIRTH_HEAD_CM[1])
+    gestational_weeks: int | None = Field(
+        default=None, ge=GESTATIONAL_WEEKS_MIN, le=GESTATIONAL_WEEKS_MAX)
+
+    def measurements(self) -> list[tuple[str, float, str]]:
+        """(kind, value, unit) of what she filled in, in the units notes use."""
+        out: list[tuple[str, float, str]] = []
+        if self.birth_weight_g is not None:
+            out.append(("weight", round(self.birth_weight_g / 1000, 3), "kg"))
+        if self.birth_length_cm is not None:
+            out.append(("length", round(self.birth_length_cm, 1), "cm"))
+        if self.birth_head_cm is not None:
+            out.append(("head", round(self.birth_head_cm, 1), "cm"))
+        return out
+
+
+def needs_birth_date(fields: BirthFields, born: date | None) -> bool:
+    """A measurement at birth with no day of birth has no day to be kept on."""
+    return born is None and bool(fields.measurements())
+
+
+async def save_at_birth(
+    session: AsyncSession, *, user_id: UUID, profile_id: UUID, born: date, fields: BirthFields,
+) -> int:
+    """Her measurements at birth as notes of that day. Flushes; the caller commits,
+    in the same transaction as the profile, so a child is never left registered
+    with half of what her mother typed."""
+    from adelia.agent.graph import LOCAL_TZ
+    from adelia.agent.record import MIDDAY
+    from adelia.services.observations import add_observation
+
+    at = datetime.combine(born, MIDDAY, tzinfo=LOCAL_TZ)
+    rows = fields.measurements()
+    for kind, value, unit in rows:
+        await add_observation(
+            session, user_id=user_id, profile_id=profile_id, kind=kind, value=value, unit=unit,
+            text=BIRTH_TEXT, observed_at=at, source=SOURCE, timed=False,
+        )
+    return len(rows)
+
+
+__all__ = ["BIRTH_TEXT", "BirthFields", "needs_birth_date", "save_at_birth"]

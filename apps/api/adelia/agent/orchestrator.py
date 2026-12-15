@@ -373,6 +373,12 @@ def _confirm_title(name: str, locale: str) -> str:
                                    "fr": "Enregistrer dans le profil ?"}}
     return titles.get(name, {}).get(locale, titles.get(name, {}).get("es", "¿Confirmas?"))
 
+_WEEKS_REFUSED = (
+    "No he guardado ese dato: las semanas de gestación al nacer van de 22 a 44. "
+    "Dímelo otra vez con el número de semanas."
+)
+
+
 def _to_specialty(raw: str):
     from adelia.schemas import Specialty
     try:
@@ -420,8 +426,20 @@ async def _run_write_tool(name: str, args: dict, *, user_id: UUID, profile_id: U
                     kwargs["sex"] = value
                 elif field == "display_name":
                     kwargs["display_name"] = value
+                elif field == "gestational_weeks":
+                    # «Nació en la semana 32»: what moves her growth to the
+                    # corrected age (pediatrics.growth_age). A number the model
+                    # made up or misread is refused in words, never stored.
+                    try:
+                        kwargs["gestational_weeks"] = int(str(value).strip())
+                    except ValueError:
+                        return ToolOutcome(text=_WEEKS_REFUSED)
                 if kwargs:
-                    await profile_service.update_profile(session, profile_id=pid, user_id=user_id, **kwargs)
+                    try:
+                        await profile_service.update_profile(
+                            session, profile_id=pid, user_id=user_id, **kwargs)
+                    except ValueError:
+                        return ToolOutcome(text=_WEEKS_REFUSED)
             await session.commit()
         return ToolOutcome(text="Dato guardado en el perfil.")
     return ToolOutcome(text="(nada que hacer)")

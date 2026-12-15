@@ -35,7 +35,7 @@ import calendar
 import json
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, time, timedelta
 from typing import Awaitable, Callable
 from uuid import uuid4
@@ -66,13 +66,21 @@ RANGES: dict[tuple[str, str], tuple[float, float]] = {
     ("sleep", "h_awake"): (0.1, 12),
     ("stool", "count"): (0, 20),
     ("nappy", "count"): (0, 30),
-    ("weight", "kg"): (1.5, 30),
+    # From 0.3 kg, not 1.5: a baby born at 24 weeks weighs about 0.6 kg, and her
+    # birth weight is the first line of her record (migration 0030).
+    ("weight", "kg"): (0.3, 30),
+    ("length", "cm"): (20, 130),
+    ("head", "cm"): (15, 60),
     ("medication", "ml"): (0.1, 30),
     ("medication", "mg"): (1, 2000),
     ("symptom", "count"): (0, 50),
 }
 #: Kinds that may be stored with no value at all.
 VALUELESS = {"symptom", "medication", "vaccine", "note"}
+#: What a check-up measures, and the unit each is stored in. One line may hold
+#: the three («pesa 7,2 kg, mide 68 cm y 43 de perímetro craneal») and one card
+#: notes them together (`RecordDraft.also`).
+GROWTH_UNITS = {"weight": "kg", "length": "cm", "head": "cm"}
 #: How far back a note may be dated when the profile has no date of birth (with
 #: one, the floor is the day she was born), and how far ahead (clock skew).
 MAX_AGE = timedelta(days=7)
@@ -92,6 +100,9 @@ class RecordDraft:
     text: str
     #: False when she named the day but not the hour (migration 0029).
     timed: bool = True
+    #: The other growth measurements of the same line, each (kind, value, unit),
+    #: noted with this one at the same moment. Only next to a growth kind.
+    also: tuple[tuple[str, float, str], ...] = ()
 
 
 # --- extraction: rules ---------------------------------------------------------
@@ -108,6 +119,46 @@ _MEDICATION = re.compile(
     r"(?:je )?lui ai donne|on lui a donne)\b.*?" + _NUM + r"\s*(ml|mg)\b"
 )
 _WEIGHT_KG = re.compile(_NUM + r"\s*(?:kg|kilos?)\b")
+# Grams, as a discharge report writes a birth weight: «3250 g», «3.250 g». Read
+# as a weight only next to a word that says so (`_WEIGHS`): «ha comido 120 g de
+# puré» is a meal.
+_WEIGHT_G = re.compile(r"(?<![\d.,])(\d{3,4}|\d[.,]\d{3})\s*(?:g|gr|grs|gramos?|grams?|grammes?)\b")
+_WEIGHS = re.compile(r"\b(?:pes\w+|weigh\w*|poids)\b")
+# What she gained is not what she weighs: «ha engordado 300 g» as a weight was
+# 0,3 kg on the curve. The verb right before the number; «ha subido a 7 kg» is
+# a weight (the "a" is not allowed here).
+_GAIN_VERB = (r"\b(?:engord\w+|ganado|gano|cogido|cogio|aument\w+|subido|subio|gained|put on|"
+              r"a pris|pris|grossi)\s+(?:de\s+|unos\s+|casi\s+|about\s+|almost\s+|environ\s+)?")
+_GAINED = re.compile(_GAIN_VERB + "$")
+_GAINED_ANYWHERE = re.compile(_GAIN_VERB + r"\d")
+_CM_VALUE = re.compile(_NUM + r"\s*(?:cm|centimetros?|centimetres?|centimeters?)\b")
+# Which measurement a number of centimetres is: by the words around it, never
+# by its size (a 43 cm head and a 43 cm preterm baby are both real). The name
+# before it with no other number in between, or right after it («43 cm de
+# perímetro»). A bare «68 cm» with neither is left to the model or kept as her
+# words.
+_HEAD_BEFORE = re.compile(
+    r"\b(?:perimetro(?: craneal| cefalico| de (?:la )?cabeza)?|pc|cabeza|"
+    r"head(?: circumference)?|perimetre cranien|tour de tete)\b[^\d]{0,24}$")
+_LENGTH_NOUN_BEFORE = re.compile(
+    r"\b(?:talla|longitud|altura|estatura|length|height|taille)\b[^\d]{0,24}$")
+_LENGTH_VERB_BEFORE = re.compile(
+    r"\b(?:mide|midio|media|medido|measures?|measured|mesure|mesurait)\b[^\d]{0,24}$")
+_HEAD_AFTER = re.compile(
+    r"^\s*(?:de (?:perimetro|cabeza|pc)\b|head\b|(?:de )?tour de tete\b|de perimetre\b)")
+_LENGTH_AFTER = re.compile(
+    r"^\s*(?:de (?:talla|largo|longitud|altura|estatura)\b|long\b|tall\b|de long\b)")
+# The head by its full name needs no unit: «perímetro craneal 43», «PC: 43,5».
+# «Talla 68» does: without its cm it is a size of clothes.
+_HEAD_BARE = re.compile(
+    r"\b(?:perimetro (?:craneal|cefalico)|pc|head circumference|perimetre cranien|"
+    r"tour de tete)\b\s*(?:de\s+|es\s+|is\s+|of\s+|est\s+)?[:=]?\s*" + _NUM +
+    r"(?![.,]?\d)(?!\s*(?:kg|kilos?|g|gr|ml|mg|mes|month|mois|semana|week|semaine|dia|day|"
+    r"jour|%|cm|centim))")
+# And the other way round, as she says it after the weight and the length: «y 43
+# de perímetro craneal».
+_HEAD_BARE_AFTER = re.compile(
+    _NUM + r"\s+de (?:perimetro (?:craneal|cefalico)|pc)\b")
 _FEED_ML = re.compile(_NUM + r"\s*(?:ml|cc|mililitros?)\b")
 _SLEEP_VERB = re.compile(r"\b(?:dormid\w*|duerme|siestas?|slept|sleep|naps?|napped|dormi|dort|sieste)\b")
 _AWAKE = re.compile(r"\b(?:despiert\w*|awake|eveille\w*|reveille\w*)\b")
@@ -402,14 +453,48 @@ def _moment(n: str, now: datetime, born: date | None) -> tuple[datetime, bool, b
     return (at, timed, True) if _holds(at, now, born) else OUT
 
 
+def _growth_in(n: str) -> dict[str, list[float]]:
+    """Every weight (kg), length and head circumference (cm) the line states."""
+    found: dict[str, list[float]] = {"weight": [], "length": [], "head": []}
+    for m in _WEIGHT_KG.finditer(n):
+        if not _GAINED.search(n[:m.start()]):
+            found["weight"].append(_num(m.group(1)))
+    if _WEIGHS.search(n):
+        for m in _WEIGHT_G.finditer(n):
+            if not _GAINED.search(n[:m.start()]):
+                grams = int(re.sub(r"[.,]", "", m.group(1)))
+                found["weight"].append(round(grams / 1000, 3))
+    for m in _CM_VALUE.finditer(n):
+        before, after = n[:m.start()], n[m.end():]
+        if _HEAD_AFTER.search(after):
+            kind = "head"
+        elif _LENGTH_AFTER.search(after) or _LENGTH_NOUN_BEFORE.search(before):
+            kind = "length"
+        elif _HEAD_BEFORE.search(before):
+            kind = "head"  # before the verb: «le han medido la cabeza, 43 cm»
+        elif _LENGTH_VERB_BEFORE.search(before):
+            kind = "length"
+        else:
+            continue
+        found[kind].append(_num(m.group(1)))
+    for pattern in (_HEAD_BARE, _HEAD_BARE_AFTER):
+        for m in pattern.finditer(n):
+            found["head"].append(_num(m.group(1)))
+    return found
+
+
 def _reading(n: str, message: str) -> tuple[str, float, str] | None:
     """(kind, value, unit) the rules read in a line, range not checked yet."""
     if (m := _MEDICATION.search(n)) is not None:
         return "medication", _num(m.group(1)), m.group(2)
-    if (t := temperature_in(message)) is not None:
+    growth = _growth_in(n)
+    # «Perímetro craneal 38» is a head, not a fever: the bare number the guard
+    # would read as a temperature is the one the line just named.
+    if (t := temperature_in(message)) is not None and t not in growth["head"]:
         return "temperature", t, "°C"
-    if (m := _WEIGHT_KG.search(n)) is not None:
-        return "weight", _num(m.group(1)), "kg"
+    for kind in ("weight", "head", "length"):
+        if growth[kind]:
+            return kind, growth[kind][0], GROWTH_UNITS[kind]
     if (m := _FEED_ML.search(n)) is not None:
         return "feed", _num(m.group(1)), "ml"
     if _AWAKE.search(n) and (m := _HOURS.search(n)) is not None:
@@ -433,9 +518,9 @@ def _reading(n: str, message: str) -> tuple[str, float, str] | None:
 
 
 #: The pattern that reads each kind of value, to tell when a line holds two.
+#: Growth is not here: `_growth_in` already lists each kind's values.
 _READ_BY: dict[str, re.Pattern[str]] = {
-    "kg": _WEIGHT_KG, "ml": _FEED_ML, "h": _HOURS, "h_awake": _HOURS, "min": _MINUTES,
-    "spoon": _SPOONS,
+    "ml": _FEED_ML, "h": _HOURS, "h_awake": _HOURS, "min": _MINUTES, "spoon": _SPOONS,
 }
 _COUNTED_BY: dict[str, re.Pattern[str]] = {
     "stool": _STOOL, "nappy": _NAPPY, "feed": _TIMES, "symptom": _TIMES,
@@ -450,6 +535,8 @@ _TEMPERATURE_LIKE = re.compile(
 
 def _read_twice(n: str, kind: str, unit: str) -> bool:
     """Whether the line holds a second value of the kind the rules just read."""
+    if kind in GROWTH_UNITS:
+        return len(_growth_in(n)[kind]) > 1
     if kind == "temperature":
         pattern = _TEMPERATURE_LIKE
     elif kind == "medication":
@@ -480,11 +567,31 @@ def extract_by_rules(message: str, *, now: datetime,
     if reading is None:
         return None
     kind, value, unit = reading
-    if named and _read_twice(n, kind, unit):
+    # «Ayer» is a day of its own too, though `_when` reads it and not
+    # `_day_named`: «mide 68 cm y ayer medía 67» was 68 cm, yesterday.
+    if (named or _YESTERDAY.search(n)) and _read_twice(n, kind, unit):
         return RecordDraft("note", None, None, now, text)
     if not _in_range(kind, value, unit):
         return None
-    return RecordDraft(kind, value, unit, at, text, timed)
+    return RecordDraft(kind, value, unit, at, text, timed, _also(n, kind))
+
+
+def _also(n: str, kind: str) -> tuple[tuple[str, float, str], ...]:
+    """The other growth measurements of a check-up line, for the same card.
+
+    A check-up gives three numbers and she writes them in one breath: «pesa 7,2
+    kg, mide 68 cm y 43 de perímetro craneal». The rules read the first and the
+    card said "Peso: 7,2 kg": the other two were gone without a word. Each kind
+    said once and in range, or it is left out: two lengths in one line are not
+    a measurement the code can pick between.
+    """
+    if kind not in GROWTH_UNITS:
+        return ()
+    growth = _growth_in(n)
+    return tuple(
+        (other, growth[other][0], unit) for other, unit in GROWTH_UNITS.items()
+        if other != kind and len(growth[other]) == 1 and _in_range(other, growth[other][0], unit)
+    )
 
 
 def dated_reading(message: str) -> bool:
@@ -494,6 +601,15 @@ def dated_reading(message: str) -> bool:
     compound-past rule («ha tenido») does not read."""
     n = normalize(message)
     return _day_named(n, date.today(), None) is not None and _reading(n, message) is not None
+
+
+def growth_reading(message: str) -> bool:
+    """A length or a head circumference the rules can store: «talla 68 cm, PC 43».
+    The route node sends it to `record` by rule. A check-up is written as a
+    list of nouns with no verb, which its «pesa 7 kg» / «mide 68 cm» rule does
+    not read, and without a model such a line was answered as a question."""
+    growth = _growth_in(normalize(message))
+    return bool(growth["length"] or growth["head"])
 
 
 def _in_range(kind: str, value: float, unit: str | None) -> bool:
@@ -507,7 +623,8 @@ _MODEL_PROMPT = """A parent writes ONE line to note something about their baby.
 Return a single JSON object and nothing else:
 {{"kind": "<one of {kinds}>", "value": <number or null>, "unit": "<one of {units} or null>"}}
 temperature in °C; feed in ml, min, count or spoon; sleep in h, min or h_awake;
-stool, nappy and symptom episodes as count; weight in kg; medication in ml or mg.
+stool, nappy and symptom episodes as count; weight in kg; length and head (head
+circumference) in cm; medication in ml or mg.
 If nothing fits, kind "note" with value null. Never explain. JSON only."""
 
 
@@ -536,12 +653,17 @@ async def extract_by_model(
         return None
     if data.kind not in OBSERVATION_KINDS:
         return None
+    n = normalize(message)
+    if data.kind == "weight" and _GAINED_ANYWHERE.search(n):
+        # «Ha engordado 300 g»: the rules left that number alone because it is a
+        # gain, and a model that calls it her weight puts 0,3 kg on the curve.
+        return None
     # The moment is read by the rules, the same way for every line, and never by
     # the model. Until this fix the model was asked for "time" and "day" and its
     # answer became `observed_at` whenever she had named no day: an hour she never
     # wrote, stored on her child's record and drawn on the curve. With no day and
     # no hour in her words the note is of now, and the card shows it before saving.
-    moment = _moment(normalize(message), now, born)
+    moment = _moment(n, now, born)
     if isinstance(moment, _Out):
         return None
     at, timed, _ = moment
@@ -602,13 +724,16 @@ def value_flag(draft: RecordDraft, *, age_months: int | None):
 _KIND_LABEL = {
     "es": {"temperature": "Temperatura", "feed": "Toma", "sleep": "Sueño",
            "stool": "Deposiciones", "nappy": "Pañales mojados", "weight": "Peso",
+           "length": "Talla", "head": "Perímetro craneal",
            "symptom": "Síntoma", "medication": "Medicación", "vaccine": "Vacuna",
            "note": "Nota"},
     "en": {"temperature": "Temperature", "feed": "Feed", "sleep": "Sleep", "stool": "Stools",
-           "nappy": "Wet nappies", "weight": "Weight", "symptom": "Symptom",
+           "nappy": "Wet nappies", "weight": "Weight", "length": "Length",
+           "head": "Head circumference", "symptom": "Symptom",
            "medication": "Medicine", "vaccine": "Vaccine", "note": "Note"},
     "fr": {"temperature": "Température", "feed": "Repas", "sleep": "Sommeil",
            "stool": "Selles", "nappy": "Couches mouillées", "weight": "Poids",
+           "length": "Taille", "head": "Périmètre crânien",
            "symptom": "Symptôme", "medication": "Médicament", "vaccine": "Vaccin",
            "note": "Note"},
 }
@@ -627,8 +752,8 @@ def _lang(locale: str) -> str:
     return locale if locale in _KIND_LABEL else "es"
 
 
-def _number(value: float, lang: str) -> str:
-    text = f"{value:.2f}".rstrip("0").rstrip(".")
+def _number(value: float, lang: str, decimals: int = 2) -> str:
+    text = f"{value:.{decimals}f}".rstrip("0").rstrip(".")
     return text.replace(".", ",") if lang in ("es", "fr") else text
 
 
@@ -637,7 +762,17 @@ def _value_text(draft: RecordDraft, lang: str) -> str | None:
         return None
     unit = _UNIT_WORD[lang].get(draft.unit or "", draft.unit or "")
     space = " " if lang == "fr" else " "
-    return f"{_number(draft.value, lang)}{space}{unit}".strip()
+    # A weight to the gram: «3205 g» at birth read back as "3,21 kg", five
+    # grams she never had. Everything else keeps two decimals.
+    decimals = 3 if draft.unit == "kg" else 2
+    return f"{_number(draft.value, lang, decimals)}{space}{unit}".strip()
+
+
+def _parts(draft: RecordDraft) -> list[RecordDraft]:
+    """The draft and the measurements noted with it, each as a draft of its own."""
+    return [replace(draft, also=()),
+            *(RecordDraft(kind, value, unit, draft.observed_at, draft.text, draft.timed)
+              for kind, value, unit in draft.also)]
 
 
 def _clock(at: datetime, lang: str) -> str:
@@ -674,6 +809,11 @@ def summary(draft: RecordDraft, *, locale: str, now: datetime) -> str:
     value = _value_text(draft, lang)
     when = _when_text(draft.observed_at, now, lang, with_time=draft.timed)
     colon = " : " if lang == "fr" else ": "
+    if draft.also:
+        # A check-up: "Peso: 7,2 kg · Talla: 68 cm · Perímetro craneal: 43 cm, hoy".
+        what = " · ".join(f"{_KIND_LABEL[lang][part.kind]}{colon}{_value_text(part, lang)}"
+                          for part in _parts(draft))
+        return f"{what}, {when}"
     return f"{label}{colon}{value}, {when}" if value else f"{label}, {when}"
 
 
@@ -694,6 +834,9 @@ def draft_args(draft: RecordDraft) -> dict:
     }
     if not draft.timed:
         args["timed"] = False
+    if draft.also:
+        args["also"] = [{"kind": kind, "value": value, "unit": unit}
+                        for kind, value, unit in draft.also]
     return args
 
 
@@ -721,15 +864,45 @@ def validate_args(args: dict, *, now: datetime, born: date | None = None) -> Rec
         return None
     if at.tzinfo is None or not _holds(at, now, born):
         return None
+    also = _valid_also(args.get("also"), kind)
+    if also is None:
+        return None
     if value is None:
-        if kind not in VALUELESS or unit is not None:
+        if kind not in VALUELESS or unit is not None or also:
             return None
         return RecordDraft(kind, None, None, at, text, timed)
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     if not _in_range(kind, float(value), unit):
         return None
-    return RecordDraft(kind, float(value), unit, at, text, timed)
+    return RecordDraft(kind, float(value), unit, at, text, timed, also)
+
+
+def _valid_also(raw, kind: str) -> tuple[tuple[str, float, str], ...] | None:
+    """The card's other measurements, checked like the first; None if anything is
+    off. Only growth next to growth, each kind once, each in its range: the list
+    comes back from the browser and is as untrusted as the rest of the args."""
+    if raw is None:
+        return ()
+    if not isinstance(raw, list) or not raw or len(raw) >= len(GROWTH_UNITS):
+        return None
+    if kind not in GROWTH_UNITS:
+        return None
+    out: list[tuple[str, float, str]] = []
+    seen = {kind}
+    for item in raw:
+        if not isinstance(item, dict):
+            return None
+        other, value, unit = item.get("kind"), item.get("value"), item.get("unit")
+        if other not in GROWTH_UNITS or other in seen or unit != GROWTH_UNITS[other]:
+            return None
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return None
+        if not _in_range(other, float(value), unit):
+            return None
+        seen.add(other)
+        out.append((other, float(value), unit))
+    return tuple(out)
 
 
 def recorded_reply(
@@ -739,6 +912,12 @@ def recorded_reply(
     lang = _lang(locale)
     value = _value_text(draft, lang) or _KIND_LABEL[lang][draft.kind].lower()
     when = _when_text(draft.observed_at, now, lang, with_time=draft.timed)
+    if draft.also:
+        # Each number with its name: "7,2 kg, 68 cm, 43 cm" says three things and
+        # not which is which. No "the one before": that is one reading's line.
+        said = ", ".join(f"{_KIND_LABEL[lang][part.kind].lower()} {_value_text(part, lang)}"
+                         for part in _parts(draft))
+        return f"{_NOTED[lang]}{said}, {when}."
     line = f"{_NOTED[lang]}{value}, {when}."
     if previous is not None and previous.value is not None and previous.unit == draft.unit:
         same_day = previous.observed_at.astimezone(now.tzinfo).date() == now.date()
@@ -754,7 +933,7 @@ def as_draft(row) -> RecordDraft:
 
 
 __all__ = [
-    "RECORD_TOOL", "RecordDraft", "as_draft", "confirm_card", "dated_reading", "draft_args",
-    "entry_text", "extract_by_rules",
+    "GROWTH_UNITS", "RECORD_TOOL", "RecordDraft", "as_draft", "confirm_card", "dated_reading",
+    "draft_args", "entry_text", "extract_by_rules", "growth_reading",
     "extract_record", "recorded_reply", "summary", "validate_args", "value_flag",
 ]

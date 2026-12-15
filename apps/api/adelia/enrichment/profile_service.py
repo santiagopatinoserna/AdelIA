@@ -19,7 +19,7 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from adelia.models import Profile
+from adelia.models import GESTATIONAL_WEEKS_MAX, GESTATIONAL_WEEKS_MIN, Profile
 
 
 logger = logging.getLogger(__name__)
@@ -34,6 +34,8 @@ class ProfileCreate:
     date_of_birth: date | None = None
     sex: str | None = None
     is_default: bool = False
+    #: Completed weeks of pregnancy at birth, when she said (migration 0030).
+    gestational_weeks: int | None = None
 
 
 async def create_profile(
@@ -57,6 +59,7 @@ async def create_profile(
         date_of_birth=data.date_of_birth,
         sex=data.sex,
         is_default=data.is_default,
+        gestational_weeks=data.gestational_weeks,
     )
     session.add(p)
     await session.flush()
@@ -71,12 +74,20 @@ async def update_profile(
     display_name: str | None = None,
     date_of_birth: date | None = None,
     sex: str | None = None,
+    gestational_weeks: int | None = None,
 ) -> Profile | None:
     """Update select fields on a profile, scoped to user_id (cross-user isolation).
 
     Only the provided (non-None) fields are updated. Returns the updated
     profile, or None if not found / not owned by user_id.
+
+    `gestational_weeks` outside what a birth can be (models.GESTATIONAL_WEEKS_*)
+    raises ValueError before the database's own CHECK would: the caller turns it
+    into a sentence, not into a 500.
     """
+    if gestational_weeks is not None and not (
+            GESTATIONAL_WEEKS_MIN <= gestational_weeks <= GESTATIONAL_WEEKS_MAX):
+        raise ValueError("gestational_weeks out of range")
     target = await get_profile(session, profile_id=profile_id, user_id=user_id)
     if target is None:
         return None
@@ -88,6 +99,8 @@ async def update_profile(
         values["date_of_birth"] = date_of_birth
     if sex is not None:
         values["sex"] = sex
+    if gestational_weeks is not None:
+        values["gestational_weeks"] = gestational_weeks
 
     if values:
         stmt = (
@@ -299,7 +312,13 @@ class ProfileFacts:
     display_name: str | None
     date_of_birth: date | None
     sex: str | None
+    #: Whole months lived since birth: the age every clinical rule uses (the
+    #: fever rule under 3 months, lab bands, the vaccination calendar). Never
+    #: the corrected age of a preterm baby, which is for growth alone.
     age_months: int | None
+    #: Completed weeks of pregnancy at birth, None when nobody said. Under 37
+    #: her growth is read at her corrected age (agent/pediatrics.growth_age).
+    gestational_weeks: int | None = None
 
     @property
     def has_age(self) -> bool:
@@ -355,6 +374,7 @@ async def get_profile_facts(
         date_of_birth=profile.date_of_birth,
         sex=profile.sex,
         age_months=age_in_months(profile.date_of_birth),
+        gestational_weeks=profile.gestational_weeks,
     )
 
 

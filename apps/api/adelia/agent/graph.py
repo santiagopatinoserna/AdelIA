@@ -412,7 +412,10 @@ async def write(state: AgentState, runtime: Runtime[GraphDeps]) -> dict:
         if flag is not None:
             return _referral(state, flag)
         previous = await deps.record_store.previous(draft.kind, draft.observed_at)
-        await deps.record_store.save(draft)
+        # A check-up's card carries its other measurements (record.RecordDraft.also):
+        # each is a note of its own kind, at the same moment.
+        for part in rec._parts(draft):
+            await deps.record_store.save(part)
         return {
             "kind": "recorded",
             "answer": rec.recorded_reply(draft, previous, locale=_locale(state), now=now),

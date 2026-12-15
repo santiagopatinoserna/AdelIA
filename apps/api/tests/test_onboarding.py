@@ -260,3 +260,193 @@ async def test_onboarding_keeps_an_own_profile_that_holds_a_chat():
     listed, left = await _profiles_after_onboarding(user_id, with_document=False, with_chat=True)
     assert sorted(listed) == ["Mi perfil", "Nora"]
     assert left == ["Mi perfil", "Nora"]
+
+
+# --- from birth (2026-12-14) ---------------------------------------------------
+# docs/specs/ADELIA_SIMPLE.md, point 2: the form that registers a child takes,
+# optionally, what she measured the day she was born and the weeks she was born
+# at. The measurements are notes of that day; the weeks are a fact of hers.
+
+
+async def _as_subscriber(user_id):
+    """Like `_as`, for the routes behind the paywall (/enrichment/profiles):
+    `make_user()` is an active subscriber, so the gate would pass on its own;
+    it is overridden because it reads the token `_as` never sends."""
+    from adelia.auth import require_active_subscription
+    from adelia.main import app
+
+    client = await _as(user_id)
+    app.dependency_overrides[require_active_subscription] = lambda: user_id
+    return client
+
+
+async def _birth_rows(user_id):
+    import sqlalchemy as sa
+
+    from adelia.db import AsyncSessionLocal
+    from adelia.models import Observation
+
+    async with AsyncSessionLocal() as session:
+        rows = (await session.execute(
+            sa.select(Observation).where(Observation.user_id == user_id)
+            .order_by(Observation.kind)
+        )).scalars().all()
+    return rows
+
+
+async def test_what_she_measured_at_birth_is_kept_as_notes_of_that_day():
+    from zoneinfo import ZoneInfo
+
+    from adelia.db import AsyncSessionLocal
+    from adelia.enrichment import profile_service
+    from tests.db_helpers import make_user
+
+    user_id = await make_user()
+    born = date.today() - timedelta(days=134)
+    try:
+        async with await _as_subscriber(user_id) as ac:
+            created = await ac.post("/users/me/onboarding", json={
+                "display_name": "Lucía", "date_of_birth": born.isoformat(), "sex": "F",
+                "birth_weight_g": 3205, "birth_length_cm": 49.5, "birth_head_cm": 34,
+                "gestational_weeks": 39,
+            })
+            listed = await ac.get("/enrichment/profiles")
+    finally:
+        _clear_overrides()
+
+    assert created.status_code == 201, created.text
+    profile_id = created.json()["id"]
+    assert created.json()["gestational_weeks"] == 39
+    assert [p["gestational_weeks"] for p in listed.json() if p["id"] == profile_id] == [39]
+
+    rows = await _birth_rows(user_id)
+    # Kilos to the gram, centimetres, in the units every other note uses.
+    assert [(r.kind, r.value, r.unit) for r in rows] == [
+        ("head", 34.0, "cm"), ("length", 49.5, "cm"), ("weight", 3.205, "kg")]
+    madrid = ZoneInfo("Europe/Madrid")
+    for row in rows:
+        assert str(row.profile_id) == profile_id
+        # The day she was born, with no hour nobody gave, said to come from the form.
+        at = row.observed_at.astimezone(madrid)
+        assert (at.date(), at.hour, at.minute) == (born, 12, 0)
+        assert row.timed is False and row.source == "profile"
+
+    async with AsyncSessionLocal() as session:
+        facts = await profile_service.get_profile_facts(session, user_id=user_id)
+    assert facts.gestational_weeks == 39
+
+
+async def test_the_birth_part_of_the_form_is_optional_in_every_piece():
+    from tests.db_helpers import make_user
+
+    user_id = await make_user()
+    born = (date.today() - timedelta(days=30)).isoformat()
+    try:
+        async with await _as(user_id) as ac:
+            created = await ac.post("/users/me/onboarding", json={
+                "display_name": "Nora", "date_of_birth": born, "birth_weight_g": 2980})
+    finally:
+        _clear_overrides()
+
+    assert created.status_code == 201, created.text
+    assert created.json()["gestational_weeks"] is None
+    assert [(r.kind, r.value) for r in await _birth_rows(user_id)] == [("weight", 2.98)]
+
+
+async def test_the_weeks_alone_need_no_date_of_birth():
+    from tests.db_helpers import make_user
+
+    user_id = await make_user()
+    try:
+        async with await _as(user_id) as ac:
+            created = await ac.post("/users/me/onboarding", json={
+                "display_name": "Nora", "gestational_weeks": 32})
+    finally:
+        _clear_overrides()
+
+    assert created.status_code == 201, created.text
+    assert created.json()["gestational_weeks"] == 32
+    assert await _birth_rows(user_id) == []
+
+
+async def test_a_measurement_at_birth_without_the_day_of_birth_is_refused_whole():
+    """It would have to be dropped or dated today, and both are a lie on a growth
+    curve. Nothing is written: not the profile, not the flag."""
+    from tests.db_helpers import make_user
+
+    user_id = await make_user()
+    try:
+        async with await _as(user_id) as ac:
+            refused = await ac.post("/users/me/onboarding", json={
+                "display_name": "Nora", "birth_weight_g": 3200})
+            after = await ac.get("/users/me/onboarding")
+    finally:
+        _clear_overrides()
+
+    assert refused.status_code == 422
+    assert "date_of_birth" in refused.json()["detail"]
+    assert after.json()["needed"] is True
+    assert await _birth_rows(user_id) == []
+
+
+@pytest.mark.parametrize("field, value", [
+    ("birth_weight_g", 3),          # kilos typed where grams go
+    ("birth_weight_g", 32000),
+    ("birth_length_cm", 500),       # millimetres
+    ("birth_length_cm", 5),
+    ("birth_head_cm", 340),
+    ("gestational_weeks", 21),
+    ("gestational_weeks", 45),
+    ("gestational_weeks", 9),       # months
+])
+async def test_a_number_no_newborn_has_is_a_422_not_a_point_on_her_curve(field, value):
+    from tests.db_helpers import make_user
+
+    user_id = await make_user()
+    born = (date.today() - timedelta(days=30)).isoformat()
+    try:
+        async with await _as(user_id) as ac:
+            refused = await ac.post("/users/me/onboarding", json={
+                "display_name": "Nora", "date_of_birth": born, field: value})
+            after = await ac.get("/users/me/onboarding")
+    finally:
+        _clear_overrides()
+
+    assert refused.status_code == 422
+    assert after.json()["needed"] is True
+    assert await _birth_rows(user_id) == []
+
+
+async def test_a_second_child_is_registered_with_her_birth_too():
+    """POST /enrichment/profiles is where a sibling is added: the same optional
+    part, the same refusal, and her notes are hers, not her brother's."""
+    from tests.db_helpers import make_user
+
+    user_id = await make_user()
+    born = date.today() - timedelta(days=10)
+    try:
+        async with await _as_subscriber(user_id) as ac:
+            first = await ac.post("/users/me/onboarding", json={
+                "display_name": "Adel", "date_of_birth": "2024-01-10", "birth_weight_g": 3600})
+            second = await ac.post("/enrichment/profiles", json={
+                "display_name": "Nora", "relationship": "child",
+                "date_of_birth": born.isoformat(), "birth_weight_g": 1450,
+                "birth_length_cm": 40, "gestational_weeks": 31})
+            no_day = await ac.post("/enrichment/profiles", json={
+                "display_name": "Leo", "relationship": "child", "birth_head_cm": 34})
+            future = await ac.post("/enrichment/profiles", json={
+                "display_name": "Leo", "relationship": "child",
+                "date_of_birth": (date.today() + timedelta(days=3)).isoformat()})
+    finally:
+        _clear_overrides()
+
+    assert first.status_code == 201 and second.status_code == 201, second.text
+    assert second.json()["gestational_weeks"] == 31
+    assert no_day.status_code == 422 and future.status_code == 422
+    rows = await _birth_rows(user_id)
+    mine = {(str(r.profile_id), r.kind, r.value) for r in rows}
+    assert mine == {
+        (first.json()["id"], "weight", 3.6),
+        (second.json()["id"], "weight", 1.45),
+        (second.json()["id"], "length", 40.0),
+    }

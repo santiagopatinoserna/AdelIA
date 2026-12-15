@@ -21,7 +21,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, ValidationError
 
-from adelia.agent.record import dated_reading
+from adelia.agent.record import dated_reading, growth_reading
 from adelia.clinical.red_flags import age_months_in, normalize, temperature_in
 from adelia.config import settings
 from adelia.enrichment.profile_service import ProfileFacts
@@ -168,16 +168,19 @@ _OWN_DATA = re.compile(
 _NOTES_ASK = re.compile(
     r"\bcuant[oa]s? (?:\w+ ){0,4}?(?:ha|han|he|hemos|has|lleva|llevamos|llevo|hizo|tuvo|"
     r"tomo|comio|durmio|bebio|mamo)\b|"
-    r"\bcuanto (?:pesa|pesaba)\b|"
+    r"\bcuanto (?:pesa|pesaba|mide|media)\b|"
     r"\bcuando (?:fue|ha sido|era) (?:la |el |su )?ultim[oa]\b|"
     r"\bcuando le (?:di|dimos|dio|he dado|hemos dado|ha dado|puse|pusimos)\b|"
     r"\bcuando (?:tomo|comio|durmio|hizo|tuvo|mamo|bebio)\b|"
     r"\ba que hora (?:le (?:di|dimos|dio|he dado)|tomo|comio|mamo|hizo|tuvo|(?:se )?durmio)\b|"
     r"\b(?:la|el|su|sus) ultim[oa]s? (?:tomas?|biberon\w*|fiebres?|temperaturas?|cacas?|"
-    r"deposicion\w*|dosis|panal\w*|siestas?|medicin\w*|medicamento\w*|apiretal|dalsy|pesos?)\b|"
+    r"deposicion\w*|dosis|panal\w*|siestas?|medicin\w*|medicamento\w*|apiretal|dalsy|pesos?|"
+    r"talla|perimetro craneal|perimetro cefalico)\b|"
     r"\bcomo (?:va|van|ha ido|han ido|evoluciona|ha evolucionado) (?:su |sus |el |la |los |las )?"
-    r"(?:peso|fiebre|temperatura|sueno|tomas|alimentacion|cacas|deposiciones|panales|siestas)\b|"
-    r"\bevolucion (?:de |del |de la |de su |de sus )?(?:peso|fiebre|temperatura|sueno|tomas)\b|"
+    r"(?:peso|fiebre|temperatura|sueno|tomas|alimentacion|cacas|deposiciones|panales|siestas|"
+    r"talla|altura|crecimiento|perimetro craneal|perimetro cefalico)\b|"
+    r"\bevolucion (?:de |del |de la |de su |de sus )?(?:peso|fiebre|temperatura|sueno|tomas|"
+    r"talla|crecimiento|perimetro craneal)\b|"
     r"\b(?:que|lo que) (?:he|hemos|has) (?:anotado|apuntado|registrado|guardado)\b|"
     r"\bmis (?:notas|anotaciones|apuntes|registros)\b|"
     r"\bresumen (?:de |del )?(?:hoy|ayer|dia|la semana|esta semana|sus tomas|su sueno)\b|"
@@ -186,7 +189,9 @@ _NOTES_ASK = re.compile(
     r"\bwhen (?:was|did) (?:\w+ ){0,2}?last\b|"
     r"\bwhen did (?:i|we) (?:\w+ )?give\b|"
     r"\b(?:her|his) last (?:feed|bottle|fever|temperature|dose|poo|poop|nappy|diaper|nap|weight)\b|"
-    r"\bhow is (?:her|his) (?:weight|sleep|fever|temperature|feeding)\b|"
+    r"\bhow is (?:her|his) (?:weight|sleep|fever|temperature|feeding|growth|length|height|"
+    r"head circumference)\b|"
+    r"\bhow (?:tall|long) is (?:she|he)\b|"
     r"\bwhat (?:have|did) (?:i|we) (?:noted?|logged|log|recorded|record|saved)\b|"
     r"\bhow much does (?:she|he) weigh\b|"
     r"\bcombien (?:de \w+ )?(?:a-t-(?:il|elle)|il a|elle a|j'ai|on a|lui ai)\b|"
@@ -194,9 +199,11 @@ _NOTES_ASK = re.compile(
     r"\bquand (?:est-ce qu')?(?:a-t-(?:il|elle)|il a|elle a|j'ai|je lui ai)\b|"
     r"\b(?:son|sa) derni(?:er|ere) (?:biberon|tetee|repas|fievre|temperature|dose|selle|couche|"
     r"sieste|poids)\b|"
-    r"\bcomment (?:evolue|va) (?:son|sa|ses) (?:poids|fievre|temperature|sommeil|alimentation)\b|"
+    r"\bcomment (?:evolue|va) (?:son|sa|ses) (?:poids|fievre|temperature|sommeil|alimentation|"
+    r"taille|croissance|perimetre cranien)\b|"
     r"\bce que j'ai note\b|"
-    r"\bcombien (?:pese-t-(?:il|elle)|il pese|elle pese)\b"
+    r"\bcombien (?:pese-t-(?:il|elle)|il pese|elle pese|mesure-t-(?:il|elle)|il mesure|"
+    r"elle mesure)\b"
 )
 _NORMATIVE = re.compile(
     r"\b(?:debe|deberia|deben|tiene que|tienen que|suele|suelen|necesita|normal|normales|"
@@ -447,7 +454,7 @@ def route_by_rules(
     worried = bool(_WORRY.search(n))
     if (
         ((_PAST_REPORT.search(n) and _MEASUREMENT.search(n)) or _PRESENT_MEASURE.search(n)
-         or dated_reading(message))
+         or dated_reading(message) or growth_reading(message))
         and not _asks_something(n)
         and not worried
     ):

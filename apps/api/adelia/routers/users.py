@@ -19,6 +19,7 @@ from adelia.db import get_db
 from adelia.enrichment import profile_service
 from adelia.models import BlobTombstone, Document, Profile, User
 from adelia.services import account_erasure
+from adelia.services.birth import BirthFields, needs_birth_date, save_at_birth
 from adelia.storage import S3Storage
 
 logger = logging.getLogger(__name__)
@@ -203,7 +204,10 @@ class OnboardingStatus(BaseModel):
     needed: bool
 
 
-class BabyOnboarding(BaseModel):
+class BabyOnboarding(BirthFields):
+    """The baby screen. Its optional last part, what she measured at birth and
+    the weeks she was born at, comes from services/birth.BirthFields."""
+
     display_name: str = Field(min_length=1, max_length=128)
     date_of_birth: date | None = None
     sex: Literal["M", "F", "other"] | None = None
@@ -302,6 +306,12 @@ async def complete_onboarding(
         # would make age_in_months return None and quietly disable every
         # age-gated clinical rule.
         raise HTTPException(status_code=422, detail="date_of_birth is in the future")
+    if needs_birth_date(payload, payload.date_of_birth):
+        # What she weighed at birth is a note of the day she was born. Without
+        # that day it would have to be dropped or dated today, and both are a
+        # lie on a growth curve: the form asks for the date instead.
+        raise HTTPException(
+            status_code=422, detail="date_of_birth is required to save measurements at birth")
     profile = await profile_service.create_profile(
         db,
         user_id=user_id,
@@ -311,8 +321,12 @@ async def complete_onboarding(
             date_of_birth=payload.date_of_birth,
             sex=payload.sex,
             is_default=True,
+            gestational_weeks=payload.gestational_weeks,
         ),
     )
+    if payload.date_of_birth is not None:
+        await save_at_birth(db, user_id=user_id, profile_id=profile.id,
+                            born=payload.date_of_birth, fields=payload)
     await _retire_untouched_own_row(db, user_id)
     await _stamp_onboarded(db, user_id)
     await db.commit()
@@ -323,6 +337,7 @@ async def complete_onboarding(
         "date_of_birth": profile.date_of_birth.isoformat() if profile.date_of_birth else None,
         "sex": profile.sex,
         "is_default": profile.is_default,
+        "gestational_weeks": profile.gestational_weeks,
     }
 
 

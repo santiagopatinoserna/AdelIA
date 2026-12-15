@@ -549,3 +549,228 @@ def test_every_card_the_rules_offer_is_one_the_write_accepts(text, hour, born):
     draft = rec.extract_by_rules(text, now=now, born=born)
     assert draft is not None, text
     assert rec.validate_args(rec.draft_args(draft), now=now, born=born) == draft, (text, draft)
+
+
+# --- length, head circumference, grams and a check-up line (2026-12-14) ---------
+# docs/specs/ADELIA_SIMPLE.md, point 2: "talla y perímetro craneal como tipos de
+# anotación". Until migration 0030 «ya mide 72 cm» was routed here and kept as a
+# sentence with no number.
+
+BORN_JULY = date(2026, 7, 10)
+
+
+@pytest.mark.parametrize("text, kind, value", [
+    ("mide 68 cm", "length", 68.0),
+    ("ya mide 68,5 cm", "length", 68.5),
+    ("talla 68 cm", "length", 68.0),
+    ("she is 68 cm long", "length", 68.0),
+    ("elle mesure 68 cm", "length", 68.0),
+    ("perímetro craneal 43 cm", "head", 43.0),
+    ("perimetro cefalico de 43,5", "head", 43.5),
+    ("PC 43", "head", 43.0),
+    ("PC: 43,5 cm", "head", 43.5),
+    ("43 cm de perímetro craneal", "head", 43.0),
+    ("le han medido la cabeza y son 43 cm", "head", 43.0),
+    ("mide 43 cm de perímetro craneal", "head", 43.0),
+    ("her head circumference is 43 cm", "head", 43.0),
+    ("périmètre crânien 43 cm", "head", 43.0),
+    ("tour de tête 43 cm", "head", 43.0),
+])
+def test_the_rules_read_a_length_and_a_head_circumference(text, kind, value):
+    draft = rec.extract_by_rules(text, now=NOW)
+    assert draft is not None, text
+    assert (draft.kind, draft.value, draft.unit, draft.also) == (kind, value, "cm", ())
+
+
+@pytest.mark.parametrize("text", [
+    "talla 68",              # a size of clothes
+    "usa la talla 68",
+    "68 cm",                 # of what?
+    "ha comido 120 g de puré",
+])
+def test_a_number_the_rules_cannot_name_is_not_a_measurement(text):
+    assert rec.extract_by_rules(text, now=NOW) is None
+
+
+def test_a_head_named_without_its_unit_is_not_read_as_a_fever():
+    """«Perímetro craneal 38»: the bare 38 is the number the guard reads as a
+    temperature, and a card "Temperatura: 38 °C" would have gone to the referral
+    of an under-3-months."""
+    draft = rec.extract_by_rules("perímetro craneal 38", now=NOW)
+    assert (draft.kind, draft.value, draft.unit) == ("head", 38.0, "cm")
+    fever = rec.extract_by_rules("tiene 38,5 de fiebre", now=NOW)
+    assert (fever.kind, fever.value) == ("temperature", 38.5)
+
+
+@pytest.mark.parametrize("text, kg", [
+    ("al nacer pesó 3250 g", 3.25),
+    ("al nacer pesó 3.250 g", 3.25),
+    ("pesó 3205 gramos al nacer", 3.205),
+    ("pesó 850 g al nacer", 0.85),      # born very early: under the old 1,5 kg floor
+    ("she weighed 3250 g at birth", 3.25),
+])
+def test_a_weight_in_grams_is_a_weight_in_kilos(text, kg):
+    draft = rec.extract_by_rules(text, now=NOW, born=BORN_JULY)
+    assert (draft.kind, draft.value, draft.unit) == ("weight", kg, "kg")
+    assert draft.observed_at.date() == BORN_JULY and draft.timed is False
+
+
+def test_a_weight_to_the_gram_reads_back_to_the_gram():
+    """3205 g printed as "3,21 kg": five grams she never had."""
+    draft = rec.extract_by_rules("pesó 3205 gramos al nacer", now=NOW, born=BORN_JULY)
+    assert rec.summary(draft, locale="es", now=NOW) == "Peso: 3,205 kg, el 10/07"
+    assert rec.entry_text(draft, locale="en") == "Weight: 3.205 kg"
+    round_one = rec.extract_by_rules("ha pesado 7,2 kg", now=NOW)
+    assert rec.summary(round_one, locale="es", now=NOW).startswith("Peso: 7,2 kg,")
+
+
+@pytest.mark.parametrize("text", [
+    "ha engordado 300 g",
+    "ha engordado 0,5 kg",
+    "ha ganado casi 400 gramos de peso",
+    "she gained 0.4 kg",
+])
+def test_what_she_gained_is_not_what_she_weighs(text):
+    """With the floor at 0,3 kg for babies born early, a gain would fit as a
+    weight: 0,3 kg on the curve, and a fall of seven kilos in the summary."""
+    assert rec.extract_by_rules(text, now=NOW) is None
+
+
+def test_a_gain_next_to_a_weight_leaves_the_weight():
+    draft = rec.extract_by_rules("ha engordado 300 g, ya pesa 7,2 kg", now=NOW)
+    assert (draft.kind, draft.value) == ("weight", 7.2)
+    to = rec.extract_by_rules("ha subido a 7 kg", now=NOW)
+    assert (to.kind, to.value) == ("weight", 7.0)
+
+
+async def test_the_model_cannot_turn_a_gain_into_a_weight():
+    async def says_weight(system, user, **kwargs):
+        return json.dumps({"kind": "weight", "value": 0.3, "unit": "kg"})
+
+    draft = await rec.extract_record("ha engordado 300 g", locale="es", now=NOW,
+                                     complete_json=says_weight)
+    assert (draft.kind, draft.value) == ("note", None)
+    assert draft.text == "ha engordado 300 g"
+
+
+async def test_the_model_may_name_a_length_the_rules_could_not():
+    async def says_length(system, user, **kwargs):
+        assert "length and head" in system
+        return json.dumps({"kind": "length", "value": 68, "unit": "cm"})
+
+    draft = await rec.extract_record("ya llega a los sesenta y ocho centímetros", locale="es",
+                                     now=NOW, complete_json=says_length)
+    assert (draft.kind, draft.value, draft.unit) == ("length", 68.0, "cm")
+    for value, unit in ((680, "cm"), (68, "kg"), (0.68, "m")):
+        async def off(system, user, v=value, u=unit, **kwargs):
+            return json.dumps({"kind": "length", "value": v, "unit": u})
+
+        refused = await rec.extract_record("mide lo suyo", locale="es", now=NOW, complete_json=off)
+        assert refused.kind == "note"
+
+
+CHECKUP = "En la revisión: peso 7,2 kg, talla 68 cm, PC 43 cm"
+
+
+@pytest.mark.parametrize("text, main, also", [
+    (CHECKUP, ("weight", 7.2, "kg"), (("length", 68.0, "cm"), ("head", 43.0, "cm"))),
+    ("pesa 7,2 kg, mide 68 cm y 43 de perímetro craneal", ("weight", 7.2, "kg"),
+     (("length", 68.0, "cm"), ("head", 43.0, "cm"))),
+    ("mide 68 cm y perímetro craneal 43 cm", ("head", 43.0, "cm"), (("length", 68.0, "cm"),)),
+    ("weighs 7.2 kg and measures 68 cm", ("weight", 7.2, "kg"), (("length", 68.0, "cm"),)),
+    ("elle pèse 7,2 kg et mesure 68 cm", ("weight", 7.2, "kg"), (("length", 68.0, "cm"),)),
+])
+def test_a_check_up_line_is_one_card_with_every_measurement(text, main, also):
+    """A check-up gives three numbers and she writes them in one breath. The
+    rules read the first and the card said "Peso: 7,2 kg": the other two were
+    gone without a word."""
+    draft = rec.extract_by_rules(text, now=NOW)
+    assert (draft.kind, draft.value, draft.unit) == main
+    assert draft.also == also
+
+
+def test_the_check_up_card_says_each_number_with_its_name_and_comes_back_whole():
+    draft = rec.extract_by_rules(CHECKUP, now=NOW)
+    assert rec.summary(draft, locale="es", now=NOW) == (
+        "Peso: 7,2 kg · Talla: 68 cm · Perímetro craneal: 43 cm, hoy a las 18:00")
+    card = rec.confirm_card(draft, locale="es", now=NOW)
+    args = card["payload"]["tool_args"]
+    assert args["also"] == [{"kind": "length", "value": 68.0, "unit": "cm"},
+                            {"kind": "head", "value": 43.0, "unit": "cm"}]
+    back = rec.validate_args(json.loads(json.dumps(args)), now=NOW)
+    assert back == draft
+    assert [(p.kind, p.value, p.unit, p.also) for p in rec._parts(back)] == [
+        ("weight", 7.2, "kg", ()), ("length", 68.0, "cm", ()), ("head", 43.0, "cm", ())]
+    assert {p.observed_at for p in rec._parts(back)} == {draft.observed_at}
+    assert rec.recorded_reply(back, None, locale="es", now=NOW) == (
+        "Anotado: peso 7,2 kg, talla 68 cm, perímetro craneal 43 cm, hoy a las 18:00.")
+    assert rec.recorded_reply(back, None, locale="en", now=NOW) == (
+        "Noted: weight 7.2 kg, length 68 cm, head circumference 43 cm, today at 18:00.")
+
+
+def test_a_single_measurement_card_carries_no_list():
+    draft = rec.extract_by_rules("mide 68 cm", now=NOW)
+    assert "also" not in rec.draft_args(draft)
+
+
+@pytest.mark.parametrize("also", [
+    [{"kind": "feed", "value": 120, "unit": "ml"}],          # not growth
+    [{"kind": "weight", "value": 7.0, "unit": "kg"}],        # the card's own kind again
+    [{"kind": "head", "value": 430, "unit": "cm"}],          # out of range
+    [{"kind": "head", "value": 43, "unit": "kg"}],           # the wrong unit
+    [{"kind": "head", "value": "43", "unit": "cm"}],         # not a number
+    [{"kind": "head", "value": True, "unit": "cm"}],
+    [{"kind": "length", "value": 68, "unit": "cm"}, {"kind": "length", "value": 69, "unit": "cm"}],
+    [{"kind": "length", "value": 68, "unit": "cm"}, {"kind": "head", "value": 43, "unit": "cm"},
+     {"kind": "head", "value": 44, "unit": "cm"}],
+    [],
+    "length",
+    ["length"],
+])
+def test_a_tampered_list_of_measurements_refuses_the_whole_card(also):
+    """The list comes back from the browser like the rest of the args."""
+    args = rec.draft_args(rec.extract_by_rules(CHECKUP, now=NOW))
+    assert rec.validate_args({**args, "also": also}, now=NOW) is None
+
+
+def test_only_a_growth_card_may_carry_other_measurements():
+    feed = rec.draft_args(rec.extract_by_rules("se ha tomado 150 ml", now=NOW))
+    assert rec.validate_args({**feed, "also": [{"kind": "head", "value": 43, "unit": "cm"}]},
+                             now=NOW) is None
+    note = {"kind": "note", "value": None, "unit": None, "text": "x",
+            "observed_at": NOW.isoformat(), "also": [{"kind": "head", "value": 43, "unit": "cm"}]}
+    assert rec.validate_args(note, now=NOW) is None
+
+
+def test_two_values_of_one_kind_are_never_split_between_a_card_and_its_list():
+    """«Mide 68 cm y ayer medía 67»: yesterday is a day of its own, and which
+    length goes with which day is hers to say. It was "Talla: 68 cm, ayer"."""
+    draft = rec.extract_by_rules("mide 68 cm y ayer medía 67 cm", now=NOW)
+    assert (draft.kind, draft.value, draft.also) == ("note", None, ())
+    # With no second day the first length stands, and the repeated kind is not
+    # added to the card a second time.
+    twice = rec.extract_by_rules("pesa 7,2 kg, mide 68 cm, bueno, mide 69 cm", now=NOW)
+    assert (twice.kind, twice.value, twice.also) == ("weight", 7.2, ())
+
+
+def test_everything_she_measured_at_birth_in_one_line_sits_on_her_birthday():
+    draft = rec.extract_by_rules(
+        "al nacer pesó 3250 g, midió 50 cm y perímetro craneal 34,5 cm", now=NOW, born=BORN_JULY)
+    assert (draft.kind, draft.value) == ("weight", 3.25)
+    assert draft.also == (("length", 50.0, "cm"), ("head", 34.5, "cm"))
+    assert draft.observed_at.date() == BORN_JULY and draft.timed is False
+    assert rec.summary(draft, locale="es", now=NOW) == (
+        "Peso: 3,25 kg · Talla: 50 cm · Perímetro craneal: 34,5 cm, el 10/07")
+    french = rec.summary(draft, locale="fr", now=NOW)
+    assert "Taille" in french and "Périmètre crânien" in french and french.endswith("le 10/07")
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("talla 68 cm, PC 43", True),
+    ("perímetro craneal 43 cm", True),
+    ("pesa 7 kg", False),        # the route's own «pesa 7 kg» rule reads this one
+    ("usa la talla 68", False),
+    ("¿cuánto mide?", False),
+])
+def test_the_route_is_told_when_a_line_states_a_length_or_a_head(text, expected):
+    assert rec.growth_reading(text) is expected

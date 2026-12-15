@@ -5,7 +5,7 @@ from uuid import UUID as PyUUID
 
 from sqlalchemy import (
     BigInteger, Boolean, Column, CheckConstraint, Computed, Date, DateTime, Float, ForeignKey,
-    Index, Integer, LargeBinary, String, Text, text
+    Index, Integer, LargeBinary, SmallInteger, String, Text, text
 )
 from sqlalchemy.dialects.postgresql import UUID, JSONB, TSVECTOR
 from sqlalchemy.orm import Mapped, deferred, mapped_column, relationship
@@ -428,6 +428,12 @@ class EvidenceChunk(Base):
 # ============================================================================
 
 
+#: Weeks of pregnancy a birth can have had (migration 0030): 22 is the edge of
+#: viability, 44 is past any pregnancy carried to its end.
+GESTATIONAL_WEEKS_MIN = 22
+GESTATIONAL_WEEKS_MAX = 44
+
+
 class Profile(Base):
     __tablename__ = "profiles"
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -441,6 +447,9 @@ class Profile(Base):
     relationship = Column(String(64), nullable=False, server_default=text("'self'"))
     date_of_birth = Column(Date)
     sex = Column(String(8))
+    #: Completed weeks of pregnancy at birth (migration 0030). Under 37 the
+    #: child's growth is read at her corrected age (agent/pediatrics.growth_age).
+    gestational_weeks = Column(SmallInteger)
     is_default = Column(Boolean, nullable=False, server_default=text("false"))
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     deleted_at = Column(DateTime(timezone=True))
@@ -450,17 +459,25 @@ class Profile(Base):
             "relationship IN ('self', 'child', 'parent', 'spouse', 'sibling', 'other')",
             name="ck_profiles_relationship",
         ),
+        CheckConstraint(
+            "gestational_weeks IS NULL OR gestational_weeks BETWEEN "
+            f"{GESTATIONAL_WEEKS_MIN} AND {GESTATIONAL_WEEKS_MAX}",
+            name="ck_profiles_gestational_weeks",
+        ),
     )
 
 
 
-#: Kinds and sources of `observations` (migration 0023). The CHECK constraints
-#: there and these tuples must match; services/observations re-exports them.
+#: Kinds and sources of `observations` (migrations 0023 and 0030). The CHECK
+#: constraints there and these tuples must match; services/observations
+#: re-exports them. `length` and `head` (cm) came with 0030, and so did the
+#: source `profile`: what she filled in on her child's sign-up form (the
+#: measurements at birth), stored as notes of the day she was born.
 OBSERVATION_KINDS = (
-    "temperature", "feed", "sleep", "stool", "nappy", "weight",
+    "temperature", "feed", "sleep", "stool", "nappy", "weight", "length", "head",
     "symptom", "medication", "vaccine", "note",
 )
-OBSERVATION_SOURCES = ("agent", "chat", "telegram")
+OBSERVATION_SOURCES = ("agent", "chat", "telegram", "profile")
 
 
 class Observation(Base):
