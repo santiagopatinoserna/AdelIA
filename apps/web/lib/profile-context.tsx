@@ -1,5 +1,6 @@
 "use client";
-import { createContext, useContext, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useMemo, useState } from "react";
+import { enrichment } from "@/lib/api-client-browser";
 import type { Profile } from "@/lib/enrichment-types";
 
 type Ctx = { profiles: Profile[]; activeId: string | null; setActiveId: (id: string) => void };
@@ -25,10 +26,20 @@ export function ProfileProvider({
   children: React.ReactNode;
   initialProfiles: Profile[];
 }) {
-  const [activeId, setActiveId] = useState<string | null>(() => {
+  const [activeId, setActive] = useState<string | null>(() => {
     const def = initialProfiles.find((p) => p.is_default) ?? initialProfiles[0];
     return def ? def.id : null;
   });
+  // Her pick is also stored as the account's default child, here and not in
+  // each control that switches. Historial and "Hoy" are drawn on the server
+  // for the default child, and only the home's chips stored it: a visit
+  // recorded for Leo from the recorder's own selector was then missing from
+  // the Historial she opened next, which was still Nora's. Called from her
+  // taps only, never on mount (see below).
+  const setActiveId = useCallback((id: string) => {
+    setActive(id);
+    enrichment.setDefaultProfile(id).catch(() => {});
+  }, []);
   return (
     <ProfileCtx.Provider value={{ profiles: initialProfiles, activeId, setActiveId }}>
       {children}

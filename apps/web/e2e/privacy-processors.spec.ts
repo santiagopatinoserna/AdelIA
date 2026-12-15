@@ -9,6 +9,8 @@ import { expect, test } from "@playwright/test";
 // before it leaves the server (docs/BACKUPS.md), and is declared all the same.
 // The catalogs are also checked by apps/api/tests/test_privacy_policy.py; this test reads
 // the page a person actually sees, in the three languages.
+// `stale` ends at the word, not at a full stop: with the stop a stale count in the
+// middle of a sentence ("estos seis encargados") passed.
 
 const EXPECTED: Record<
   string,
@@ -16,21 +18,21 @@ const EXPECTED: Record<
 > = {
   es: {
     closing: /Ningún dato va más allá de estos siete\./,
-    stale: /estos (cuatro|cinco|seis)\./,
+    stale: /estos (cuatro|cinco|seis)\b/,
     role: /Cloudflare \(Cloudflare, Inc\., EE\. UU\.\) termina el cifrado TLS de adelia\.godi\.ai/,
     anthropic: /Ese procesamiento se hace fuera de la UE/,
     github: /GitHub guarda archivos que no puede leer/,
   },
   en: {
     closing: /Nothing goes further than these seven\./,
-    stale: /these (four|five|six)\./,
+    stale: /these (four|five|six)\b/,
     role: /Cloudflare \(Cloudflare, Inc\., USA\) terminates the TLS encryption for adelia\.godi\.ai/,
     anthropic: /That processing happens outside the EU/,
     github: /GitHub stores files it cannot read/,
   },
   fr: {
     closing: /Aucune donnée ne va plus loin que ces sept-là\./,
-    stale: /ces (quatre|cinq|six)-là/,
+    stale: /ces (quatre|cinq|six)\b/,
     role: /Cloudflare \(Cloudflare, Inc\., États-Unis\) termine le chiffrement TLS du domaine adelia\.godi\.ai/,
     anthropic: /Ce traitement a lieu hors de l’UE/,
     github: /GitHub garde des fichiers qu’il ne peut pas lire/,

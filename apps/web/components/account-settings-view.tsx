@@ -11,6 +11,7 @@ import { InstallSettingsEntry } from "@/components/install-prompt";
 import { LocaleSwitcher } from "@/components/locale-switcher";
 import { Link } from "@/lib/navigation";
 import type { BillingStatus } from "@/lib/api-endpoints";
+import { draftClear } from "@/lib/consulta-draft";
 import { formatInstant } from "@/lib/dates";
 
 export function AccountSettingsView({
@@ -52,6 +53,10 @@ export function AccountSettingsView({
     try {
       const res = await fetch("/api/backend/users/me", { method: "DELETE" });
       if (res.status !== 204) throw new Error(`HTTP ${res.status}`);
+      // A visit recorded and not yet uploaded lives in this browser (IndexedDB).
+      // The account is gone: its audio must not stay on a shared computer until
+      // somebody opens the recorder again (draftClear never throws).
+      await draftClear();
       // Her language, not the bare root: "/" lands on the browser's locale.
       await signOut({ callbackUrl: `/${locale}` });
     } catch (e) {

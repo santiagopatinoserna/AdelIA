@@ -48,11 +48,16 @@ notify() {
 # The offsite backup (docs/BACKUPS.md), at most once an hour: the newest backup on
 # GitHub must be younger than 30 h. One alert when it goes stale and one when a
 # fresh one appears, like the outage alerts. Skipped without ADELIA_BACKUP_REPO (set
-# in the plist). Exit code 2 means GitHub could not be asked (no network, gh logged
-# out): not an alert, the next hour asks again.
+# in the plist). Any other exit code means GitHub could not be asked (2: no network,
+# gh logged out, its token expired; 127: python3 or gh missing from launchd's PATH).
+# One such hour is not an alert, the next hour asks again. Six in a row are: until
+# the review of 2026-12-14 this branch stayed silent for good, so a check that had
+# died said nothing on the day the backups stopped. It repeats every six checks
+# while it lasts, because the first message may be the one the same outage ate.
 backup_check() {
   [[ -n "${ADELIA_BACKUP_REPO:-}" ]] || return 0
   local checked="${STATE_DIR}/backup_checked" state="${STATE_DIR}/backup" now out rc
+  local unknown="${STATE_DIR}/backup_unknown" blind
   now=$(date +%s)
   (( now - $(cat "${checked}" 2>/dev/null || echo 0) < 3600 )) && return 0
   echo "${now}" > "${checked}"
@@ -64,6 +69,16 @@ backup_check() {
   elif [[ ${rc} -eq 0 && "$(cat "${state}" 2>/dev/null)" == "alerted" ]]; then
     echo ok > "${state}"
     notify "🟢 Copias de seguridad de AdelIA al día (${out})."
+  fi
+  if [[ ${rc} -eq 0 || ${rc} -eq 1 ]]; then
+    rm -f "${unknown}"
+  else
+    blind=$(( $(cat "${unknown}" 2>/dev/null || echo 0) + 1 ))
+    echo "${blind}" > "${unknown}"
+    if (( blind % 6 == 0 )); then
+      notify "🟠 Copia de seguridad de AdelIA: ${blind} comprobaciones seguidas sin poder \
+preguntar a GitHub (código ${rc}). No sé si hay copias. ${out}"
+    fi
   fi
   return 0
 }

@@ -48,7 +48,11 @@ from adelia.services.scope import Scope
 
 router = APIRouter(prefix="/history", tags=["history"])
 
-MONTH_PATTERN = r"^\d{4}-(0[1-9]|1[0-2])$"
+#: A month of this century or the last. Any four digits used to pass, and
+#: `0000-01` or `9999-12` then raised in `_bounds` (datetime has no year 0 and
+#: none after 9999): a 500, which the page turned into the first-run welcome
+#: for a mother with a record.
+MONTH_PATTERN = r"^(19|20)\d{2}-(0[1-9]|1[0-2])$"
 #: A ceiling per month and kind, not a page: ten feeds a day for 31 days is 310.
 MONTH_CAP = 2000
 #: What a document row shows (components/document-card): a title, an icon, a

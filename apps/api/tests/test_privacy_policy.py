@@ -67,10 +67,13 @@ GITHUB_ROLE = {
            "clauses contractuelles types"],
 }
 #: The retention promise for backups: how long, and never the consultation audio.
+#: The whole clause about the audio, not its three words: "audio de las
+#: consultas" was in this section before any backup existed, so the bare term
+#: passed with the promise deleted.
 BACKUP_RETENTION = {
-    "es": ["copia de seguridad", "30 días", "audio de las consultas"],
-    "en": ["backup", "30 days", "consultation audio"],
-    "fr": ["sauvegarde", "30 jours", "audio des consultations"],
+    "es": ["copia de seguridad", "30 días", "ninguna lleva el audio de las consultas"],
+    "en": ["backup", "30 days", "none of them holds consultation audio"],
+    "fr": ["sauvegarde", "30 jours", "aucune ne contient l’audio des consultations"],
 }
 #: The sentence /profesionales carried while every model ran in the EU. With the
 #: consultation summary and extraction on Claude it is false, so it must be gone.
@@ -194,9 +197,14 @@ def test_the_dpia_declares_anthropic_and_dates_the_change():
 def test_the_dpia_dates_the_offsite_backup_and_keeps_the_audio_out_of_it():
     updates = DPIA.read_text(encoding="utf-8").split(
         "## 7. Actualizaciones posteriores al cierre")[-1]
-    entry = updates[updates.index("2026-11-24"):]
-    assert "GitHub" in entry and "age" in entry
-    assert "audio" in entry and "no" in entry
+    # The row of the backup itself. The slice from the first 2026-11-24 to the end
+    # of the file held three rows, and `"no" in entry` is true of any Spanish
+    # text: the check passed with the sentence turned into its opposite.
+    (row,) = [line for line in updates.splitlines() if "adelia_backup.py" in line]
+    assert row.startswith("| 2026-11-24 |") and "GitHub" in row
+    assert re.search(r"cifrados con age\b", row)
+    assert "El audio de las consultas y las notas de voz no entran nunca en la copia" in row
+    assert "excluye todo blob con tombstone y todo documento `source=consulta`" in row
 
 
 @pytest.mark.parametrize("locale", LOCALES)

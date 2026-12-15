@@ -164,6 +164,21 @@ export function AgentCanvas({
     return [...kept, ...suggested.filter((c) => !turnCardIds.current.has(c.id))];
   };
 
+  // A chart belongs to the answer it came with. It used to stay at the foot
+  // of the thread for the rest of the visit: last week's feeds under the
+  // answer about a fever, under the empty panel after "Nueva conversación",
+  // and under her other child's name after a switch. The next turn and a new
+  // conversation take it away; the child it was drawn for is kept with it, so
+  // it is never shown under another one (the filter is in the render below,
+  // not an effect: nothing to set when she switches).
+  const trendChild = useRef(new Map<string, string | null>());
+  function dropTrends() {
+    if (trendChild.current.size === 0) return;
+    trendChild.current.forEach((_, id) => turnCardIds.current.delete(id));
+    trendChild.current.clear();
+    setCards((p) => p.filter((c) => c.type !== "trend"));
+  }
+
   useEffect(() => {
     let alive = true;
     getSuggestions(activeId, locale).then((c) => { if (alive) setCards(withSuggestions(c)); }).catch(() => {});
@@ -193,6 +208,7 @@ export function AgentCanvas({
     abortRef.current = controller;
     setBusy(true);
     setWaitStage(null);
+    dropTrends();
     // A failed exchange is not history: neither the error sentence nor the
     // question it failed on (that one is being sent again, or was abandoned).
     const history = body.message
@@ -242,6 +258,7 @@ export function AgentCanvas({
             if (last?.role === "assistant") n[n.length - 1] = { ...last, content: last.content + ev.content }; return n; });
         } else if (ev.type === "card") {
           turnCardIds.current.add(ev.card.id);
+          if (ev.card.type === "trend") trendChild.current.set(ev.card.id, activeId);
           setCards((p) => [ev.card, ...p.filter((c) => c.id !== ev.card.id)]);
           if (ev.card.type === "clarify") {
             const pl = ev.card.payload as { question: string; questions?: { question: string }[] };
@@ -350,7 +367,11 @@ export function AgentCanvas({
 
   // The cards of the turn (a record to confirm, a question with buttons) sit
   // in the thread; the API's standing suggestions only under "Más".
-  const turnCards = cards.filter((c) => turnCardIds.current.has(c.id));
+  const turnCards = cards.filter(
+    (c) =>
+      turnCardIds.current.has(c.id) &&
+      (c.type !== "trend" || trendChild.current.get(c.id) === activeId),
+  );
   const suggestions = cards.filter((c) => !turnCardIds.current.has(c.id));
 
   return (
@@ -402,7 +423,7 @@ export function AgentCanvas({
               type="button"
               data-testid="new-conversation"
               disabled={busy}
-              onClick={() => { threadRef.current = null; setMessages([]); }}
+              onClick={() => { threadRef.current = null; setMessages([]); dropTrends(); }}
               className="ad-btn ad-btn-ghost min-h-[44px] px-3.5 text-sm"
             >
               {tg("newConversation")}

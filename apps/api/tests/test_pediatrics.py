@@ -1,14 +1,19 @@
 import json
+from datetime import date
 from pathlib import Path
 
 import pytest
 
 from adelia.agent.pediatrics import (
+    ABOVE_P97,
+    BELOW_P3,
     SUPPORTED_COUNTRIES,
     calendar_meta,
     doses_recorded,
     due_vaccines,
     growth_percentile,
+    months_between,
+    percentile_label,
     resolve_country,
     vaccine_status,
 )
@@ -46,6 +51,60 @@ def test_the_growth_table_is_whos_month_by_month_from_birth_to_two_years():
     assert data["height"]["F"][24]["p50"] == 86.4  # length lying down, as until 2 years
     # Every month now has an answer.
     assert growth_percentile(metric="weight", value=6.4, age_months=4, sex="F") == 50
+
+
+def test_every_line_of_the_growth_table_rises_with_age():
+    """96 of the 100 rows were checked only inside themselves (P3 < P15 < ...). A
+    typo in one cell (5.1 for 6.1) passes that and bends one line downwards."""
+    data = json.loads((Path(__file__).parents[1] / "adelia" / "agent" / "data"
+                       / "who_growth.json").read_text(encoding="utf-8"))
+    for metric in (m for m in data if not m.startswith("_")):
+        for sex in ("M", "F"):
+            rows = data[metric][sex]
+            for key in ("p3", "p15", "p50", "p85", "p97"):
+                values = [r[key] for r in rows]
+                assert values == sorted(values) and len(set(values)) > 20, (metric, sex, key)
+
+
+def test_the_percentile_is_read_at_her_exact_age_not_at_the_month_she_completed():
+    """A girl born at 3,2 kg who weighs 3,3 kg at 29 days. Read against the row of
+    the month she had completed (0), 3,3 kg was "percentile 57", up from 50 at
+    birth; a day later, against row 1, it was 6. A baby who is not gaining must
+    not read as climbing: the lines are followed between the two rows."""
+    at_birth = growth_percentile(metric="weight", value=3.2, age_months=0, sex="F")
+    at_29_days = growth_percentile(metric="weight", value=3.3, age_months=29 / 30.4375, sex="F")
+    at_one_month = growth_percentile(metric="weight", value=3.3, age_months=1, sex="F")
+    assert at_birth == 50
+    assert at_29_days < 15 and abs(at_29_days - at_one_month) <= 6
+    # Halfway between two rows the median is halfway between their medians.
+    half = (3.2 + 4.2) / 2
+    assert growth_percentile(metric="weight", value=half, age_months=0.5, sex="F") == 50
+    # A whole month reads its own row, as before.
+    assert growth_percentile(metric="weight", value=6.4, age_months=4.0, sex="F") == 50
+    # A few days past the last row still read that row; a month past it, nothing.
+    assert growth_percentile(metric="weight", value=12.2, age_months=24.3, sex="M") == 50
+    assert growth_percentile(metric="weight", value=12.2, age_months=25, sex="M") is None
+    assert growth_percentile(metric="weight", value=3.3, age_months=-0.1, sex="M") is None
+
+
+def test_outside_the_tables_lines_it_says_below_or_above_never_3_or_97():
+    """1,9 kg at birth is under P3 (2,4 for girls), not "percentile 3": the clamp
+    made a baby off the chart read like one sitting on its lowest line."""
+    below = growth_percentile(metric="weight", value=1.9, age_months=0, sex="F")
+    above = growth_percentile(metric="weight", value=5.0, age_months=0, sex="F")
+    assert (below, above) == (BELOW_P3, ABOVE_P97)
+    assert (percentile_label(below), percentile_label(above)) == ("<3", ">97")
+    # On the line is on the line.
+    assert growth_percentile(metric="weight", value=2.4, age_months=0, sex="F") == 3
+    assert growth_percentile(metric="weight", value=4.2, age_months=0, sex="F") == 97
+    assert percentile_label(3) == "3" and percentile_label(50) == "50"
+
+
+def test_months_between_counts_whos_months():
+    assert months_between(date(2026, 6, 14), date(2026, 6, 14)) == 0
+    assert round(months_between(date(2026, 6, 14), date(2026, 7, 13)), 2) == 0.95
+    # 31 December to 28 February is two months to her, not one completed month.
+    assert round(months_between(date(2025, 12, 31), date(2026, 2, 28)), 1) == 1.9
 
 
 def test_due_vaccines_returns_list():

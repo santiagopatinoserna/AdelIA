@@ -34,6 +34,7 @@ from __future__ import annotations
 import json
 import unicodedata
 from dataclasses import dataclass
+from datetime import date
 from functools import lru_cache
 from pathlib import Path
 from typing import Iterable
@@ -79,20 +80,75 @@ def calendar_meta(country: str) -> dict:
 # maps a percentile band edge to its numeric percentile
 _BANDS = [("p3", 3), ("p15", 15), ("p50", 50), ("p85", 85), ("p97", 97)]
 
+#: What `growth_percentile` returns outside the table's outer lines. The table
+#: stops at P3 and P97, so beyond them the honest answer is "below 3" or "above
+#: 97", not a number: a 1,9 kg newborn used to read "percentil 3", the same as a
+#: baby sitting on the line. Never print these: `percentile_label` words them.
+BELOW_P3 = 2
+ABOVE_P97 = 98
+#: WHO's month (Child Growth Standards, 2006): 30.4375 days.
+DAYS_PER_MONTH = 30.4375
 
-def growth_percentile(*, metric: str, value: float, age_months: int, sex: str) -> int | None:
+
+def months_between(born: date, day: date) -> float:
+    """Age on `day` in WHO months, with its fraction."""
+    return (day - born).days / DAYS_PER_MONTH
+
+
+def percentile_label(p: int) -> str:
+    """A percentile as it is said: 50, or <3 and >97 outside the table."""
+    if p <= BELOW_P3:
+        return "<3"
+    if p >= ABOVE_P97:
+        return ">97"
+    return str(p)
+
+
+def _edges_at(table: list[dict], age_months: float) -> list[tuple[float, int]] | None:
+    """The five lines of the table at an exact age, or None outside 0-24 months.
+
+    Between two monthly rows each line is interpolated by age. Until 2026-12-14
+    the row was the month already completed: at 29 days a baby was read against
+    the newborn row, so a girl who had gained 100 g in her first month went
+    "from percentile 50 to 57" on the 29th day and to 6 on the 30th. A baby not
+    gaining read as climbing. WHO's lines are smooth curves, and a straight line
+    between two of its monthly points is off by far less than a whole month.
+    """
+    rows = {r["age_months"]: r for r in table}
+    if age_months < 0:
+        return None
+    lo = int(age_months)
+    low = rows.get(lo)
+    if low is None:
+        return None
+    frac = age_months - lo
+    if frac <= 0:
+        return [(low[k], p) for k, p in _BANDS]
+    high = rows.get(lo + 1)
+    if high is None:
+        # The days after the last row (24 months and a few days): that row, as
+        # before. There is no next line to lean towards.
+        return [(low[k], p) for k, p in _BANDS]
+    return [(low[k] + frac * (high[k] - low[k]), p) for k, p in _BANDS]
+
+
+def growth_percentile(*, metric: str, value: float, age_months: float, sex: str) -> int | None:
+    """WHO percentile of a measurement at an age in months (a fraction is fine).
+
+    3 to 97 on or between the table's lines, BELOW_P3 or ABOVE_P97 outside them,
+    None when the table has no answer (unknown metric or sex, age outside 0-24).
+    """
     table = _growth().get(metric, {}).get(sex)
     if not table:
         return None
-    row = next((r for r in table if r["age_months"] == age_months), None)
-    if row is None:
+    edges = _edges_at(table, float(age_months))
+    if edges is None:
         return None
+    if value < edges[0][0]:
+        return BELOW_P3
+    if value > edges[-1][0]:
+        return ABOVE_P97
     # piecewise-linear interpolation across the known band edges
-    edges = [(row[k], p) for k, p in _BANDS]
-    if value <= edges[0][0]:
-        return edges[0][1]
-    if value >= edges[-1][0]:
-        return edges[-1][1]
     for (v_lo, p_lo), (v_hi, p_hi) in zip(edges, edges[1:]):
         if v_lo <= value <= v_hi:
             frac = (value - v_lo) / (v_hi - v_lo) if v_hi != v_lo else 0.0

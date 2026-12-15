@@ -34,7 +34,11 @@ async function signedIn(browser: Browser, tag: string) {
     `e2e-original-${tag}-${Date.now()}@adelia.test`,
   );
   const profileId = await seedProfile(userId, { displayName: "Lucía", dateOfBirth: isoMonthsAgo(5) });
-  const context = await browser.newContext({ viewport: PHONE });
+  // Reduced motion: axe reads the page whole below, and a card caught halfway
+  // through its fade-in (ad-rise) has text at partial opacity, which axe counts
+  // as a contrast failure now and then. The other specs that audit a page set
+  // it too (notes-trend, panel-clean).
+  const context = await browser.newContext({ viewport: PHONE, reducedMotion: "reduce" });
   await context.addCookies([cookie]);
   return { context, page: await context.newPage(), userId, profileId };
 }

@@ -121,39 +121,71 @@ _VOMIT = re.compile(r"\b(?:vomitado|vomita|vomited|threw up|vomi)\b")
 _SPOONS = re.compile(r"(\d{1,2})\s*(?:cucharadas?|cucharaditas?|spoons?|spoonfuls?|cuilleres?)\b")
 
 # Time of day: "a las 5 de la tarde", "a las 22", "at 4 pm", "a 16h".
+# A bare "a <n>" is an hour only with its "h" or its minutes («à 16h», «a 16:30»)
+# and never the end of a range («de 3 a 4 h»): «ha subido a 7 kg» was stored at
+# 07:00 and «de 3 a 4 biberones» at 04:00 (review of the stack, 2026-12-14). And
+# no hour is followed by a decimal or a unit of its own: "she is at 7.5 kg" is a
+# weight.
 _CLOCK = re.compile(
-    r"\b(?:a las|a la|at|a)\s+(\d{1,2})(?:(?::|\.|h\s*)(\d{2}))?\s*h?\b"
+    r"\b(?:a las|a la|at|(?<!de \d )(?<!de \d\d )a(?=\s+\d{1,2}(?::\d{2}|\s*h(?:\s*\d{2})?\b)))"
+    r"\s+(\d{1,2})(?:(?::|\.|h\s*)(\d{2}))?\s*h?\b(?![.,]\d)(?!\s*(?:kg|kilos?|ml|cc|mg)\b)"
     r"(?:\s*(de la tarde|de la noche|de la madrugada|de la manana|pm|am|du soir|du matin|"
     r"de l'apres-midi))?"
 )
 _LATER_HALF = {"de la tarde", "de la noche", "pm", "du soir", "de l'apres-midi"}
+#: Said after a 12, these make it midnight: «a las 12 de la noche» is 00:00, not noon.
+_MIDNIGHT = {"de la noche", "de la madrugada", "am"}
 _YESTERDAY = re.compile(r"\b(?:ayer|yesterday|hier)\b")
+_TODAY = re.compile(r"\b(?:hoy|today|aujourd'hui)\b")
 
 
-def _when(n: str, now: datetime) -> datetime:
-    """The moment she means, in `now`'s time zone. Defaults to now."""
-    day = now - timedelta(days=1) if _YESTERDAY.search(n) else now
-    m = _CLOCK.search(n)
-    if m is None:
-        return day
-    hour, minute = int(m.group(1)), int(m.group(2) or 0)
+def _hour_said(m: re.Match) -> tuple[int, int, str | None] | None:
+    """(hour, minute, period) of a `_CLOCK` match, as written on a 24 h clock.
+
+    Twelve is where the two halves of the day meet: «12 de la noche», «12 de la
+    madrugada» and «12 am» are 00:00. Until 2026-12-14 they were read as 12:00,
+    so a feed at midnight was stored at noon (of the day before, when she wrote
+    it in the morning)."""
+    hour, minute, period = int(m.group(1)), int(m.group(2) or 0), m.group(3)
     if hour > 23 or minute > 59:
-        return day
-    period = m.group(3)
-    if period in _LATER_HALF and hour < 12:
+        return None
+    if hour == 12 and period in _MIDNIGHT:
+        hour = 0
+    elif period in _LATER_HALF and hour < 12:
         hour += 12
+    return hour, minute, period
+
+
+def _when(n: str, now: datetime) -> tuple[datetime, bool]:
+    """(when, timed): the moment she means, in `now`'s time zone. Defaults to now.
+
+    «Ayer» with no hour is yesterday and nothing more: stored at midday and read
+    as the day alone, like any day she names. It used to take the minute she was
+    writing at («ayer pesó 6,2 kg» at 15:37 read back as "ayer a las 15:37"), an
+    hour she never said."""
+    yesterday = _YESTERDAY.search(n) is not None
+    day = now - timedelta(days=1) if yesterday else now
+    m = _CLOCK.search(n)
+    clock = _hour_said(m) if m is not None else None
+    if clock is None:
+        if yesterday:
+            return datetime.combine(day.date(), MIDDAY, tzinfo=now.tzinfo), False
+        return now, True
+    hour, minute, period = clock
     candidate = day.replace(hour=hour, minute=minute, second=0, microsecond=0)
-    if period is not None or day is not now:
+    if period is not None or yesterday:
         # Said with a period, or about yesterday: the hour as written.
-        return candidate if candidate <= now + MAX_AHEAD else candidate - timedelta(days=1)
+        at = candidate if candidate <= now + MAX_AHEAD else candidate - timedelta(days=1)
+        return at, True
     # Today with a bare hour: "a las 4" at six in the evening is 16:00. Take
     # the latest of h and h+12 that has already happened; if neither has,
-    # she means yesterday (a dose "a las 22" noted the next morning).
+    # she means yesterday (a dose "a las 22" noted the next morning). An hour
+    # written as 0 is midnight and nothing else: «a las 00:30» is never 12:30.
     options = [candidate]
-    if hour < 12:
+    if 0 < hour < 12:
         options.append(candidate.replace(hour=hour + 12))
     past = [o for o in options if o <= now + MAX_AHEAD]
-    return max(past) if past else max(options) - timedelta(days=1)
+    return (max(past) if past else max(options) - timedelta(days=1)), True
 
 
 # --- the day she names --------------------------------------------------------------
@@ -201,11 +233,19 @@ _AT_BIRTH = re.compile(
 )
 # An age, so a day after birth: "a los 2 meses", "con 4 meses", "at 2 months", "à 2 mois".
 # "con" only with months («con 2 días de fiebre» is how long, not when), and never
-# "il a 2 mois": he IS two months old, which is today.
+# "il a 2 mois": he IS two months old, which is today. Nor the "a 3 jours" inside
+# «il y a 3 jours qu'elle a 38,5», which `_AGO` leaves alone as a duration.
 _AT_AGE = re.compile(
-    rf"\b(?:a los|a las|at|(?<!il )(?<!elle )(?<!on )a)\s+{_COUNT}\s+{_UNIT}\b"
+    rf"\b(?:a los|a las|at|(?<!il )(?<!elle )(?<!on )(?<!il y )a)\s+{_COUNT}\s+{_UNIT}\b"
     rf"|\bcon\s+{_COUNT}\s+(mes(?:es)?)\b")
-_AGO = re.compile(rf"\b(?:hace|il y a)\s+{_COUNT}\s+{_UNIT}\b|\b{_COUNT}\s+{_UNIT}\s+ago\b")
+# How long, not when: «hace 3 días que tiene 38,5», «desde hace 3 días», «il y a 3
+# jours qu'elle a», "since 3 days ago". Read as dates, they put the fever she has
+# today on a day three days back (review of the stack, 2026-12-14).
+_AGO = re.compile(
+    rf"\b(?<!desde )(?:hace|il y a)\s+{_COUNT}\s+{_UNIT}\b(?!\s+qu(?:e\b|'))"
+    rf"|\b(?<!since ){_COUNT}\s+{_UNIT}\s+ago\b")
+#: «de 2 a 3 días»: the "a 3 días" of a range is no age.
+_RANGE_BEFORE = re.compile(rf"\bde\s+{_COUNT}\s+$")
 _TWO_DAYS_AGO = re.compile(
     r"\b(?:anteayer|antes de ayer|the day before yesterday|avant-hier|avant hier)\b")
 _DAY_MONTH = re.compile(
@@ -272,7 +312,8 @@ def _day_named(n: str, today: date, born: date | None) -> tuple[date, str] | _Ou
     if (m := _AGO.search(n)) is not None:
         count, unit = _pair(m)
         return found(_shift(today, -_count(count), unit), m)
-    if (m := _AT_AGE.search(n)) is not None:
+    m = next((m for m in _AT_AGE.finditer(n) if not _RANGE_BEFORE.search(n[:m.start()])), None)
+    if m is not None:
         count, unit = _pair(m)
         return found(_shift(born, _count(count), unit) if born else None, m)
     if (m := _TWO_DAYS_AGO.search(n)) is not None:
@@ -289,10 +330,20 @@ def _day_named(n: str, today: date, born: date | None) -> tuple[date, str] | _Ou
     return None
 
 
+def _known(born: date | None, now: datetime) -> date | None:
+    """A date of birth still to come (a typo, a pregnancy) is one we do not know:
+    with it as the floor every card was one the write could only refuse."""
+    return born if born is not None and born <= now.date() else None
+
+
 def _floor(now: datetime, born: date | None) -> datetime:
-    if born is None:
-        return now - MAX_AGE
-    return datetime.combine(born, time.min, tzinfo=now.tzinfo)
+    """The first moment this record holds: the day she was born, or a week back
+    when that is unknown. Midnight in both cases. The week used to be counted to
+    the minute, against notes stored at 12:00, so «hace una semana pesó 6,8 kg»
+    was a weight when written at 10:00 and a note with no number at 15:00."""
+    born = _known(born, now)
+    first = born if born is not None else now.date() - MAX_AGE
+    return datetime.combine(first, time.min, tzinfo=now.tzinfo)
 
 
 def _holds(at: datetime, now: datetime, born: date | None) -> bool:
@@ -304,31 +355,50 @@ def _holds(at: datetime, now: datetime, born: date | None) -> bool:
 def _clock_on(rest: str) -> tuple[int, int] | None:
     """The hour written in the line, as written ("a las 10 de la noche": 22:00)."""
     m = _CLOCK.search(rest)
-    if m is None:
-        return None
-    hour, minute = int(m.group(1)), int(m.group(2) or 0)
-    if hour > 23 or minute > 59:
-        return None
-    if m.group(3) in _LATER_HALF and hour < 12:
-        hour += 12
-    return hour, minute
+    clock = _hour_said(m) if m is not None else None
+    return clock[:2] if clock is not None else None
+
+
+def _another_day(rest: str, day: date, today: date, born: date | None) -> bool:
+    """Whether the line, beyond the day it names, points at a second one: «hoy»
+    or «ayer» when the day named is neither, or another date. `rest` is the line
+    without the words of the first day."""
+    if _TODAY.search(rest) and day != today:
+        return True
+    if _YESTERDAY.search(rest) and day != today - timedelta(days=1):
+        return True
+    return _day_named(rest, today, born) is not None
 
 
 def _moment(n: str, now: datetime, born: date | None) -> tuple[datetime, bool, bool] | _Out:
     """(when, timed, named): the moment the line means. `named` when she said the
-    day herself. OUT for a day this record cannot hold."""
+    day herself. OUT for a day this record cannot hold, and for a line that
+    names two days: «hoy ha pesado 7,2 kg, al nacer pesó 3,2 kg» put today's
+    7,2 kg on the day she was born, because the day and the value were each
+    read from their first mention (review of the stack, 2026-12-14)."""
+    born = _known(born, now)
     named = _day_named(n, now.date(), born)
     if named is None:
-        return _when(n, now), True, False
+        # A baby born today, «a las 22 ha tomado 30 ml» written at 09:05: the
+        # rules read yesterday at 22:00, before she was born, a card the write
+        # could only refuse. Checked here like a named day.
+        at, timed = _when(n, now)
+        return (at, timed, False) if _holds(at, now, born) else OUT
     if isinstance(named, _Out):
         return OUT
     day, rest = named
+    if _another_day(rest, day, now.date(), born):
+        return OUT
     clock = _clock_on(rest)
     if clock is not None:
         at, timed = datetime.combine(day, time(*clock), tzinfo=now.tzinfo), True
     else:
-        # Today named by its date before midday stays in the past.
-        at, timed = min(datetime.combine(day, MIDDAY, tzinfo=now.tzinfo), now), False
+        at, timed = datetime.combine(day, MIDDAY, tzinfo=now.tzinfo), False
+        if day == now.date():
+            # Today named by its date before midday stays in the past. Only today:
+            # this `min` used to pull every day still to come back to now, so «a
+            # los 12 meses pesó 9,5 kg» of a four-month-old was today's weight.
+            at = min(at, now)
     return (at, timed, True) if _holds(at, now, born) else OUT
 
 
@@ -362,19 +432,56 @@ def _reading(n: str, message: str) -> tuple[str, float, str] | None:
     return None
 
 
+#: The pattern that reads each kind of value, to tell when a line holds two.
+_READ_BY: dict[str, re.Pattern[str]] = {
+    "kg": _WEIGHT_KG, "ml": _FEED_ML, "h": _HOURS, "h_awake": _HOURS, "min": _MINUTES,
+    "spoon": _SPOONS,
+}
+_COUNTED_BY: dict[str, re.Pattern[str]] = {
+    "stool": _STOOL, "nappy": _NAPPY, "feed": _TIMES, "symptom": _TIMES,
+}
+# A number that can be a temperature and carries no other unit, as the guard reads
+# it (clinical/red_flags._TEMPERATURE_BARE), with or without its decimal.
+_TEMPERATURE_LIKE = re.compile(
+    r"(?<![\d,./])(?:3[4-9]|4[0-3])(?:[.,]\d)?(?![\d,./])"
+    r"(?!\s*(?:mes|month|mois|semana|week|semaine|dia|day|jour|ano|year|an\b|h\b|hora|hour|"
+    r"heure|min|cm|mm|kg|kilo|g\b|ml|cc|mg|l\b|%))")
+
+
+def _read_twice(n: str, kind: str, unit: str) -> bool:
+    """Whether the line holds a second value of the kind the rules just read."""
+    if kind == "temperature":
+        pattern = _TEMPERATURE_LIKE
+    elif kind == "medication":
+        pattern = _MEDICATION
+    elif unit == "count":
+        pattern = _COUNTED_BY[kind]
+    else:
+        pattern = _READ_BY[unit]
+    return len(pattern.findall(n)) > 1
+
+
 def extract_by_rules(message: str, *, now: datetime,
                      born: date | None = None) -> RecordDraft | None:
-    """One observation read without a model, or None when the rules cannot tell."""
+    """One observation read without a model, or None when the rules cannot tell.
+
+    A line with a day of its own and two values of one kind («ha pesado 7 kg,
+    hace 2 semanas pesaba 6,5 kg») keeps her words as a note with no number: the
+    rules read the first value and the first day, which is how today's 7 kg was
+    stored two weeks back (review of the stack, 2026-12-14). Which value goes
+    with which day is hers to say, one line each."""
     n = normalize(message)
     text = message.strip()[:MAX_TEXT]
     moment = _moment(n, now, born)
     if isinstance(moment, _Out):
         return RecordDraft("note", None, None, now, text)
-    at, timed, _ = moment
+    at, timed, named = moment
     reading = _reading(n, message)
     if reading is None:
         return None
     kind, value, unit = reading
+    if named and _read_twice(n, kind, unit):
+        return RecordDraft("note", None, None, now, text)
     if not _in_range(kind, value, unit):
         return None
     return RecordDraft(kind, value, unit, at, text, timed)
@@ -398,19 +505,19 @@ def _in_range(kind: str, value: float, unit: str | None) -> bool:
 
 _MODEL_PROMPT = """A parent writes ONE line to note something about their baby.
 Return a single JSON object and nothing else:
-{{"kind": "<one of {kinds}>", "value": <number or null>, "unit": "<one of {units} or null>",
-  "time": "<HH:MM 24h or null>", "day": "<today|yesterday>"}}
+{{"kind": "<one of {kinds}>", "value": <number or null>, "unit": "<one of {units} or null>"}}
 temperature in °C; feed in ml, min, count or spoon; sleep in h, min or h_awake;
 stool, nappy and symptom episodes as count; weight in kg; medication in ml or mg.
 If nothing fits, kind "note" with value null. Never explain. JSON only."""
 
 
 class _ModelRecord(BaseModel):
+    """What the model may say about a line: what it is and how much. Never when:
+    an answer that still carries "time" or "day" parses, and both are dropped."""
+
     kind: str
     value: float | None = None
     unit: str | None = None
-    time: str | None = None
-    day: str | None = None
 
 
 CompleteJson = Callable[..., Awaitable[str]]
@@ -429,19 +536,15 @@ async def extract_by_model(
         return None
     if data.kind not in OBSERVATION_KINDS:
         return None
-    # The day she named is read by the rules, the same way for every line: the
-    # model only says today or yesterday.
+    # The moment is read by the rules, the same way for every line, and never by
+    # the model. Until this fix the model was asked for "time" and "day" and its
+    # answer became `observed_at` whenever she had named no day: an hour she never
+    # wrote, stored on her child's record and drawn on the curve. With no day and
+    # no hour in her words the note is of now, and the card shows it before saving.
     moment = _moment(normalize(message), now, born)
     if isinstance(moment, _Out):
         return None
-    at, timed, named = moment
-    if not named:
-        day = now - timedelta(days=1) if data.day == "yesterday" else now
-        at, timed = day, True
-        if data.time and re.fullmatch(r"\d{1,2}:\d{2}", data.time):
-            hour, minute = (int(x) for x in data.time.split(":"))
-            if hour < 24 and minute < 60:
-                at = day.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    at, timed, _ = moment
     text = message.strip()[:MAX_TEXT]
     if data.value is None:
         if data.kind not in VALUELESS:

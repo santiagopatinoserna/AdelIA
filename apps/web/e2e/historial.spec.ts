@@ -4,6 +4,7 @@ import { expect, test, type Browser } from "@playwright/test";
 import { Pool } from "pg";
 
 import es from "../messages/es.json";
+import { waitHydrated } from "./utils/ask";
 import { seedProfile } from "./utils/seed";
 import { seedUserAndSessionCookie } from "./utils/session";
 
@@ -171,5 +172,112 @@ test("a note alone is a record: Historial shows it, not the first-run welcome", 
   await expect(main).not.toContainText(es.dashboard.welcomeTitle);
   // A single month needs no row of months.
   await expect(main.getByRole("navigation", { name: es.dashboard.monthsLabel })).toHaveCount(0);
+  await context.close();
+});
+
+// With a newborn as the default child the page was his alone: nothing noted
+// yet, so it greeted a mother of two as a first run and left no way to her
+// older child's record (review of #86, 2026-12-14).
+test("with two children Historial says whose it is and lets her change it", async ({ browser }) => {
+  const { context, page, userId } = await openAs(browser, "siblings");
+  const nora = await seedProfile(userId, { displayName: "Nora", dateOfBirth: BORN, isDefault: false });
+  const leo = await seedProfile(userId, { displayName: "Leo", dateOfBirth: ymd(new Date()) });
+  await noteAnHourAgo(userId, nora, "feed", 120, "ml");
+  await sql(
+    `INSERT INTO observations (user_id, profile_id, kind, value, unit, text, observed_at, timed, source)
+     VALUES ($1, $2, 'weight', 3.2, 'kg', 'al nacer pesó 3,2 kg',
+             ($3::date + time '12:00') AT TIME ZONE 'Europe/Madrid', false, 'agent')`,
+    [userId, nora, BORN],
+  );
+
+  await page.goto("/es/dashboard/overview");
+  const main = page.getByRole("main");
+  const title = main.getByRole("heading", { level: 1 });
+  // Leo's record, empty, and said so: not "Bienvenida a AdelIA".
+  await expect(title).toHaveText(es.dashboard.historyTitle.replace("{name}", "Leo"));
+  await expect(main).not.toContainText(es.dashboard.welcomeTitle);
+  await expect(main).toContainText(es.dashboard.monthEmpty);
+  await expect(main).not.toContainText("120 ml");
+  const children = main.getByRole("navigation", { name: es.dashboard.childrenLabel });
+  // In the order she added them, whoever the default is.
+  await expect(children.getByRole("link")).toHaveText(["Nora", "Leo"]);
+  await expect(children.getByRole("link", { name: "Leo" })).toHaveAttribute("aria-current", "page");
+  await expect(children.getByRole("link", { name: "Nora" })).not.toHaveAttribute("aria-current");
+
+  const pickNora = children.getByRole("link", { name: "Nora" });
+  await waitHydrated(pickNora);
+  await pickNora.click();
+  await expect(page).toHaveURL(new RegExp(`/es/dashboard/overview\\?profile=${nora}$`), NAVIGATION);
+  await expect(title).toHaveText(es.dashboard.historyTitle.replace("{name}", "Nora"));
+  await expect(main.getByRole("listitem").filter({ hasText: "Toma: 120 ml" })).toBeVisible();
+  await expect(children.getByRole("link")).toHaveText(["Nora", "Leo"]);
+  await expect(children.getByRole("link", { name: "Nora" })).toHaveAttribute("aria-current", "page");
+
+  // A month of hers stays hers.
+  const months = main.getByRole("navigation", { name: es.dashboard.monthsLabel });
+  await months.getByRole("link").last().click();
+  await expect(page).toHaveURL(
+    new RegExp(`/es/dashboard/overview\\?month=${BORN.slice(0, 7)}&profile=${nora}$`), NAVIGATION,
+  );
+  await expect(title).toHaveText(es.dashboard.historyTitle.replace("{name}", "Nora"));
+  await expect(main.getByRole("region", { name: dayTitle(BORN) }).getByRole("listitem"))
+    .toHaveText(["Peso: 3,2 kg"]);
+
+  // Her pick is the account's default child now: the plain address is Nora's.
+  const [row] = await sql(`SELECT id FROM profiles WHERE user_id = $1 AND is_default`, [userId]);
+  expect(row.id).toBe(nora);
+  expect(row.id).not.toBe(leo);
+  await page.goto("/es/dashboard/overview");
+  await expect(title).toHaveText(es.dashboard.historyTitle.replace("{name}", "Nora"));
+
+  // A child that is not hers, typed into the address, is no child at all.
+  await page.goto(`/es/dashboard/overview?profile=${randomUUID()}`);
+  await expect(page).toHaveURL(/\/es\/dashboard\/overview$/, NAVIGATION);
+  await expect(title).toHaveText(es.dashboard.historyTitle.replace("{name}", "Nora"));
+  await context.close();
+});
+
+// The page turned any failed read into "no record", and a mother with months
+// of notes was told "Bienvenida a AdelIA, sube tu primer informe" whenever the
+// API could not answer. Here the API refuses every call (the account's row is
+// gone while her session cookie is still good), and the page must say that
+// something failed, not that she has nothing.
+test("a record that cannot be read is an error, never the first-run welcome", async ({ browser }) => {
+  const { context, page, userId } = await openAs(browser, "unreadable");
+  const nora = await seedProfile(userId, { displayName: "Nora", dateOfBirth: BORN });
+  await noteAnHourAgo(userId, nora, "feed", 120, "ml");
+  await page.goto("/es/dashboard/overview");
+  await expect(page.getByRole("main").getByRole("listitem").filter({ hasText: "Toma: 120 ml" }))
+    .toBeVisible();
+
+  await sql(`DELETE FROM users WHERE id = $1`, [userId]);
+  await page.goto("/es/dashboard/overview");
+  await expect(page.getByRole("heading", { level: 1, name: es.common.errorTitle })).toBeVisible();
+  await expect(page.getByRole("button", { name: es.common.retry })).toBeVisible();
+  await expect(page.locator("body")).not.toContainText(es.dashboard.welcomeTitle);
+  await context.close();
+});
+
+// Her pick used to be stored by the home's chips only. A visit recorded for
+// Leo from the recorder's own selector was missing from the Historial she
+// opened next, which was still Nora's (review of #86, 2026-12-14).
+test("the child she picks in the recorder is the one Historial opens on", async ({ browser }) => {
+  const { context, page, userId } = await openAs(browser, "recorder-pick");
+  await seedProfile(userId, { displayName: "Nora", dateOfBirth: BORN });
+  const leo = await seedProfile(userId, { displayName: "Leo", dateOfBirth: BORN, isDefault: false });
+
+  await page.goto("/es/dashboard/consulta/grabar");
+  const whose = page.getByRole("combobox", { name: es.consulta.record.profileLabel });
+  await waitHydrated(whose);
+  await whose.selectOption({ label: "Leo" });
+  await expect
+    .poll(async () =>
+      (await sql(`SELECT id FROM profiles WHERE user_id = $1 AND is_default`, [userId]))[0]?.id)
+    .toBe(leo);
+
+  await page.goto("/es/dashboard/overview");
+  await expect(page.getByRole("main").getByRole("heading", { level: 1 })).toHaveText(
+    es.dashboard.historyTitle.replace("{name}", "Leo"),
+  );
   await context.close();
 });

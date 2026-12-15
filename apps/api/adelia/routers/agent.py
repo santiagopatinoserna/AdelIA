@@ -11,8 +11,10 @@ from sse_starlette.sse import EventSourceResponse
 from adelia import ratelimit
 from adelia.auth import get_current_user_id, require_active_subscription
 from adelia.agent.events import AgentEvent
-from adelia.agent.orchestrator import run_turn
+from adelia.agent.orchestrator import run_turn, turn_child
 from adelia.agent.suggestions import build_suggestions
+from adelia.db import AsyncSessionLocal
+from adelia.enrichment import profile_service
 from adelia.services import agent_thread, dismissals, usage
 
 logger = logging.getLogger(__name__)
@@ -146,6 +148,21 @@ async def post_turn(payload: AgentTurnRequest,
             )
     history = [m.model_dump() for m in payload.history] if payload.history else None
 
+    # The child of the turn must be a live profile of this account, checked here
+    # and not left to the turn. `run_turn` reads a profile that does not resolve
+    # as "no age known" and carried on with the id the browser sent: a note was
+    # then written under another account's child, or under a child she had just
+    # deleted in another tab (the chip stays until the layout reloads), and she
+    # saw "Anotado" for a line no Historial would show again. Same check, same
+    # opaque 404, as the upload route. The id is the card's when she is
+    # confirming one (orchestrator.turn_child): it comes back from the browser.
+    profile_id = turn_child(payload.profile_id, card_action)
+    if profile_id is not None:
+        async with AsyncSessionLocal() as db:
+            owned = await profile_service.get_profile(db, profile_id=profile_id, user_id=user_id)
+        if owned is None:
+            raise HTTPException(status_code=404, detail="Profile not found")
+
     # A guest's turns are counted apart from paying accounts' (services/usage).
     surface = await usage.surface_for_account(user_id, "agent")
 
@@ -163,7 +180,7 @@ async def post_turn(payload: AgentTurnRequest,
         answer: list[str] = []
         final: AgentEvent | None = None
         failed = False
-        async for event in run_turn(user_id=user_id, profile_id=payload.profile_id,
+        async for event in run_turn(user_id=user_id, profile_id=profile_id,
                                     message=payload.message, card_action=card_action,
                                     history=history, locale=payload.locale,
                                     clarification=clarification,
@@ -179,7 +196,7 @@ async def post_turn(payload: AgentTurnRequest,
             return
         try:
             stored = await agent_thread.record_turn(
-                user_id=user_id, thread_id=thread_id, profile_id=payload.profile_id,
+                user_id=user_id, thread_id=thread_id, profile_id=profile_id,
                 message=None if clarification or clarifications else payload.message,
                 answer="".join(answer),
                 citations=final.citations if final else [],

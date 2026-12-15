@@ -81,7 +81,56 @@ async def test_the_model_fills_what_the_rules_cannot_read():
     draft = await rec.extract_record("le ha salido un sarpullido en la tripa", locale="es",
                                      now=NOW, complete_json=_model)
     assert draft.kind == "symptom" and draft.value is None
-    assert draft.observed_at.astimezone(MADRID).hour == 10
+    # The model fills WHAT it is. Its 10:30 is in no word of hers: the note is of now.
+    assert draft.observed_at == NOW
+
+
+@pytest.mark.parametrize("answer", [
+    {"time": "03:15", "day": "yesterday"},
+    {"time": "23:59", "day": "today"},
+    {"time": "10:30"},
+    {"day": "yesterday"},
+    {"observed_at": "2024-01-01T08:00:00+01:00", "time": "08:00", "day": "2024-01-01"},
+])
+async def test_the_model_never_says_when(answer):
+    """`observed_at` comes from her words, read by the rules, or from the clock.
+    Until 2026-12-14 the model's "time" and "day" were stored whenever the line
+    named no day, so a note could land at an hour, or on a day, nobody wrote."""
+    async def _model(system, user, *, provider=None):
+        return json.dumps({"kind": "symptom", "value": None, "unit": None, **answer})
+
+    draft = await rec.extract_record("le ha salido un sarpullido en la tripa", locale="es",
+                                     now=NOW, complete_json=_model)
+    assert draft.kind == "symptom"
+    assert draft.observed_at == NOW and draft.timed
+
+
+async def test_the_hour_she_wrote_wins_over_the_models():
+    """The other half: when she does say when, the rules read it and the model's
+    opinion about the hour changes nothing."""
+    async def _model(system, user, *, provider=None):
+        return json.dumps({"kind": "symptom", "value": None, "unit": None, "time": "23:00",
+                           "day": "today"})
+
+    draft = await rec.extract_record("ayer a las 9 le salió un sarpullido en la tripa",
+                                     locale="es", now=NOW, complete_json=_model)
+    assert draft.kind == "symptom"
+    local = draft.observed_at.astimezone(MADRID)
+    assert (local.date(), local.hour, local.minute) == ((NOW - timedelta(days=1)).date(), 9, 0)
+
+
+async def test_the_model_is_not_asked_when():
+    """Asking for a field we refuse to store invites the next change to store it."""
+    seen = {}
+
+    async def _model(system, user, *, provider=None):
+        seen["system"] = system
+        return json.dumps({"kind": "note", "value": None, "unit": None})
+
+    await rec.extract_record("le ha salido un sarpullido en la tripa", locale="es", now=NOW,
+                             complete_json=_model)
+    assert '"kind"' in seen["system"]
+    assert '"time"' not in seen["system"] and '"day"' not in seen["system"]
 
 
 async def test_a_dead_model_still_keeps_the_line_as_a_note():
@@ -281,3 +330,222 @@ def test_with_her_date_of_birth_the_card_goes_back_to_birth_and_no_further():
     the_day_before = {**args, "observed_at": "2026-03-01T12:00:00+01:00"}
     assert rec.validate_args(the_day_before, now=NOW, born=BORN) is None
     assert rec.validate_args({**args, "timed": "no"}, now=NOW, born=BORN) is None
+
+
+# --- when, read by the rules (review of the stack, 2026-12-14) -------------------------
+# Each of these stored a real number at a moment she never said. A number at the
+# wrong day or hour lands on her child's curve; a line the rules cannot place keeps
+# her words as a note with no number, and she can say it again.
+
+
+@pytest.mark.parametrize("text", [
+    "a los 12 meses pesó 9,5 kg",        # she is seven months old: March 2027
+    "el 30/10/2026 pesó 7 kg",           # next Friday
+    "el 30 de octubre de 2026 pesó 7 kg",
+    "on 30 October 2026 she weighed 7 kg",
+    "el 25/12/26 a las 10 pesó 7 kg",
+])
+def test_a_day_still_to_come_keeps_her_words_and_no_number(text):
+    """A day with no hour is stored at midday, and that midday was capped at now so
+    that today named by its date stayed in the past. The cap caught every later day
+    too: «a los 12 meses pesó 9,5 kg» of a four-month-old was confirmed as today's
+    weight."""
+    draft = rec.extract_by_rules(text, now=NOW, born=BORN)
+    assert (draft.kind, draft.value, draft.unit) == ("note", None, None), text
+    assert draft.text == text and draft.observed_at == NOW
+
+
+@pytest.mark.parametrize("text", [
+    "hoy ha pesado 7,2 kg, al nacer pesó 3,2 kg",
+    "ha pesado 7 kg, hace 2 semanas pesaba 6,5 kg",
+    "al nacer pesó 3,2 kg y a los 2 meses 5,1 kg",
+    "al nacer pesó 3,2 kg, ayer tuvo 38",
+    "anteayer se tomó 150 ml por la mañana y 120 ml por la tarde",
+    "today she weighed 7.2 kg, at birth 3.2 kg",
+    "aujourd'hui elle pèse 7,2 kg, à la naissance 3,2 kg",
+])
+def test_two_days_or_two_values_in_a_dated_line_keep_her_words_and_no_number(text):
+    """The day and the value were each read from their first mention: «hoy ha
+    pesado 7,2 kg, al nacer pesó 3,2 kg» stored 7,2 kg on the day she was born,
+    and «ha pesado 7 kg, hace 2 semanas pesaba 6,5 kg» stored today's 7 kg two
+    weeks back. The rules cannot tell which value goes with which day."""
+    draft = rec.extract_by_rules(text, now=NOW, born=BORN)
+    assert draft is not None, text
+    assert (draft.kind, draft.value, draft.unit) == ("note", None, None), text
+    assert draft.text == text and draft.observed_at == NOW
+
+
+async def test_a_line_about_two_days_is_a_note_of_now_on_every_path():
+    """The model path and the note fallback read the moment with the same rule."""
+    async def _model(system, user, *, provider=None):
+        return json.dumps({"kind": "symptom", "value": None, "unit": None})
+
+    draft = await rec.extract_record("hoy está bien, al nacer estuvo en la incubadora",
+                                     locale="es", now=NOW, complete_json=_model, born=BORN)
+    assert draft.kind == "note" and draft.observed_at == NOW
+
+
+def test_today_said_twice_is_one_day():
+    draft = rec.extract_by_rules("hoy, 23 de octubre, pesó 7,3 kg", now=NOW, born=BORN)
+    assert (draft.kind, draft.value) == ("weight", 7.3)
+    assert rec.summary(draft, locale="es", now=NOW) == "Peso: 7,3 kg, hoy"
+
+
+@pytest.mark.parametrize("text, kind, value", [
+    ("hace 3 dias que tiene 38,5", "temperature", 38.5),
+    ("desde hace 3 dias tiene 38,5", "temperature", 38.5),
+    ("lleva de 2 a 3 dias con 38,5", "temperature", 38.5),
+    ("hace 2 dias que no hace caca, hoy ha hecho 2 cacas", "stool", 2.0),
+    ("il y a 3 jours qu'elle a 38,5", "temperature", 38.5),
+    ("since 3 days ago she has had 38.5", "temperature", 38.5),
+])
+def test_how_long_is_not_when(text, kind, value):
+    """«Hace 3 días que tiene 38,5» is a fever she has today, for three days. It was
+    read as a date and stored as one reading three days back; «de 2 a 3 días» was
+    read as the age of three days and stored in her first week of life."""
+    draft = rec.extract_by_rules(text, now=NOW, born=BORN)
+    assert draft is not None, text
+    assert (draft.kind, draft.value) == (kind, value), text
+    assert draft.observed_at == NOW and draft.timed, text
+    # Nor is it "a reading with its own day" for the route node any more.
+    assert rec.dated_reading(text) is False, text
+
+
+@pytest.mark.parametrize("text", [
+    "hace 3 semanas pesó 6,8 kg",
+    "il y a 2 jours elle a bu 120 ml",
+    "2 weeks ago she weighed 6.9 kg",
+    "a los 2 meses pesaba 5,1 kg",
+])
+def test_a_true_day_is_still_a_dated_reading(text):
+    assert rec.dated_reading(text) is True, text
+
+
+@pytest.mark.parametrize("text, now_hm, day_back, clock", [
+    ("a las 00:30 ha tomado 90 ml", (14, 0), 0, (0, 30)),
+    ("a las 12 de la noche tomó 120 ml", (9, 30), 0, (0, 0)),
+    ("a las 12 de la madrugada tomó 90 ml", (18, 0), 0, (0, 0)),
+    ("at 12 am she had 90 ml", (18, 0), 0, (0, 0)),
+    # Noon stays noon.
+    ("at 12 pm she had 90 ml", (18, 0), 0, (12, 0)),
+    ("a las 12 de la tarde tomó 90 ml", (18, 0), 0, (12, 0)),
+    ("a las 12 de la mañana tomó 90 ml", (18, 0), 0, (12, 0)),
+    ("elle a bu 90 ml à 12h du matin", (18, 0), 0, (12, 0)),
+])
+def test_midnight_is_not_noon(text, now_hm, day_back, clock):
+    """A feed at half past midnight, written after lunch, was stored at 12:30: an
+    hour 0 got the "or twelve hours later" guess meant for «a las 4». And «a las 12
+    de la noche» was 12:00, of the day before when she wrote it in the morning."""
+    now = NOW.replace(hour=now_hm[0], minute=now_hm[1])
+    draft = rec.extract_by_rules(text, now=now)
+    local = draft.observed_at.astimezone(MADRID)
+    assert draft.kind == "feed" and draft.timed, text
+    assert (local.date(), local.hour, local.minute) == (
+        (now - timedelta(days=day_back)).date(), *clock), text
+
+
+def test_midnight_of_a_day_she_names_is_that_days_first_minute():
+    draft = rec.extract_by_rules("el 12 de octubre a las 12 de la noche tomó 90 ml",
+                                 now=NOW, born=BORN)
+    local = draft.observed_at.astimezone(MADRID)
+    assert (local.date(), local.hour, local.minute) == (date(2026, 10, 12), 0, 0)
+    assert rec.summary(draft, locale="es", now=NOW) == "Toma: 90 ml, el 12/10 a las 00:00"
+
+
+@pytest.mark.parametrize("text, kind, value", [
+    ("ha subido a 7 kg", "weight", 7.0),
+    ("hoy ha tomado de 3 a 4 biberones", "feed", 4.0),
+    ("ha dormido de 3 a 4 h", "sleep", 4.0),
+    ("she is now at 7.5 kg", "weight", 7.5),
+])
+def test_a_quantity_is_not_an_hour(text, kind, value):
+    """«Ha subido a 7 kg» was stored at 07:00 and «de 3 a 4 biberones» at 04:00: the
+    bare "a <n>" kept for the French «à 16h» read any number as an hour."""
+    draft = rec.extract_by_rules(text, now=NOW)
+    assert (draft.kind, draft.value) == (kind, value), text
+    assert draft.observed_at == NOW, text
+
+
+@pytest.mark.parametrize("text, clock", [
+    ("elle a bu 120 ml à 16h", (16, 0)),
+    ("elle a bu 120 ml à 16 h", (16, 0)),
+    ("elle a bu 120 ml à 16h30", (16, 30)),
+    ("elle a bu 120 ml à 16:30", (16, 30)),
+    ("a la 1 ha tomado 90 ml", (13, 0)),
+    ("at 4 pm she had 150 ml", (16, 0)),
+    ("a las 10.30 ha tomado 90 ml", (10, 30)),
+])
+def test_an_hour_written_as_one_is_still_read(text, clock):
+    draft = rec.extract_by_rules(text, now=NOW)
+    local = draft.observed_at.astimezone(MADRID)
+    assert (local.date(), local.hour, local.minute) == (NOW.date(), *clock), text
+
+
+@pytest.mark.parametrize("text, locale, shown", [
+    ("ayer pesó 6,2 kg", "es", "Peso: 6,2 kg, ayer"),
+    ("yesterday she weighed 6.2 kg", "en", "Weight: 6.2 kg, yesterday"),
+    ("hier elle a bu 120 ml", "es", "Toma: 120 ml, ayer"),
+])
+def test_yesterday_without_an_hour_is_the_day_alone(text, locale, shown):
+    """«Ayer pesó 6,2 kg» written at 15:37 was stored at yesterday 15:37 and read
+    back as "ayer a las 15:37", an hour she never said. Like any day she names, it
+    is that day at midday and reads without an hour."""
+    now = NOW.replace(hour=15, minute=37, second=21)
+    draft = rec.extract_by_rules(text, now=now)
+    local = draft.observed_at.astimezone(MADRID)
+    assert (local.date(), local.hour, local.minute) == ((now - timedelta(days=1)).date(), 12, 0)
+    assert draft.timed is False
+    assert rec.summary(draft, locale=locale, now=now) == shown
+    assert rec.validate_args(rec.draft_args(draft), now=now) == draft
+
+
+@pytest.mark.parametrize("hour, minute", [(0, 5), (10, 0), (15, 0), (23, 50)])
+def test_a_week_back_is_a_week_of_days_whatever_the_hour(hour, minute):
+    """Without a date of birth a note goes back a week. The week was counted to the
+    minute, against a note stored at 12:00: «hace una semana pesó 6,8 kg» was a
+    weight when written at 10:00 and a note with no number at 15:00."""
+    now = NOW.replace(hour=hour, minute=minute)
+    draft = rec.extract_by_rules("hace una semana pesó 6,8 kg", now=now)
+    assert (draft.kind, draft.value) == ("weight", 6.8)
+    assert draft.observed_at.astimezone(MADRID).date() == now.date() - timedelta(days=7)
+    assert rec.validate_args(rec.draft_args(draft), now=now) == draft
+    eight = rec.extract_by_rules("hace 8 dias pesó 6,8 kg", now=now)
+    assert (eight.kind, eight.value) == ("note", None)
+
+
+def test_a_date_of_birth_still_to_come_is_one_we_do_not_know():
+    """A typo or a pregnancy in the profile. With it as the floor, every card she
+    was offered was one the write refused."""
+    to_come = NOW.date() + timedelta(days=30)
+    draft = rec.extract_by_rules("hoy ha tomado 90 ml", now=NOW, born=to_come)
+    assert (draft.kind, draft.value) == ("feed", 90.0)
+    assert rec.validate_args(rec.draft_args(draft), now=NOW, born=to_come) == draft
+    at_birth = rec.extract_by_rules("al nacer pesó 3,2 kg", now=NOW, born=to_come)
+    assert (at_birth.kind, at_birth.value) == ("note", None)
+
+
+def test_an_hour_before_she_was_born_is_not_offered_as_a_card():
+    """Born today, 09:05: «a las 22 ha tomado 30 ml» reads as yesterday at 22:00,
+    before the birth. The card was offered and the confirm then refused it."""
+    now = NOW.replace(hour=9, minute=5)
+    draft = rec.extract_by_rules("a las 22 ha tomado 30 ml", now=now, born=now.date())
+    assert (draft.kind, draft.value) == ("note", None) and draft.observed_at == now
+    yesterday = rec.extract_by_rules("ayer pesó 3,1 kg", now=now, born=now.date())
+    assert (yesterday.kind, yesterday.value) == ("note", None)
+
+
+@pytest.mark.parametrize("born", [None, BORN, NOW.date(), NOW.date() + timedelta(days=3)])
+@pytest.mark.parametrize("hour", [0, 9, 15, 23])
+@pytest.mark.parametrize("text", [
+    "hoy ha tenido 37,8", "ha tomado 120 ml a las 4", "a las 22 ha tomado 30 ml",
+    "ayer pesó 6,2 kg", "ayer ha tenido 37,5 a las 9", "hace una semana pesó 6,8 kg",
+    "al nacer pesó 3,2 kg", "a los 2 meses pesaba 5,1 kg", "el 12 de octubre pesó 7,1 kg",
+    "a las 12 de la noche tomó 120 ml", "a las 00:30 ha tomado 90 ml",
+])
+def test_every_card_the_rules_offer_is_one_the_write_accepts(text, hour, born):
+    """The card and the write check the same thing, whatever the hour she writes at
+    and whatever her profile says."""
+    now = NOW.replace(hour=hour, minute=20)
+    draft = rec.extract_by_rules(text, now=now, born=born)
+    assert draft is not None, text
+    assert rec.validate_args(rec.draft_args(draft), now=now, born=born) == draft, (text, draft)

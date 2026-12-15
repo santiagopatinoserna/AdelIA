@@ -134,6 +134,70 @@ test("es: «¿cómo va su peso?» draws her weights as a line", async ({ browser
   await context.close();
 });
 
+// A chart belongs to the answer it came with. It used to stay at the foot of
+// the thread: under the next answer, under the empty panel after "Nueva
+// conversación", and under her other child's name (review of #84, 2026-12-14).
+test("es: the chart leaves with its answer, its conversation and its child", async ({ browser }) => {
+  const { context, page, userId, profileId } = await openAs(browser, "leaves");
+  await seedProfile(userId, { displayName: "Leo", dateOfBirth: "2026-11-20", isDefault: false });
+  await note(userId, profileId, "feed", 120, "ml", 2, 9);
+  await note(userId, profileId, "feed", 130, "ml", 1, 10);
+  await note(userId, profileId, "feed", 110, "ml", 0);
+
+  await page.goto("/es/dashboard");
+  const field = page.getByPlaceholder(es.agent.placeholder);
+  const answers = page.locator('[data-testid="agent-message"][data-role="assistant"]');
+  const card = page.locator('[data-testid="trend-card"]');
+  const feeds = "¿Cuántas tomas lleva esta semana?";
+
+  await ask(field, feeds);
+  await expect(answers.last()).toContainText("Tomas, últimos 7 días");
+  await expect(card).toHaveCount(1);
+
+  // The next answer has no chart of its own: the feeds are not drawn under it.
+  await ask(page.getByPlaceholder(es.guestSpace.followUpPlaceholder), "¿Cuántas cacas ha hecho hoy?");
+  await expect(answers.last()).toContainText("Deposiciones: nada anotado hoy");
+  await expect(card).toHaveCount(0);
+
+  // A new conversation starts with nothing of the last one.
+  await ask(page.getByPlaceholder(es.guestSpace.followUpPlaceholder), feeds);
+  await expect(answers.last()).toContainText("Tomas, últimos 7 días");
+  await expect(card).toHaveCount(1);
+  await page.getByTestId("new-conversation").click();
+  await expect(answers).toHaveCount(0);
+  await expect(card).toHaveCount(0);
+
+  // Nora's feeds are not shown under Leo's name.
+  await ask(field, feeds);
+  await expect(answers.last()).toContainText("Tomas, últimos 7 días");
+  await expect(card).toHaveCount(1);
+  await page.getByRole("button", { name: "Leo", exact: true }).click();
+  await expect(card).toHaveCount(0);
+  await context.close();
+});
+
+// Sixty days of bars (diary.MAX_POINTS) at 4 px apart were 416 px wide in a
+// card with 334 px of room, and the panel scrolled sideways on a phone.
+test("es: two months of feeds stay inside a 390 px screen", async ({ browser }) => {
+  const { context, page, userId, profileId } = await openAs(browser, "dense");
+  for (let d = 1; d <= 64; d += 1) await note(userId, profileId, "feed", 100 + d, "ml", d, 10);
+
+  await page.goto("/es/dashboard");
+  await ask(page.getByPlaceholder(es.agent.placeholder), "¿Cuántas tomas lleva en los últimos 70 días?");
+  const card = page.locator('[data-testid="trend-card"]:visible');
+  await expect(card).toHaveCount(1);
+  const bars = card.getByRole("img").locator("div > div");
+  expect(await bars.count()).toBeGreaterThan(40);
+  const box = await card.boundingBox();
+  const last = await bars.last().boundingBox();
+  expect(last!.x + last!.width, "the last bar ends inside the card").toBeLessThanOrEqual(
+    box!.x + box!.width,
+  );
+  expect(last!.width, "a bar is still something to see").toBeGreaterThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await context.close();
+});
+
 test("es: nothing noted says so, with no chart", async ({ browser }) => {
   const { context, page } = await openAs(browser, "empty");
   await page.goto("/es/dashboard");

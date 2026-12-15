@@ -19,12 +19,15 @@ Mac and his password manager). Losing it loses every backup.
     backup  daily on the server (infra/backup/adelia-backup.timer): dump, encrypt,
             upload, publish, then delete backups older than ADELIA_BACKUP_KEEP_DAYS
             (never the newest). A failed run deletes its own draft: nothing half done
-            is ever published.
+            is ever published. When storage returns none of the files the database
+            cites (an empty or a wrong bucket) nothing is published and nothing is
+            deleted. Stopped (SIGTERM, SIGHUP), it removes its clear files first.
     list    the backups on GitHub
     fetch   download one (default the newest), check every checksum, decrypt it
     drill   fetch the newest and restore it into a scratch database, then check that
             every original the database references is in the backup: the proof
-    check   exit 1 when the newest backup is older than --max-age-hours (the monitor)
+    check   exit 1 when the newest backup is older than --max-age-hours, or stamped in
+            the future (the monitor)
 
 Configuration, from the environment (/etc/adelia-backup.env on the server):
     ADELIA_BACKUP_REPO          owner/name of the private repository (required)
@@ -34,7 +37,7 @@ Configuration, from the environment (/etc/adelia-backup.env on the server):
                                 where gh is logged in). Never printed.
     ADELIA_BACKUP_IDENTITY      age private key file (fetch, drill), default
                                 ~/.config/adelia-backup/age-identity.txt
-    ADELIA_BACKUP_KEEP_DAYS     default 30, what the privacy policy promises
+    ADELIA_BACKUP_KEEP_DAYS     default 30, what the privacy policy promises; 1 or more
     ADELIA_BACKUP_PG_CONTAINER  default infra-postgres-1
     ADELIA_BACKUP_PG_DB         default the container's own POSTGRES_DB
     ADELIA_BACKUP_BLOB_CMD      default "docker exec -i infra-api-1
@@ -50,16 +53,20 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import fcntl
 import hashlib
 import importlib.util
 import json
 import os
+import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -75,6 +82,14 @@ API = "https://api.github.com"
 PART_BYTES = 1900 * 1024 * 1024
 # A draft older than this is what a killed run left behind.
 DRAFT_GRACE = timedelta(hours=6)
+# How far ahead of this machine's clock a backup's stamp may be before it is "the
+# future": two clocks a few minutes apart are normal, 45 days are not.
+CLOCK_SKEW = timedelta(hours=1)
+# The originals a backup holds, in its release notes: readable without the key.
+COUNTS = "Originales: {files}; ausentes en el almacenamiento: {missing}."
+COUNTS_RE = re.compile(r"Originales: (\d+); ausentes en el almacenamiento: (\d+)\.")
+# A run's scratch directory under the work directory: mkdtemp(prefix="<stamp>-").
+SCRATCH_RE = re.compile(r"^\d{8}-\d{6}-.+$")
 BUNDLE = ("manifest.json", "db.dump", "blobs.tar")
 SUMS = "SHA256SUMS"
 STAMP = "%Y%m%d-%H%M%S"  # UTC, in every tag: the backup's age is read from it
@@ -286,11 +301,25 @@ def backup_time(release: dict[str, Any], prefix: str) -> datetime | None:
         return None
 
 
+def from_the_future(releases: list[dict[str, Any]], prefix: str,
+                    now: datetime) -> list[dict[str, Any]]:
+    """Backups stamped later than now: one of the clocks involved is wrong."""
+    return [r for r in releases
+            if (when := backup_time(r, prefix)) is not None and when > now + CLOCK_SKEW]
+
+
 def select_expired(releases: list[dict[str, Any]], prefix: str, keep_days: int,
                    now: datetime) -> list[dict[str, Any]]:
     """Published backups older than keep_days, except the newest whatever its age
     (a month without backups must not end with none), and drafts a killed run left.
-    Releases whose tag is not a backup stamp under the prefix are never touched."""
+    Releases whose tag is not a backup stamp under the prefix are never touched.
+
+    Nothing at all while any backup is stamped in the future: every age here is
+    measured against a clock, and a future stamp says a clock was wrong. With the
+    server 45 days ahead for one night, 29 of 29 older backups went (review of
+    2026-12-14). A human removes the odd one, or time catches up with it."""
+    if from_the_future(releases, prefix, now):
+        return []
     mine = [(when, r) for r in releases if (when := backup_time(r, prefix)) is not None]
     published = sorted(((when, r) for when, r in mine if not r.get("draft")),
                        key=lambda pair: pair[0], reverse=True)
@@ -454,13 +483,62 @@ def _mb(n: int) -> str:
     return f"{n / 1024 / 1024:.1f} MB"
 
 
+def _keep_days() -> int:
+    """0 or a negative number makes every backup but the newest "expired" on the
+    next run; a word made int() raise past every handler. Both are a setting to fix."""
+    raw = _env("ADELIA_BACKUP_KEEP_DAYS", "30") or "30"
+    try:
+        days = int(raw)
+    except ValueError:
+        days = 0
+    if days < 1:
+        raise ConfigError("ADELIA_BACKUP_KEEP_DAYS tiene que ser un número de días, 1 o más")
+    return days
+
+
+def blob_counts(release: dict[str, Any]) -> tuple[int, int] | None:
+    """(originals, missing from storage) as the backup's own notes say, or None for a
+    backup made before the notes carried them."""
+    found = COUNTS_RE.search(str(release.get("body") or ""))
+    return (int(found.group(1)), int(found.group(2))) if found else None
+
+
+def _hold_lock(workdir: Path) -> Any:
+    """One backup at a time on this machine. Held until the handle is closed, and
+    the kernel lets go of it when the process dies, however it dies."""
+    handle = (workdir / "lock").open("w")
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        handle.close()
+        raise BackupError("otra copia está en marcha en esta máquina") from None
+    return handle
+
+
+def _remove_leftovers(workdir: Path) -> int:
+    """What a run that was killed left: its scratch directory, with the database and
+    the files in clear. Called under the lock, so no directory here is in use.
+
+    A SIGKILL or a power cut runs no handler. The directory stayed in
+    /var/tmp/adelia-backup, which survives reboots, outside the 14 and 30 day
+    retentions and outside account erasure, and no later run ever looked.
+
+    Only directories named like a scratch directory (`<stamp>-<random>`): a work
+    directory someone pointed at a shared place must not lose what else is there."""
+    left = [child for child in workdir.iterdir()
+            if child.is_dir() and not child.is_symlink() and SCRATCH_RE.match(child.name)]
+    for child in left:
+        shutil.rmtree(child, ignore_errors=True)
+    return len(left)
+
+
 def run_backup(*, dump: Any = dump_database, blobs: Any = export_blobs,
                part_bytes: int = PART_BYTES) -> str:
     """One backup, end to end. Returns the published tag; raises BackupError."""
     recipients = _recipients()
     github = _github()
     prefix = _prefix()
-    keep_days = int(_env("ADELIA_BACKUP_KEEP_DAYS", "30") or 30)
+    keep_days = _keep_days()
     container = _env("ADELIA_BACKUP_PG_CONTAINER", "infra-postgres-1") or "infra-postgres-1"
     blob_cmd = _env("ADELIA_BACKUP_BLOB_CMD") or (
         "docker exec -i infra-api-1 /app/.venv/bin/python scripts/blob_archive.py")
@@ -468,16 +546,36 @@ def run_backup(*, dump: Any = dump_database, blobs: Any = export_blobs,
     workdir.mkdir(parents=True, exist_ok=True)
     os.chmod(workdir, 0o700)
 
+    lock = _hold_lock(workdir)
     stamp = _now().strftime(STAMP)
     tag = f"{prefix}{stamp}"
-    scratch = Path(tempfile.mkdtemp(prefix=f"{stamp}-", dir=workdir))
+    scratch: Path | None = None
     draft: dict[str, Any] | None = None
     try:
+        swept = _remove_leftovers(workdir)
+        if swept:
+            print(f"borrado lo que dejó en claro una copia interrumpida ({swept} directorio(s))",
+                  file=sys.stderr)
+        scratch = Path(tempfile.mkdtemp(prefix=f"{stamp}-", dir=workdir))
         db, archive = scratch / "db.dump", scratch / "blobs.tar"
         # The database first: every row it holds existed before the files are read,
         # so each original it references is already in storage when they are.
         dump(container, _env("ADELIA_BACKUP_PG_DB"), db)
         counts = blobs(blob_cmd, archive)
+        if counts["files"] == 0 and counts["missing"] > 0:
+            # One lost blob is listed and the backup goes on (blob_archive). None at
+            # all is not a loss, it is the wrong place: an empty bucket after the
+            # MinIO volume was recreated, S3_BUCKET changed, a restore whose import
+            # never ran. Published, this run looked like every other one ("archivos
+            # 0" in a journal nobody reads, exit 0) and then pruned a backup that did
+            # hold the files: thirty nights later none was left, with the monitor
+            # green throughout (review of 2026-12-14). Failing here publishes
+            # nothing, deletes nothing, and `check` alerts when the newest backup
+            # passes 30 h.
+            raise BackupError(
+                "el almacenamiento no devolvió ningún archivo y la base cita"
+                f" {counts['missing']}: no se publica ni se borra ninguna copia"
+                " (¿el cubo está vacío o es otro?)")
         manifest = {
             "format": FORMAT,
             "created_at": _now().isoformat(),
@@ -498,7 +596,8 @@ def run_backup(*, dump: Any = dump_database, blobs: Any = export_blobs,
         total = sum(p.stat().st_size for p in parts)
 
         notes = (f"Copia cifrada (age) de AdelIA, {stamp} UTC. {len(parts)} parte(s),"
-                 f" {_mb(total)}. Cómo se descifra y se restaura: docs/BACKUPS.md.")
+                 f" {_mb(total)}. {COUNTS.format(**counts)}"
+                 " Cómo se descifra y se restaura: docs/BACKUPS.md.")
         draft = github.create_draft(tag, f"AdelIA {stamp}", notes)
         for path in [*parts, sums]:
             github.upload(draft, path)
@@ -511,7 +610,12 @@ def run_backup(*, dump: Any = dump_database, blobs: Any = export_blobs,
         github.publish(draft["id"])
         draft = None
 
-        expired = select_expired(github.releases(), prefix, keep_days, _now())
+        releases = github.releases()
+        ahead = from_the_future(releases, prefix, _now())
+        if ahead:
+            print(f"hay {len(ahead)} copia(s) con fecha futura: no se borra ninguna hasta"
+                  " que se revise el reloj del servidor", file=sys.stderr)
+        expired = select_expired(releases, prefix, keep_days, _now())
         for release in expired:
             github.delete(release)
         print(f"copia {tag}: {len(parts)} parte(s), {_mb(total)}; archivos {counts['files']}"
@@ -523,7 +627,9 @@ def run_backup(*, dump: Any = dump_database, blobs: Any = export_blobs,
         if draft is not None:
             with contextlib.suppress(BackupError):
                 github.delete(draft)
-        shutil.rmtree(scratch, ignore_errors=True)
+        if scratch is not None:
+            shutil.rmtree(scratch, ignore_errors=True)
+        lock.close()
 
 
 def fetch(github: GitHub, prefix: str, tag: str | None, out: Path,
@@ -540,8 +646,15 @@ def fetch(github: GitHub, prefix: str, tag: str | None, out: Path,
     assets = {a["name"]: a for a in release.get("assets") or github.assets(release["id"])}
     if SUMS not in assets:
         raise BackupError(f"{release['tag_name']} no tiene {SUMS}")
-    out.mkdir(parents=True, exist_ok=True)
-    work = Path(tempfile.mkdtemp(prefix="fetch-", dir=out))
+    # What lands in `out` is the whole database in clear: hers to read and nobody
+    # else's on that machine. It was 0644 in a 0755 directory.
+    previous_umask = os.umask(0o077)
+    try:
+        out.mkdir(parents=True, exist_ok=True)
+        work = Path(tempfile.mkdtemp(prefix="fetch-", dir=out))
+    except BaseException:
+        os.umask(previous_umask)
+        raise
     try:
         github.download(assets[SUMS], work / SUMS)
         expected = parse_sums((work / SUMS).read_text())
@@ -564,6 +677,7 @@ def fetch(github: GitHub, prefix: str, tag: str | None, out: Path,
                 with source, (out / member.name).open("wb") as dst:
                     shutil.copyfileobj(source, dst, CHUNK)
     finally:
+        os.umask(previous_umask)
         shutil.rmtree(work, ignore_errors=True)
 
     manifest = json.loads((out / "manifest.json").read_text())
@@ -584,8 +698,14 @@ def _psql(container: str, database: str, sql: str) -> list[str]:
     return [line for line in (done.stdout or b"").decode().splitlines() if line]
 
 
+# The rule of routers/documents._original_is_kept and blob_archive.kept_originals,
+# in SQL because the drill runs where the app is not installed. The three are held
+# together by tests/test_blob_archive.py.
 KEPT_ORIGINALS_SQL = (
     "select d.s3_key from documents d where d.deleted_at is null and d.source <> 'consulta'"
+    " and d.s3_key like 'users/%'"
+    " and coalesce(d.metadata->>'demo_seed', '') <> 'true'"
+    " and coalesce(d.metadata->>'audio_deleted_scheduled', '') <> 'true'"
     " and not exists (select 1 from blob_tombstones t where t.s3_key = d.s3_key)"
 )
 
@@ -638,7 +758,38 @@ def _identity() -> Path:
     return Path(_env("ADELIA_BACKUP_IDENTITY", str(default)) or default).expanduser()
 
 
+def _stop(signum: int, _frame: Any) -> None:
+    raise SystemExit(128 + signum)
+
+
+@contextlib.contextmanager
+def stopped_cleanly() -> Any:
+    """SIGTERM and SIGHUP unwind the stack instead of killing the process where it
+    stands, so every `finally` runs: the scratch directory (the database and the
+    files in clear), the unpublished draft, the drill's scratch database.
+
+    systemd sends SIGTERM on `systemctl stop`, on a reboot and at the unit's 6 h
+    timeout; a closed terminal sends SIGHUP to a drill on the Mac. Python's default
+    for both is to die at once, and the clear dump stayed on disk (probe of
+    2026-12-14: SIGINT cleaned up, these two did not). The previous handlers come
+    back on the way out; a thread other than the main one cannot set any."""
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    previous = {sig: signal.signal(sig, _stop) for sig in (signal.SIGTERM, signal.SIGHUP)}
+    try:
+        yield
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
+
+
 def main(argv: list[str] | None = None) -> int:
+    with stopped_cleanly():
+        return _main(argv)
+
+
+def _main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("backup", help="una copia: volcar, cifrar, subir, publicar, podar")
@@ -678,22 +829,34 @@ def main(argv: list[str] | None = None) -> int:
                   f" {report['lost_before_backup']} ya perdidos antes de la copia)")
         else:
             try:
-                last = newest(_github().releases(), _prefix())
+                releases = _github().releases()
             except ConfigError:
                 raise
             except BackupError as exc:
                 print(f"no se pudo comprobar: {exc}", file=sys.stderr)
                 return CONFIG
+            last = newest(releases, _prefix())
             if last is None:
                 print("no hay ninguna copia en GitHub")
                 return FAILED
+            ahead = from_the_future(releases, _prefix(), _now())
+            if ahead:
+                # A published one has a negative age and would read as fresh until
+                # its date comes, with every backup since then possibly missing;
+                # any of them, a draft too, stops the pruning (select_expired).
+                print(f"hay {len(ahead)} copia(s) con fecha en el futuro"
+                      f" ({ahead[0]['tag_name']}): revisa el reloj del servidor y bórrala(s)")
+                return FAILED
             taken = backup_time(last, _prefix())
             assert taken is not None  # newest() only returns stamped backups
-            hours = (_now() - taken).total_seconds() / 3600
+            hours = max((_now() - taken).total_seconds() / 3600, 0)
             if hours > args.max_age_hours:
                 print(f"la última copia ({last['tag_name']}) tiene {hours:.0f} h")
                 return FAILED
-            print(f"ok: {last['tag_name']}, hace {hours:.0f} h")
+            counts = blob_counts(last)
+            held = (f"; {counts[0]} originales, {counts[1]} ausentes en el almacenamiento"
+                    if counts else "")
+            print(f"ok: {last['tag_name']}, hace {hours:.0f} h{held}")
     except ConfigError as exc:
         print(f"configuración: {exc}", file=sys.stderr)
         return CONFIG

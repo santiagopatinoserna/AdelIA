@@ -16,7 +16,7 @@
 //
 // A draft older than DRAFT_TTL_MS is deleted when it is read instead of
 // offered. Without it, a draft that belongs to another account on a shared
-// phone (never offered here, see DraftMeta.profileId) stayed on the device
+// phone (never offered here, see DraftMeta.accountId) stayed on the device
 // for good. Seven days is what the server keeps a consult audio whose
 // transcription failed (privacy.retentionBody).
 
@@ -27,14 +27,28 @@ export const DRAFT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 export type DraftMeta = {
   mime: string;
-  /** Whose visit it is. The draft is only offered back when this profile is
-   * one of the signed-in account's, so a shared phone never hands one
-   * family's recording to another account. */
+  /** The account that recorded it. The draft is only offered back to that
+   * account, so a shared phone never hands one family's recording to another.
+   * Until 2026-12-14 the only identity was `profileId`, checked against the
+   * profile list: a visit recorded while that list could not be read (it
+   * fails open to empty) carried no child, was never offered again, and the
+   * next "Grabar" erased it. A draft from that build has no account on it and
+   * is still matched by its child. */
+  accountId?: string;
+  /** The child the visit is about, and the upload's child while she is still
+   * one of the account's. */
   profileId: string | null;
   startedAt: number;
   /** The consent wording she accepted when she recorded. An upload days later
    * must report that version, not the one current at upload time. */
   policyVersion?: string;
+  /** True once she stopped the recording herself ("Terminar y guardar"): the
+   * device holds the whole visit and only the upload is missing. Without it a
+   * finished visit whose upload failed went up later flagged as cut, and the
+   * server then left its last sentence, usually the doctor's closing
+   * instruction, out of the summary. Absent on a recording a reload, a killed
+   * tab or the browser cut, and on drafts from an older build: those are cut. */
+  complete?: boolean;
 };
 
 type StoredChunk = { type: string; bytes: ArrayBuffer };
@@ -89,6 +103,22 @@ export async function draftAppend(seq: number, chunk: Blob): Promise<void> {
     const stored: StoredChunk = { type: chunk.type, bytes: await chunk.arrayBuffer() };
     await run("readwrite", (store) => {
       store.put(stored, chunkKey(seq));
+    });
+  } catch {
+    /* see draftStart */
+  }
+}
+
+/** She stopped it herself: mark the draft as the whole visit (DraftMeta.complete).
+ * The chunks stay; only the meta is rewritten, in one transaction. */
+export async function draftMarkComplete(): Promise<void> {
+  try {
+    await run("readwrite", (store) => {
+      const req = store.get(META_KEY);
+      req.onsuccess = () => {
+        const meta = req.result as DraftMeta | undefined;
+        if (meta) store.put({ ...meta, complete: true }, META_KEY);
+      };
     });
   } catch {
     /* see draftStart */

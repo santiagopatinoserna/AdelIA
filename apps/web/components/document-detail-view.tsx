@@ -40,6 +40,20 @@ const SPEAKER_STYLES = [
   "bg-accent-tint text-accent-text ring-accent-tint-line",
 ];
 
+// Only GET /documents/{id} says whether the file she uploaded is kept
+// (`original`) and until when a visit's audio is (`audio_until`); the answers
+// to "name this speaker" and "try again" leave both empty. Taken as the whole
+// truth, they removed "Abrir el archivo original" the moment she named a
+// speaker, and told her the audio of a failed visit was gone right after she
+// asked to try it again. What the page already knew stays until a full read.
+function keepFileFacts(fresh: DocumentDTO, known: DocumentDTO): DocumentDTO {
+  return {
+    ...fresh,
+    original: fresh.original ?? known.original,
+    audio_until: fresh.audio_until ?? known.audio_until,
+  };
+}
+
 export function DocumentDetailView({
   initialDoc,
   locale,
@@ -75,7 +89,7 @@ export function DocumentDetailView({
     setDoc((d) => ({ ...d, speaker_names: next }));
     try {
       const fresh = await setSpeakerNames(doc.id, next);
-      setDoc(fresh);
+      setDoc((d) => keepFileFacts(fresh, d));
     } catch {
       /* optimistic label stays for this view; server wins on reload */
     }
@@ -104,7 +118,7 @@ export function DocumentDetailView({
     setRetryError(false);
     try {
       const fresh = await reprocessDocument(doc.id);
-      setDoc(fresh);
+      setDoc((d) => keepFileFacts(fresh, d));
       setTimedOut(false);
     } catch {
       setRetryError(true);
