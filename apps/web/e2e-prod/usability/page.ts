@@ -197,6 +197,10 @@ function probe(args: ProbeArgs): unknown {
     for (const [fx, fy] of [[0.5, 0.5], [0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]]) {
       const hit = document.elementFromPoint(v.l + w * fx, v.t + h * fy);
       if (!hit || el.contains(hit) || hit.contains(el)) continue;
+      // Outside the control's own shape (a rounded corner), what is there is
+      // under it, not on it. The mic in the landing's field, scrolled until 6
+      // px of it showed, was "covered" by that field (2026-12-15).
+      if (!document.elementsFromPoint(v.l + w * fx, v.t + h * fy).includes(el)) continue;
       const labels = (el as HTMLInputElement).labels;
       if (labels && [...labels].some((l) => l.contains(hit))) continue;
       return hit;

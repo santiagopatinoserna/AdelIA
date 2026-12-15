@@ -263,6 +263,35 @@ for (const locale of LOCALES) {
   }
 }
 
+// The probe itself: a thing on top of the mic is reported, whole or scrolled to
+// a sliver, and the field the mic sits on is not.
+test("4. the probe sees what is on a control, not what is under its corners", async ({ browser }) => {
+  const context = await browser.newContext(PHONE(430, 932));
+  const page = await context.newPage();
+  await page.goto("/fr");
+  const mic = page.getByRole("button", { name: CATALOGS.fr.demo.dictate });
+  await expect(mic).toBeVisible();
+  await page.getByTestId("consent-banner").getByTestId("consent-reject").click();
+  for (const left of [null, 6]) {
+    if (left !== null) {
+      // Scrolled away but for its last 6 px, where only the rounded corners show.
+      await mic.evaluate((el, px) => window.scrollBy(0, el.getBoundingClientRect().bottom - px), left);
+    }
+    expect(await coveredControls(page), `nothing on it, ${left ?? "all"} px in view`).toEqual([]);
+    await mic.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const lid = document.createElement("div");
+      lid.dataset.testid = "lid";
+      lid.style.cssText = `position:fixed;z-index:999;left:${r.left}px;top:${r.top}px;` +
+        `width:${r.width}px;height:${r.height}px`;
+      document.body.append(lid);
+    });
+    expect((await coveredControls(page)).map((c) => c.by), "a lid on it").toContain("lid");
+    await page.evaluate(() => document.querySelector("[data-testid=lid]")!.remove());
+  }
+  await context.close();
+});
+
 // --- 5. the thread's header, the hint, the tablet's first screen ---------------
 
 for (const [locale, width] of [["es", 360], ["en", 360], ["fr", 360], ["fr", 390]] as const) {
