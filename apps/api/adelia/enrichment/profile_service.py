@@ -15,7 +15,7 @@ from datetime import date, datetime
 from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import select, update
+from sqlalchemy import case, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -299,7 +299,7 @@ async def resolve_profile_id(
     If profile_id is None, returns the user's default profile id, and None only
     for an account with no profile at all (a v0.1 legacy user).
 
-    An account that has profiles and no default gets its oldest one, never
+    An account that has profiles and no default gets its eldest child, never
     None. None means "the whole account" to every reader (services/scope), so
     for a mother of two created through the API without a default, GET /history,
     GET /today and the agent summed both children under no name, and a note
@@ -307,6 +307,11 @@ async def resolve_profile_id(
     those docstrings promises. The web never leaves an account in that state
     (onboarding, delete and the switcher all keep a default); the API can.
     Review of the #83-#86 stack, 2026-12-14.
+
+    The eldest by date of birth, children before anybody else. It was the
+    profile created first, which is often "Mi perfil", the empty row of her own
+    that GET /enrichment/profiles makes on the first visit (review of
+    2026-12-15). With no child at all it is still the one created first.
     """
     if profile_id is not None:
         p = await get_profile(session, profile_id=profile_id, user_id=user_id)
@@ -320,8 +325,11 @@ async def resolve_profile_id(
     default = (await session.execute(live.where(Profile.is_default.is_(True)))).scalar_one_or_none()
     if default is not None:
         return default
-    oldest = await session.execute(live.order_by(Profile.created_at, Profile.id).limit(1))
-    return oldest.scalar_one_or_none()
+    is_child = Profile.relationship == "child"
+    eldest = await session.execute(live.order_by(
+        is_child.desc(), case((is_child, Profile.date_of_birth)).asc().nulls_last(),
+        Profile.created_at, Profile.id).limit(1))
+    return eldest.scalar_one_or_none()
 
 
 class ProfileNotFound(LookupError):
@@ -399,7 +407,7 @@ def age_in_months(date_of_birth: date | None, *, today: date | None = None) -> i
     """
     if date_of_birth is None:
         return None
-    today = today or date.today()
+    today = today or local_today()
     if date_of_birth > today:
         return None
     months = (today.year - date_of_birth.year) * 12 + (today.month - date_of_birth.month)

@@ -326,9 +326,11 @@ def test_a_backup_comes_back_exactly_as_it_was_sealed(github, configured, tmp_pa
     assert names[-1] == "SHA256SUMS" and len(names) > 2  # split in parts
     # Ciphertext only: nothing of the dump or the files is readable on GitHub. Whole
     # stretches of the clear text, not b"PDF": three given bytes turn up by chance
-    # in 30 KB of ciphertext about once in 500 runs.
-    assert not any(FILES["users/1/a-analitica.pdf"] in github.blobs[a["id"]]
-                   or DB[:32] in github.blobs[a["id"]] for a in published[0]["assets"])
+    # in 30 KB of ciphertext about once in 500 runs. Every file, not the first one.
+    for asset in published[0]["assets"]:
+        blob = github.blobs[asset["id"]]
+        assert DB[:32] not in blob
+        assert not any(clear in blob for clear in FILES.values())
     # What a human, or `check`, reads without the key: how many originals it holds.
     assert "Originales: 2; ausentes en el almacenamiento: 0." in published[0]["body"]
 

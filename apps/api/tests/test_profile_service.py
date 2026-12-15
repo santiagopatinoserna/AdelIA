@@ -207,6 +207,39 @@ async def test_children_and_no_default_resolve_to_the_oldest_never_to_the_whole_
         assert await resolve(session, user_id=nobody, profile_id=None) is None
 
 
+@pytest.mark.skipif(not PG_AVAILABLE, reason="PG required")
+@pytest.mark.asyncio
+async def test_the_eldest_is_the_child_born_first_not_the_row_created_first():
+    """The row created first is often "Mi perfil", hers and empty, which the first
+    visit makes; and the second child can be registered before the first."""
+    from datetime import date, datetime, timedelta, timezone
+
+    from adelia.db import AsyncSessionLocal
+    from adelia.enrichment import profile_service
+    from adelia.models import Profile
+
+    user_id = await make_user()
+    now = datetime.now(timezone.utc)
+
+    def row(name, relationship, ago, born=None):
+        return Profile(user_id=user_id, display_name=name, relationship=relationship,
+                       date_of_birth=born, created_at=now - timedelta(days=ago))
+
+    async with AsyncSessionLocal() as session:
+        mine = row("Mi perfil", "self", 90, date(1990, 5, 1))
+        session.add(mine)
+        await session.commit()
+        resolve = profile_service.resolve_profile_id
+        # No child yet: the only row there is.
+        assert await resolve(session, user_id=user_id, profile_id=None) == mine.id
+        unborn = row("Sin fecha", "child", 80)
+        little = row("Nora", "child", 60, date(2026, 7, 10))
+        big = row("Adel", "child", 10, date(2025, 1, 15))
+        session.add_all([unborn, little, big])
+        await session.commit()
+        assert await resolve(session, user_id=user_id, profile_id=None) == big.id
+
+
 def test_profile_create_dataclass():
     """ProfileCreate is the input shape — verify it accepts expected fields."""
     p = ProfileCreate(display_name="Test", relationship="child", sex="F")
@@ -388,6 +421,10 @@ def test_today_is_the_day_in_madrid(monkeypatch):
 
     monkeypatch.setattr(profile_service, "datetime", Clock)
     assert profile_service.local_today() == date(2026, 12, 15)
+    # The age too: born that day she is 0 months old, not "of unknown age", which
+    # turns off the fever rule under 3 months until UTC catches up.
+    assert profile_service.age_in_months(date(2026, 12, 15)) == 0
+    assert profile_service.age_in_months(date(2026, 9, 15)) == 3
     profile_service.check_birth_date(date(2026, 12, 15))
     with pytest.raises(profile_service.BirthDateInFuture):
         profile_service.check_birth_date(date(2026, 12, 16))
