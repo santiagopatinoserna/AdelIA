@@ -88,6 +88,8 @@ export type HistoryDTO = {
   month: string | null;
   months: string[];
   days: HistoryDay[];
+  /** Any document of this child, in any month. */
+  has_documents: boolean;
 };
 
 export type Fetcher = (path: string, init?: RequestInit) => Promise<Response>;

@@ -214,7 +214,7 @@ async def test_another_mothers_child_reads_nothing(client):
 
     assert res.status_code == 200
     assert res.json() == {"profile_id": None, "name": None, "month": None, "months": [],
-                          "days": []}
+                          "days": [], "has_documents": False}
 
 
 async def test_a_deleted_document_is_gone_from_the_list_and_its_month(client):
@@ -228,6 +228,31 @@ async def test_a_deleted_document_is_gone_from_the_list_and_its_month(client):
 
     assert body["months"] == ["2026-11"]
     assert body["days"] == []
+
+
+async def test_it_says_whether_this_child_has_any_document_whatever_the_month(client):
+    """Historial asks for "el último informe" only while there is none: an older
+    report counts, a deleted one and her brother's do not."""
+    user_id = await make_user()
+    nora = await _child(user_id)
+    adel = await _child(user_id, "Adel", default=False)
+    await _note(user_id, nora.id, _madrid(2026, 11, 20, 9, 0))
+    await _document(user_id, nora.id, _madrid(2026, 11, 2, 9, 0), deleted=True)
+    await _document(user_id, adel.id, _madrid(2026, 11, 3, 9, 0))
+
+    async def says(child) -> bool:
+        res = await client.get("/history", params={"profile_id": str(child.id)},
+                               headers=_auth(user_id))
+        return res.json()["has_documents"]
+
+    assert await says(nora) is False
+    assert await says(adel) is True
+
+    await _document(user_id, nora.id, _madrid(2026, 9, 1, 9, 0))
+    res = (await client.get("/history", params={"profile_id": str(nora.id)},
+                            headers=_auth(user_id))).json()
+    assert res["month"] == "2026-11" and not any(d["documents"] for d in res["days"])
+    assert res["has_documents"] is True
 
 
 async def test_the_paywall_does_not_lock_her_own_record(client):

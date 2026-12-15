@@ -24,9 +24,21 @@ export const CHECKIN_PROMPTS = [
 
 // Cookie value: "<last ack, epoch ms>.<next prompt index>". Absent or
 // garbled = never acknowledged, so the first prompt shows.
-export function checkinIndexFromCookie(raw: string | undefined, now = Date.now()): number | null {
+//
+// "upload" asks for the first report, so it passes its turn once there is one
+// (2026-12-15): it was the first thing on Historial for a mother who had just
+// uploaded hers, and for the guest, whose Lucía comes with reports.
+export function checkinIndexFromCookie(
+  raw: string | undefined,
+  hasDocuments: boolean,
+  now = Date.now(),
+): number | null {
   const [last = 0, next = 0] = (raw ?? "").split(".").map((s) => Number.parseInt(s, 10) || 0);
-  return now - last > CHECKIN_INTERVAL_MS ? next % CHECKIN_PROMPTS.length : null;
+  if (now - last <= CHECKIN_INTERVAL_MS) return null;
+  const index = next % CHECKIN_PROMPTS.length;
+  return hasDocuments && CHECKIN_PROMPTS[index].key === "upload"
+    ? (index + 1) % CHECKIN_PROMPTS.length
+    : index;
 }
 
 export function checkinCookie(nextIndex: number, now = Date.now()): string {
