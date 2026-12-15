@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sse_starlette.sse import EventSourceResponse
 
 from adelia.auth import get_current_user_id, require_active_subscription
-from adelia.enrichment.profile_service import load_profile_facts
+from adelia.enrichment.profile_service import ProfileNotFound, child_of, load_profile_facts
 from adelia.schemas import ChatCitation, ChatRequest, ChatSessionDetailOut, ChatSessionOut
 from adelia.services import usage
 from adelia.services.chat_orchestrator import ChatEvent, answer_question_streaming
@@ -86,6 +86,15 @@ async def post_chat(
     user_id: Annotated[uuid.UUID, Depends(get_current_user_id)],
 ):
     """SSE endpoint: streams ChatEvent JSON payloads back to the client."""
+    # Whose record is read, settled before the stream and for the whole turn. An
+    # id that is not hers, or of a child she deleted in another tab, is the same
+    # opaque 404 as POST /agent/turn: it used to become "no profile", which every
+    # reader takes as the whole account, and both siblings were read (review of
+    # 2026-12-15).
+    try:
+        child = await child_of(user_id=user_id, profile_id=payload.profile_id)
+    except ProfileNotFound:
+        raise HTTPException(status_code=404, detail="Profile not found") from None
     # A guest's answers are counted apart from paying accounts' (services/usage).
     surface = await usage.surface_for_account(user_id, "chat")
     # How old the baby is, resolved once per turn. The answering path must not
@@ -94,12 +103,12 @@ async def post_chat(
     # parent happens to write the age in the question itself. Resolved before
     # the session too: the session records this child (0024), so GET /today
     # can put the plan's "No olvides" line under the right sibling.
-    facts = await load_profile_facts(user_id=user_id, profile_id=payload.profile_id)
+    facts = await load_profile_facts(user_id=user_id, profile_id=child)
 
     # Create or load session
     history: list[dict] = []
     if payload.session_id is None:
-        new_session = await create_session(user_id=user_id, profile_id=facts.profile_id)
+        new_session = await create_session(user_id=user_id, profile_id=child)
         session_id = new_session.id
     else:
         existing = await get_session_with_messages(
@@ -127,7 +136,7 @@ async def post_chat(
         role="user",
         content=payload.question,
         citations=None,
-        profile_id=facts.profile_id,
+        profile_id=child,
     )
 
     async def event_publisher():
@@ -147,10 +156,11 @@ async def post_chat(
                 locale=payload.locale,
                 age_months=facts.age_months,
                 # The RESOLVED profile, not payload.profile_id: when the
-                # client sends none, `facts` already fell back to the default
-                # profile, and the answer must be scoped to the same child
-                # whose age gated the red flags (audit 4.1).
-                profile_id=facts.profile_id,
+                # client sends none, `child` is the default profile, and the
+                # answer must be scoped to the same child whose age gated the
+                # red flags (audit 4.1). Not `facts.profile_id`: a failed read
+                # of her age must cost the age and nothing else.
+                profile_id=child,
             ):
                 if event.type == "token":
                     assistant_content_parts.append(event.content)

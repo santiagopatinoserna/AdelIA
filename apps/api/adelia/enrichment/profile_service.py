@@ -10,7 +10,7 @@ NULL → user's default profile transparently.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from typing import Literal
 from uuid import UUID
@@ -292,6 +292,31 @@ async def resolve_profile_id(
     return oldest.scalar_one_or_none()
 
 
+class ProfileNotFound(LookupError):
+    """A child was named and is not a live profile of this account: someone
+    else's, or one deleted in another tab. The routes answer an opaque 404."""
+
+
+async def child_of(*, user_id: UUID, profile_id: UUID | None) -> UUID | None:
+    """The child a request is about, before anything is read or written.
+
+    `resolve_profile_id` with its own session and one difference: it says None
+    only when the account has no profile at all. A named child who does not
+    resolve raises, because None is "the whole account" to every reader
+    (services/scope). POST /chat took the unresolved id of a child deleted in
+    another tab as None and answered with both siblings' records, and so did
+    any database error on the way (review of 2026-12-15). That error is not
+    caught here either: with no child known there is nothing safe to read.
+    """
+    from adelia.db import AsyncSessionLocal
+
+    async with AsyncSessionLocal() as session:
+        child = await resolve_profile_id(session, user_id=user_id, profile_id=profile_id)
+    if child is None and profile_id is not None:
+        raise ProfileNotFound(profile_id)
+    return child
+
+
 # ---------------------------------------------------------------------------
 # Who the answer is about (audit 3.3, 3.5, 3.9 and 3.10)
 #
@@ -386,7 +411,9 @@ async def load_profile_facts(
     Used by the answering surfaces, which run outside a request session and
     must not fail an answer because a profile lookup failed. A DB error here
     degrades the answer (no age-gated rules) and is logged; it never turns
-    into a 500 in the middle of a stream.
+    into a 500 in the middle of a stream. It never widens it either: the facts
+    that come back still name the child they were asked for, so a scope built
+    from them is hers and not the whole account (review of 2026-12-15).
     """
     from adelia.db import AsyncSessionLocal
 
@@ -397,4 +424,4 @@ async def load_profile_facts(
             )
     except Exception as exc:  # noqa: BLE001 - degrade, never break the stream
         logger.warning("profile facts unavailable (continuing without age): %s", exc)
-        return UNKNOWN_PROFILE
+        return replace(UNKNOWN_PROFILE, profile_id=profile_id)

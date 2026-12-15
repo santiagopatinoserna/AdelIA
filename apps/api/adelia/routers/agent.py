@@ -17,7 +17,6 @@ from adelia.agent.events import AgentEvent
 from adelia.agent.orchestrator import run_turn, turn_child
 from adelia.agent.suggestions import build_suggestions
 from adelia.config import settings
-from adelia.db import AsyncSessionLocal
 from adelia.enrichment import profile_service
 from adelia.services import agent_thread, dismissals, usage
 from adelia.workers.transcribe import transcribe_audio
@@ -174,12 +173,13 @@ async def post_turn(payload: AgentTurnRequest,
     # saw "Anotado" for a line no Historial would show again. Same check, same
     # opaque 404, as the upload route. The id is the card's when she is
     # confirming one (orchestrator.turn_child): it comes back from the browser.
-    profile_id = turn_child(payload.profile_id, card_action)
-    if profile_id is not None:
-        async with AsyncSessionLocal() as db:
-            owned = await profile_service.get_profile(db, profile_id=profile_id, user_id=user_id)
-        if owned is None:
-            raise HTTPException(status_code=404, detail="Profile not found")
+    # With none sent it is her default child, resolved here too, so a failed read
+    # inside the turn cannot leave it on the whole account.
+    try:
+        profile_id = await profile_service.child_of(
+            user_id=user_id, profile_id=turn_child(payload.profile_id, card_action))
+    except profile_service.ProfileNotFound:
+        raise HTTPException(status_code=404, detail="Profile not found") from None
 
     # A guest's turns are counted apart from paying accounts' (services/usage).
     surface = await usage.surface_for_account(user_id, "agent")

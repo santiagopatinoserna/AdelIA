@@ -379,6 +379,20 @@ _WEEKS_REFUSED = (
 )
 
 
+#: The child of the card is not a live profile any more (deleted in another tab).
+#: Saying "Dato guardado" for a row nobody wrote, or building the briefing from
+#: the whole account because the child came back as None, are the two things this
+#: line replaces (review of 2026-12-15).
+_CHILD_GONE = {
+    "es": "No he guardado nada: ese perfil ya no está en tu cuenta. Recarga la página y "
+          "dímelo otra vez.",
+    "en": "I have not saved anything: that profile is no longer in your account. Reload the "
+          "page and tell me again.",
+    "fr": "Je n’ai rien enregistré\u00a0: ce profil n’est plus dans ton compte. Recharge la "
+          "page et dis-le-moi à nouveau.",
+}
+
+
 def _to_specialty(raw: str):
     from adelia.schemas import Specialty
     try:
@@ -402,6 +416,8 @@ async def _run_write_tool(name: str, args: dict, *, user_id: UUID, profile_id: U
             pid = await profile_service.resolve_profile_id(
                 session, user_id=user_id, profile_id=profile_id
             )
+            if pid is None and profile_id is not None:
+                return ToolOutcome(text=_CHILD_GONE.get(locale, _CHILD_GONE["es"]))
             briefing = await create_briefing(session, user_id=user_id,
                                              target_specialty=specialty, profile_id=pid)
             await session.commit()
@@ -418,6 +434,8 @@ async def _run_write_tool(name: str, args: dict, *, user_id: UUID, profile_id: U
         value = args.get("value")
         async with AsyncSessionLocal() as session:
             pid = await profile_service.resolve_profile_id(session, user_id=user_id, profile_id=profile_id)
+            if pid is None and profile_id is not None:
+                return ToolOutcome(text=_CHILD_GONE.get(locale, _CHILD_GONE["es"]))
             if pid is not None:
                 kwargs: dict = {}
                 if field == "date_of_birth":
