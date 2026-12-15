@@ -1084,10 +1084,10 @@ test.describe("interrupted recording", () => {
 
   // The question fits on her phone, in the three languages, and the page does
   // not move sideways.
-  for (const [locale, label] of [
-    ["es", "¿De quién es la consulta?"],
-    ["en", "Whose visit is this?"],
-    ["fr", "De qui est la consultation ?"],
+  for (const [locale, label, discard] of [
+    ["es", "¿De quién es la consulta?", "Descartarla"],
+    ["en", "Whose visit is this?", "Discard it"],
+    ["fr", "De qui est la consultation ?", "L'abandonner"],
   ] as const) {
     test(`the question whose visit it is fits at 360 px (${locale})`, async ({ page, context }) => {
       await page.setViewportSize({ width: 360, height: 740 });
@@ -1098,9 +1098,18 @@ test.describe("interrupted recording", () => {
         startedAt: Date.now() - 60_000,
       });
       await page.goto(`/${locale}/dashboard/consulta/grabar`);
+      // While the device is still being read for a draft, the plain gate asks
+      // the same question with a select of its own, and the recovered card
+      // replaces it a moment later. CI on 2026-12-15 measured the first one as
+      // it left (a null box). Only the recovered card has the discard button,
+      // so it is the one measured here, and it is then the only select.
+      await expect(page.getByRole("button", { name: discard })).toBeVisible();
       const whose = page.getByRole("combobox", { name: label });
+      await expect(whose).toHaveCount(1);
       await expect(whose).toBeVisible();
-      expect((await whose.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      await expect
+        .poll(async () => (await whose.boundingBox())?.height ?? 0)
+        .toBeGreaterThanOrEqual(44);
       expect(
         await page.evaluate(
           () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
