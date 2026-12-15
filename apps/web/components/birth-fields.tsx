@@ -53,6 +53,15 @@ function grams(text: string): number | null {
   return Math.round(n < KILOS_BELOW ? n * 1000 : n);
 }
 
+// Completed weeks. A Spanish report writes weeks and days, "32+4": thirty-two
+// weeks and four days, which is 32 completed. The days are dropped, not rounded:
+// the corrected age counts completed weeks (agent/pediatrics.growth_age).
+function weeks(text: string): number | null {
+  const clean = text.trim().replace(/\s+/g, "").replace(/[a-z]+\.?$/i, "");
+  const m = /^(\d{1,2})(?:\+[0-6])?$/.exec(clean);
+  return m ? Number(m[1]) : null;
+}
+
 function within(field: BirthField, n: number | null): n is number {
   return n !== null && n >= LIMITS[field][0] && n <= LIMITS[field][1];
 }
@@ -78,8 +87,8 @@ export function readBirth(
     payload.birth_head_cm = cm;
   }
   if (draft.weeks.trim()) {
-    const w = figure(draft.weeks);
-    if (!within("weeks", w) || !Number.isInteger(w)) return { payload: null, invalid: "weeks" };
+    const w = weeks(draft.weeks);
+    if (!within("weeks", w)) return { payload: null, invalid: "weeks" };
     payload.gestational_weeks = w;
   }
   return { payload, invalid: null };
@@ -106,11 +115,12 @@ export function birthErrorKey(field: BirthField): string {
   return ERROR_KEY[field];
 }
 
-const BOXES: { field: BirthField; label: string; placeholder: string; mode: "decimal" | "numeric" }[] = [
+// "tel" for the weeks: the one numeric keyboard of a phone that has a plus sign.
+const BOXES: { field: BirthField; label: string; placeholder: string; mode: "decimal" | "tel" }[] = [
   { field: "weight", label: "weight", placeholder: "3250", mode: "decimal" },
   { field: "length", label: "length", placeholder: "50", mode: "decimal" },
   { field: "head", label: "head", placeholder: "34,5", mode: "decimal" },
-  { field: "weeks", label: "weeks", placeholder: "40", mode: "numeric" },
+  { field: "weeks", label: "weeks", placeholder: "40", mode: "tel" },
 ];
 
 // Folded: one line on the form until she opens it. `text` inputs with a

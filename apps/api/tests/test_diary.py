@@ -451,7 +451,7 @@ def test_a_preterm_baby_is_read_at_her_corrected_age_and_the_answer_says_so():
 
     corrected = summarize("weight", weights, days=None, now=NOW, locale="es", facts=preterm)
     assert corrected.text.splitlines()[-1] == (
-        "Percentil OMS, a su edad corregida (nació en la semana 32): 30 hoy.")
+        "Percentil OMS: 30 hoy (edad corregida). Nació en la semana 32.")
     # Her birth weight has no WHO percentile: the standards start at term.
     assert "<3" not in corrected.text and "10/07," not in corrected.text.splitlines()[-1]
 
@@ -461,7 +461,25 @@ def test_a_preterm_baby_is_read_at_her_corrected_age_and_the_answer_says_so():
 
     english = summarize("weight", weights, days=None, now=NOW, locale="en", facts=preterm)
     assert english.text.splitlines()[-1] == (
-        "WHO percentile, at the corrected age (born at 32 weeks): 30 today.")
+        "WHO percentile: 30 today (corrected age). Born at 32 weeks.")
+
+
+@pytest.mark.parametrize("locale, mark, born_at", [
+    ("es", " (edad corregida)", "Nació en la semana 32."),
+    ("en", " (corrected age)", "Born at 32 weeks."),
+    ("fr", " (âge corrigé)", "Naissance à 32 semaines d’aménorrhée.")])
+def test_the_corrected_age_is_said_of_each_percentile_and_not_of_the_line(locale, mark, born_at):
+    """She turned two in between: the first weight is read at her corrected age and
+    the last one by her calendar, and one opening said "corrected" of both."""
+    born = NOW.date() - timedelta(days=740)
+    preterm = ProfileFacts(None, "Lucía", born, "F", 24, gestational_weeks=32)
+    weights = [Note("weight", 10.4, "kg", NOW - timedelta(days=60), "x", timed=False),
+               Note("weight", 11.2, "kg", NOW, "x", timed=False)]
+    reading = summarize("weight", weights, days=None, now=NOW, locale=locale, facts=preterm)
+    line = reading.text.splitlines()[-1]
+    then, now = line.split(", ")
+    assert then.endswith(mark) and mark not in now
+    assert line.count(mark) == 1 and line.endswith(born_at)
 
 
 def test_born_at_term_the_weeks_change_nothing():
@@ -660,6 +678,40 @@ async def test_a_report_filed_under_no_child_is_on_no_childs_curve():
     (whole,) = await diary.read_notes(Scope(user_id, None), NotesAsk(("weight",)),
                                       now=NOW, locale="es")
     assert "7,7 kg (informe)" in whole.text
+
+
+@pg
+async def test_an_only_childs_reports_filed_under_nobody_stay_on_her_curve():
+    """With one child there is nobody else they can be about. The rule above took
+    them from her too, and the Apple Health import of a mother of one lost its
+    curve. "Mi perfil", her own row, is not a child. A sibling since deleted is:
+    the rows of nobody can be his."""
+    from adelia.db import AsyncSessionLocal
+    from adelia.models import Profile
+    from adelia.services.scope import Scope
+    from tests.db_helpers import make_user
+
+    user_id = await make_user()
+    nora = await _child(user_id, "Nora")
+    async with AsyncSessionLocal() as session:
+        session.add(Profile(user_id=user_id, display_name="Mi perfil", relationship="self"))
+        await session.commit()
+    await _report_weight(user_id, None, "Peso", 5.1, "kg", date(2026, 10, 1))
+    await _note(user_id, nora.id, "weight", 6.2, "kg", _at(3, 10))
+    facts = ProfileFacts(nora.id, "Nora", nora.date_of_birth, "F", None)
+
+    async def points():
+        (reading,) = await diary.read_notes(Scope(user_id, nora.id), NotesAsk(("weight",)),
+                                            now=NOW, locale="es", facts=facts)
+        return [p["value"] for p in reading.card["payload"]["points"]] if reading.card else None
+
+    assert await points() == [5.1, 6.2]
+    adel = await _child(user_id, "Adel", dob=date(2025, 1, 15), default=False)
+    assert await points() is None
+    async with AsyncSessionLocal() as session:
+        (await session.get(Profile, adel.id)).deleted_at = NOW
+        await session.commit()
+    assert await points() is None
 
 
 @pg

@@ -243,3 +243,32 @@ test("a measurement at birth without a birthday, or out of range, saves nothing 
   await expect(page.getByTestId("growth-mark")).toHaveText("10 días");
   await context.close();
 });
+
+test("the weeks go in as the report writes them, 32+4, and the completed ones are kept", async ({
+  browser,
+}) => {
+  const { userId, cookie } = await makeBrandNewAccount("birth-weeks");
+  const context = await browser.newContext({ viewport: PHONE, isMobile: true, hasTouch: true });
+  await context.addCookies([cookie]);
+  const page = await context.newPage();
+
+  await page.goto("/es/onboarding");
+  await page.getByLabel("Nombre del bebé").fill("Vera");
+  await page.getByText("Datos al nacer (opcional)").click();
+  const weeks = page.getByLabel("Semanas de gestación");
+  // The phone's keyboard for this box has to have the plus sign in it.
+  await expect(weeks).toHaveAttribute("inputmode", "tel");
+  // A week has seven days: 32+9 is a slip, and so is half a week.
+  for (const slip of ["32+9", "32,5", "18+2"]) {
+    await weeks.fill(slip);
+    await page.getByRole("button", { name: "Guardar y entrar" }).click();
+    await expect(page.locator('form [role="alert"]')).toHaveText(
+      "Las semanas de gestación van de 22 a 44, sin decimales.",
+    );
+  }
+  await weeks.fill("32 + 4");
+  await page.getByRole("button", { name: "Guardar y entrar" }).click();
+  await page.waitForURL(/\/es\/dashboard$/, { timeout: 30_000 });
+  expect((await readBirthNotes(userId)).weeks).toEqual([32]);
+  await context.close();
+});

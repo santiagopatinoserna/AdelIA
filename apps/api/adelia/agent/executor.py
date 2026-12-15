@@ -178,10 +178,18 @@ _NO_AGE = (
     "con su pediatra."
 )
 _NO_BAND = (
-    "No tengo un rango de referencia pediátrico para {name} a los {age} meses, así "
+    "No tengo un rango de referencia pediátrico para {name} {age}, así "
     "que no voy a interpretarlo: aplicarle el de un adulto daría un resultado "
     "equivocado. Llévaselo a su pediatra, que lo valora con su edad y su peso."
 )
+
+
+def _months(n: int) -> str:
+    return "1 mes" if n == 1 else f"{n} meses"
+
+
+def _at_months(n: int) -> str:
+    return "al mes" if n == 1 else f"a los {n} meses"
 
 
 def _evaluate_lab_tool(args: dict, *, facts: ProfileFacts, locale: str) -> ToolOutcome:
@@ -211,7 +219,7 @@ def _evaluate_lab_tool(args: dict, *, facts: ProfileFacts, locale: str) -> ToolO
 
     status = evaluate_lab(raw_name, value, age_months=age, sex=facts.sex if facts.sex in ("M", "F") else None)
     if status is None:
-        return ToolOutcome(text=_NO_BAND.format(name=raw_name, age=age))
+        return ToolOutcome(text=_NO_BAND.format(name=raw_name, age=_at_months(age)))
 
     bounds = [b for b in (status.range.low, status.range.high) if b is not None]
     range_str = " a ".join(str(b) for b in bounds) if bounds else "sin rango"
@@ -263,7 +271,7 @@ def _growth_tool(args: dict, *, facts: ProfileFacts) -> ToolOutcome:
             "bebé. Guárdalos en su perfil y lo calculo."
         ))
     exact: float = age
-    at = f"{age} meses"
+    at = _months(int(age))
     if facts.date_of_birth is not None and facts.age_months is not None:
         weeks = facts.gestational_weeks
         read_at = growth_age(facts.date_of_birth, datetime.now(LOCAL_TZ).date(), weeks)
@@ -273,8 +281,8 @@ def _growth_tool(args: dict, *, facts: ProfileFacts) -> ToolOutcome:
         exact = read_at.months
         if read_at.corrected:
             # Said in the answer: the number is not the one her calendar age gives.
-            at = (f"{int(exact)} meses de edad corregida (nació en la semana {weeks}; "
-                  f"por calendario tiene {age})")
+            at = (f"{_months(int(exact))} de edad corregida (nació en la semana {weeks}; "
+                  f"por calendario tiene {_months(age)})")
     p = growth_percentile(metric=args["metric"], value=args["value"], age_months=exact, sex=sex)
     if p is None:
         return ToolOutcome(text=_OFF_TABLE)
@@ -319,12 +327,13 @@ async def _vaccines_tool(
     late = [d for d in due if d["status"] == "overdue"]
     lines: list[str] = []
     if upcoming:
-        lines.append("Próximas: " + ", ".join(f"{d['name']} (a los {d['due_month']} meses)" for d in upcoming))
+        lines.append("Próximas: " + ", ".join(
+            f"{d['name']} ({_at_months(d['due_month'])})" for d in upcoming))
     if late:
         if record_seen:
             lines.append(
                 "Sin registro en su cartilla, y ya tocaban: "
-                + ", ".join(f"{d['name']} (a los {d['due_month']} meses)" for d in late)
+                + ", ".join(f"{d['name']} ({_at_months(d['due_month'])})" for d in late)
                 + ". Si están puestas y no constan, es que falta subir la cartilla."
             )
         else:
