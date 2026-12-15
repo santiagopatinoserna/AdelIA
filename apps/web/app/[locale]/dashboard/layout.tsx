@@ -20,7 +20,7 @@ import { RecordingGuardProvider } from "@/lib/recording-guard";
 // de añadir"): a file goes in through the clip of the one field on "Guardar".
 // The button was a second door to the same thing, and on the phone the
 // strongest shape of the top bar. /dashboard/upload is intact; Historial's
-// first-run screen still opens it.
+// "upload the last report" card opens it, until there is a first document.
 export default async function DashboardLayout({
   children,
 }: {
