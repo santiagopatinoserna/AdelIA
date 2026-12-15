@@ -796,3 +796,49 @@ async def test_how_is_her_growth_reads_what_she_measured_and_skips_what_she_did_
                                   locale="es", facts=LUCIA)
     assert [r.kind for r in none] == ["weight"]
     assert "nada anotado" in none[0].text
+
+
+@pg
+@pytest.mark.parametrize("question", [
+    "¿Cuánto ha comido esta semana?",     # a window with notes: the list and the bars
+    "¿Cuánto ha comido hoy?",             # an empty window: "nada anotado" and the last one
+    "¿Cómo va su peso?",                  # her note and her report's weight in one curve
+    "¿Qué he anotado esta semana?",       # every kind, and never a report's line
+    "¿Cómo va su crecimiento?",           # sparse: only what she measured
+    "¿Cuánto ha dormido esta semana?",    # a kind with nothing at all
+])
+async def test_notes_in_hand_read_like_an_accounts(question):
+    """`read_given` is `read_notes` without the database (the keyless demo has
+    an invented baby and no row). The same notes must give the same words and
+    the same chart, whatever the question: two implementations of one answer
+    are only safe while a test holds them together."""
+    from tests.db_helpers import make_user
+
+    user_id = await make_user()
+    nora = (await _child(user_id, "Nora")).id
+    facts = ProfileFacts(nora, "Nora", date(2026, 7, 10), "F", 4)
+    feeds = [(3, 8, 140), (3, 13, 150), (2, 9, 130), (1, 8, 120), (1, 20, 110)]
+    for days_ago, hour, ml in feeds:
+        await _note(user_id, nora, "feed", ml, "ml", _at(days_ago, hour), text="toma")
+    await _note(user_id, nora, "weight", 6.2, "kg", _at(2, 10), text="pesa 6,2")
+    await _note(user_id, nora, "feed", 100, "ml", _at(9, 10), text="toma")  # before the week
+    await _report_weight(user_id, nora, "Peso", 5.6, "kg", date(2026, 10, 20))
+    in_hand = [Note("feed", float(ml), "ml", _at(d, h), "toma") for d, h, ml in feeds]
+    in_hand += [
+        Note("weight", 6.2, "kg", _at(2, 10), "pesa 6,2"),
+        Note("feed", 100.0, "ml", _at(9, 10), "toma"),
+        Note("weight", 5.6, "kg", datetime(2026, 10, 20, 12, tzinfo=LOCAL_TZ), "Peso",
+             from_report=True, timed=False),
+    ]
+
+    ask = parse_question(question)
+    stored = await diary.read_notes(Scope(user_id=user_id, profile_id=nora), ask, now=NOW,
+                                    locale="es", facts=facts)
+    given = diary.read_given(in_hand, ask, now=NOW, locale="es", facts=facts)
+
+    def charts(readings):
+        return [r.card and {k: v for k, v in r.card.items() if k != "id"} for r in readings]
+
+    assert diary.reply(given) == diary.reply(stored)
+    assert charts(given) == charts(stored)
+    assert [r.kind for r in given] == [r.kind for r in stored]

@@ -254,6 +254,47 @@ async def read_notes(
                 row = await previous_comparable(session, scope=scope, kind=kind, before=since)
                 earlier = _note(row) if row is not None else None
             fetched.append((kind, days, notes, earlier))
+    return _readings(fetched, ask, now=now, locale=locale, facts=facts)
+
+
+def read_given(
+    notes: list[Note], ask: NotesAsk, *, now: datetime, locale: str,
+    facts: ProfileFacts = UNKNOWN_PROFILE,
+) -> list[Reading]:
+    """`read_notes` over notes already in hand: no account, no session, no query.
+
+    The public demo's fallback (routers/demo) has an invented baby and no row
+    to read: her week is a constant (demo/fixture.demo_notes). It gets the same
+    windows, the same merge of a report's weight and the same sums as an
+    account, so the keyless answer and the guest's answer to «¿Cuánto ha comido
+    esta semana?» are the same words. A weight with `from_report` is one of her
+    reports', as `_report_weights` builds them.
+    """
+    fetched: list[tuple[str, int | None, list[Note], Note | None]] = []
+    for kind in ask.kinds:
+        days = ask.window(kind)
+        since = window_start(days, now)
+        mine = sorted((n for n in notes if kind == ALL or n.kind == kind),
+                      key=lambda n: n.observed_at)
+        if kind == ALL:
+            mine = [n for n in mine if not n.from_report]
+        inside = [n for n in mine if since is None or n.observed_at >= since]
+        if kind == "weight":
+            inside = _merge([n for n in inside if not n.from_report],
+                            [n for n in inside if n.from_report], now)
+        earlier = None
+        if not inside and since is not None and kind != ALL:
+            before = [n for n in mine if n.observed_at < since and not n.from_report]
+            earlier = before[-1] if before else None
+        fetched.append((kind, days, inside, earlier))
+    return _readings(fetched, ask, now=now, locale=locale, facts=facts)
+
+
+def _readings(
+    fetched: list[tuple[str, int | None, list[Note], Note | None]], ask: NotesAsk, *,
+    now: datetime, locale: str, facts: ProfileFacts,
+) -> list[Reading]:
+    """Each kind read, summed. A sparse ask (her growth) keeps the kinds with notes."""
     if ask.sparse and any(notes for _, _, notes, _ in fetched):
         fetched = [row for row in fetched if row[2]]
     elif ask.sparse:
