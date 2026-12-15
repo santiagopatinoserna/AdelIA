@@ -141,6 +141,12 @@ for (const locale of ["es", "en", "fr"] as const) {
   });
 }
 
+// One spelling in the English catalog, the American one it already had.
+test("the English catalog says pediatric, never paediatric", () => {
+  expect(JSON.stringify(en)).toMatch(/pediatric/);
+  expect(JSON.stringify(en)).not.toMatch(/paediatr/i);
+});
+
 const pediatrician = { es: /pediatra/, en: /pediatrician/, fr: /pédiatre/ };
 const guidelines = {
   es: /guías de pediatría, con la fuente/,

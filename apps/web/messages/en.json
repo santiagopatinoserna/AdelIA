@@ -532,8 +532,8 @@
       "sexHint": "Normal values vary by the baby's sex.",
       "sexRequired": "Choose the baby's sex to evaluate.",
       "notEvaluated": "Not interpreted",
-      "reasonUnknownAge": "I need the profile's date of birth: in paediatrics the reference range changes every few months.",
-      "reasonNoPediatricBand": "I have no paediatric range for this value at this age. Using an adult one would give the wrong answer, so I would rather say nothing. Raise it with your pediatrician.",
+      "reasonUnknownAge": "I need the profile's date of birth: in pediatrics the reference range changes every few months.",
+      "reasonNoPediatricBand": "I have no pediatric range for this value at this age. Using an adult one would give the wrong answer, so I would rather say nothing. Raise it with your pediatrician.",
       "ageBand": "Age band"
     },
     "trials": {
