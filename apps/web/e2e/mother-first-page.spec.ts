@@ -147,6 +147,26 @@ test("the English catalog says pediatric, never paediatric", () => {
   expect(JSON.stringify(en)).not.toMatch(/paediatr/i);
 });
 
+// The French landing speaks to her as "tu", like the Spanish one. Ten strings
+// still said "vous" under a headline that says "ton bébé". The one left is the
+// answer of another chatbot, quoted as it would be given.
+test("the French landing says tu, folded parts included", async ({ page }) => {
+  const VOUS = /\b(vous|votre|vos)\b/i;
+  const { vsGptAnswer, ...home } = fr.home;
+  expect(vsGptAnswer).toMatch(VOUS);
+  expect(JSON.stringify(home)).not.toMatch(VOUS);
+  await page.goto("/fr");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(fr.home.calmTitle);
+  // textContent, not innerText: what is inside a closed fold counts too.
+  const text = await page.locator("body").evaluate((body) => {
+    const copy = body.cloneNode(true) as HTMLElement;
+    copy.querySelectorAll("script, style, noscript").forEach((el) => el.remove());
+    return copy.textContent ?? "";
+  });
+  expect(text).toContain("ton bébé");
+  expect(text.replace(vsGptAnswer, "").match(VOUS)).toBeNull();
+});
+
 const pediatrician = { es: /pediatra/, en: /pediatrician/, fr: /pédiatre/ };
 const guidelines = {
   es: /guías de pediatría, con la fuente/,
