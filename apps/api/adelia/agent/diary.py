@@ -671,8 +671,17 @@ def _chart_unit(kind: str, notes: list[Note]) -> str:
 
 def _feed_day(notes: list[Note], lang: str, unit: str) -> tuple[str, float | None]:
     """A day's feeds as text, and the day's value on the chart: None when the day
-    holds nothing of the chart's unit."""
-    count = sum(int(n.value) if n.unit == "count" and n.value else 1 for n in notes)
+    holds nothing of the chart's unit.
+
+    A tally she writes at night («ha hecho 3 tomas») counts feeds she may have
+    noted one by one, so it was added on top of them: three bottles of 90 ml and
+    that line read "6 tomas, 270 ml". The day has the larger of the two, the
+    feeds noted one by one or the highest tally, and the ml are those of the
+    feeds (Santiago, 2026-12-15, question 26). Two tallies of a day are the same
+    count growing, not two counts. A tally of one is a feed like any other: three
+    lines of «ha mamado 1 vez» are three feeds."""
+    tallies = [int(n.value) for n in notes if n.unit == "count" and n.value and n.value > 1]
+    count = max(len(notes) - len(tallies), *tallies, 0)
     one, many = _FEEDS[lang]
     parts = [f"{count} {one if count == 1 else many}"]
     totals = {u: sum(n.value or 0 for n in notes if n.unit == u) for u in ("ml", "min", "spoon")}

@@ -110,6 +110,27 @@ def test_feeds_are_summed_per_day_newest_first():
     assert [p["value"] for p in r.card["payload"]["points"]] == [220, 130, 230]
 
 
+@pytest.mark.parametrize("values, text, bar", [
+    # Question 26: three bottles and the tally of the same three.
+    ([(90, "ml"), (90, "ml"), (90, "ml"), (3, "count")], "3 tomas, 270 ml", 270),
+    # She noted two of the five: the tally knows more.
+    ([(90, "ml"), (120, "ml"), (5, "count")], "5 tomas, 210 ml", 210),
+    # The tally was written at midday, and two more feeds came after it.
+    ([(90, "ml"), (2, "count"), (90, "ml"), (90, "ml")], "3 tomas, 270 ml", 270),
+    # Two tallies of one day are one count growing.
+    ([(3, "count"), (6, "count")], "6 tomas", 6),
+    ([(15, "min"), (20, "min"), (2, "count")], "2 tomas, 35 min", 2),
+    # «Ha mamado 1 vez», three times in the day: feeds, not a tally of one.
+    ([(1, "count"), (1, "count"), (1, "count")], "3 tomas", 3),
+])
+def test_a_tally_is_not_added_to_the_feeds_it_counts(values, text, bar):
+    notes = [_feed(1, 8 + i, value, unit) for i, (value, unit) in enumerate(values)]
+    unit = "ml" if any(u == "ml" for _, u in values) else "count"
+    assert diary._feed_day(notes, "es", unit) == (text, bar)
+    r = summarize("feed", notes, days=7, now=NOW, locale="es")
+    assert r.text.splitlines()[1] == f"- ayer: {text}"
+
+
 def test_a_day_with_nothing_noted_is_not_a_day_of_zero():
     """A week with feeds noted on two days draws two bars, not seven. Nor does the
     day she only noted minutes at the breast: it has no ml to draw, and a 0 ml
