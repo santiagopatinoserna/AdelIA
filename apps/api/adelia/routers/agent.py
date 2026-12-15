@@ -1,7 +1,9 @@
 from __future__ import annotations
 import asyncio
+import contextlib
 import json
 import logging
+import math
 import uuid
 from typing import Annotated, Literal
 
@@ -18,7 +20,7 @@ from adelia.agent.orchestrator import run_turn, turn_child
 from adelia.agent.suggestions import build_suggestions
 from adelia.config import settings
 from adelia.enrichment import profile_service
-from adelia.services import agent_thread, dismissals, usage
+from adelia.services import agent_thread, audio_length, dismissals, usage
 from adelia.workers.transcribe import transcribe_audio
 
 logger = logging.getLogger(__name__)
@@ -53,11 +55,27 @@ HISTORY_HARD_LIMIT_MESSAGES = HISTORY_MAX_MESSAGES * 8
 HISTORY_HARD_LIMIT_CHARS = HISTORY_MAX_CHARS_PER_MESSAGE * 8
 
 #: What one dictation may weigh. The panel stops the microphone at two minutes
-#: (components/agent/agent-input.tsx) and records at about 32 kbit/s, half a
-#: megabyte; Safari's AAC can be four times that. 4 MB lets both through and
-#: refuses a consultation sent through the cheap door, whose place is the
-#: recorder with its consent step.
-DICTATION_MAX_BYTES = 4 * 1024 * 1024
+#: (components/agent/agent-input.tsx) and records at about 32 kbit/s, half a megabyte;
+#: Safari's AAC can be four times that, and still fits.
+DICTATION_MAX_BYTES = 2 * 1024 * 1024
+#: And how long it may last, read from the recording itself (services/audio_length):
+#: the two minutes of the browser and some slack for a phone that is slow to stop.
+#: The two minutes were only the browser's until the review of 2026-12-15: in the
+#: 4 MB this route took fit 35 minutes of Opus, a whole consultation through the
+#: cheap door, whose place is the recorder with its consent step.
+DICTATION_MAX_SECONDS = 150
+#: Seconds of audio an account dictates a day before the field asks her to type:
+#: half an hour, some two hundred sentences, about ten cents at Mistral's price.
+#: A guest of the landing has five minutes, and all of them together two hours:
+#: an identity costs her a click (routers/guest), so her own ceiling is not one.
+#:
+#: Kept in the limiter's memory (ratelimit.check_window) and not in
+#: services/usage, which counts calls without ever knowing whose they were, as the
+#: privacy policy promises. A restart forgets it; the two ceilings above do not.
+DICTATION_DAY_SECONDS = 30 * 60
+DICTATION_GUEST_DAY_SECONDS = 5 * 60
+DICTATION_GUESTS_DAY_SECONDS = 2 * 3600
+DAY_S = 86_400.0
 #: She is holding the phone waiting for her own sentence. Past this the field
 #: says it could not hear her and she types it.
 DICTATION_TIMEOUT_S = 45.0
@@ -257,6 +275,22 @@ async def _body_within(request: Request, limit: int) -> bytes | None:
     return b"".join(chunks)
 
 
+def _spend_dictation(user_id: uuid.UUID, surface: str, seconds: float) -> None:
+    """Take `seconds` from today's dictation, or 429 when it was already spent."""
+    if not settings.rate_limit_enabled:
+        return
+    budgets = [(f"user:{user_id}", DICTATION_DAY_SECONDS)]
+    if surface == "guest":
+        budgets = [(f"user:{user_id}", DICTATION_GUEST_DAY_SECONDS),
+                   ("guests", DICTATION_GUESTS_DAY_SECONDS)]
+    for identity, budget in budgets:
+        allowed, retry_after = ratelimit.check_window(
+            "dictation-day", identity, budget, DAY_S, cost=math.ceil(seconds))
+        if not allowed:
+            raise HTTPException(status_code=429, detail="Dictation budget spent for today",
+                                headers={"Retry-After": str(int(retry_after) + 1)})
+
+
 @router.post("/dictation", dependencies=[PAID])
 async def post_dictation(
     request: Request,
@@ -280,9 +314,12 @@ async def post_dictation(
     it to that).
 
     Paid like a turn: it spends. Its own minute budget in ratelimit.py, so
-    dictating a question does not eat the turn that sends it. No profile: the
-    text belongs to no child until she sends it, and the turn checks whose it
-    is.
+    dictating a question does not eat the turn that sends it, and a ceiling of
+    seconds a day. No profile: the text belongs to no child until she sends it,
+    and the turn checks whose it is.
+
+    Nothing is sent to the transcriber before its length is known and fits: a
+    file that does not say how long it is gets a 415, like one that is not audio.
     """
     mime = request.headers.get("content-type", "").split(";")[0].strip().lower()
     if not mime.startswith("audio/"):
@@ -291,13 +328,23 @@ async def post_dictation(
         raise HTTPException(status_code=503, detail="Dictation is not available")
     body = await _body_within(request, DICTATION_MAX_BYTES)
     if body is None:
-        raise HTTPException(status_code=413, detail="Dictation exceeds 4 MB")
+        raise HTTPException(
+            status_code=413, detail=f"Dictation exceeds {DICTATION_MAX_BYTES // 1024 ** 2} MB")
     if not body:
         raise HTTPException(status_code=422, detail="Empty audio")
+    seconds = audio_length.seconds(body)
+    if seconds is None:
+        raise HTTPException(status_code=415, detail="Dictation must be a browser recording")
+    if seconds > DICTATION_MAX_SECONDS:
+        raise HTTPException(
+            status_code=413, detail=f"Dictation exceeds {DICTATION_MAX_SECONDS} seconds")
+    if seconds == 0:
+        return {"text": ""}  # no sound in it: what the transcriber would say, for nothing
 
     surface = await usage.surface_for_account(user_id, "agent")
+    _spend_dictation(user_id, surface, seconds)
     try:
-        with usage.surface(surface):
+        with usage.surface(surface), usage.metered() as meter:
             text = await asyncio.wait_for(
                 transcribe_audio(body, mime, diarize=False), DICTATION_TIMEOUT_S)
     except RuntimeError as exc:
@@ -310,6 +357,11 @@ async def post_dictation(
         # can quote what it was sent.
         logger.warning("dictation failed: %s", type(exc).__name__)
         raise HTTPException(status_code=502, detail="Dictation failed") from exc
+    # A recording that lies about its length pays for what was really heard.
+    heard = sum(call["audio_seconds"] for call in meter.calls)
+    if heard > math.ceil(seconds):
+        with contextlib.suppress(HTTPException):  # over budget: the next one hears it
+            _spend_dictation(user_id, surface, heard - math.ceil(seconds))
     return {"text": " ".join(text.split())[:DICTATION_MAX_CHARS]}
 
 

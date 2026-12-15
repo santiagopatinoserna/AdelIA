@@ -30,8 +30,9 @@ const MIME_CANDIDATES = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"];
 // Speech, not music: half a megabyte for two minutes.
 const DICTATION_BITS_PER_SECOND = 32_000;
 // A dictation is a sentence or two. Past this the recording stops by itself
-// and is transcribed: the API takes 4 MB (routers/agent.DICTATION_MAX_BYTES),
-// and a consultation belongs in the recorder, with its consent step.
+// and is transcribed. The API measures it too and refuses past two and a half
+// (routers/agent.DICTATION_MAX_SECONDS): a consultation belongs in the
+// recorder, with its consent step.
 const DICTATION_MAX_MS = 120_000;
 
 function pickMime(): string {
@@ -120,7 +121,8 @@ export function AgentInput({ onSubmit, onStop, disabled, placeholder }: {
         body: audio,
       });
       if (!alive.current) return;
-      if (res.status === 503) {
+      // No transcriber here, or today's seconds of dictation are spent.
+      if (res.status === 503 || res.status === 429) {
         setNote({ kind: "alert", text: t("dictationUnavailable") });
         return;
       }

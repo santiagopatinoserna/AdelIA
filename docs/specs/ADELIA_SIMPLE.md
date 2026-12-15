@@ -97,7 +97,11 @@ aquí: está en la lista de preguntas que acompaña a las PR.
 - **Lo dictado no se envía solo.** Aparece en el campo; ella lo lee, lo corrige y lo envía. Un
   número mal oído en una toma o en una fiebre se corrige antes de guardarse, no después.
 - **El audio del dictado no se guarda en ningún sitio**: ni blob, ni fila, ni fichero temporal, ni
-  log. Solo queda el texto que ella envía. Dos minutos y 4 MB como máximo.
+  log. Solo queda el texto que ella envía. El navegador para a los dos minutos y la API, que no
+  se fía del navegador, rechaza más de 2 MB o de 150 segundos: lee la duración del propio audio.
+- **Media hora de dictado al día por cuenta**, cinco minutos la invitada de la demo y dos horas
+  entre todas las invitadas. Son unos diez céntimos por cuenta y día como mucho. La cuenta vive en
+  memoria, no en `usage_counters`: esa tabla promete no saber de quién es cada llamada.
 - **El campo sigue teniendo tres controles.** Vacío, el último es el micro; con texto, «Enviar».
   Un cuarto botón de 44 px cortaba la pista del campo a 360 px en los tres idiomas. El precio:
   para dictar hay que empezar con el campo vacío.
