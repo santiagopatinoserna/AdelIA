@@ -125,7 +125,6 @@ export function AgentCanvas({
   const tp = useTranslations("panel");
   const tAsk = useTranslations("showcaseAsk");
   const tDemo = useTranslations("demo");
-  const tManifest = useTranslations("manifest");
   const router = useRouter();
   const { activeId, profiles } = useActiveProfile();
   // Her baby's name in the greeting when we have it: the same server-fed
@@ -442,7 +441,7 @@ export function AgentCanvas({
             this column, the scroll area whose bottom is the fold
             (e2e/showcase.spec.ts measures it as `main > div`). */}
         {/* Once a conversation is open the record button says «Grabar» (the
-            app's own short name for it, manifest.recordShort; its accessible
+            short name for it, guestSpace.recordConsultShort; its accessible
             name stays the full one): with the full label «Nueva conversación»
             wrapped to a second row at 360 px, and at 390 in French, and took
             52 px from the answer (usability run, 2026-11-11). */}
@@ -455,7 +454,7 @@ export function AgentCanvas({
               className="ad-btn ad-btn-ghost min-h-[44px] px-3.5 text-sm"
             >
               <Mic className="h-4 w-4" strokeWidth={2.2} aria-hidden />
-              {messages.length > 0 ? tManifest("recordShort") : tg("recordConsult")}
+              {messages.length > 0 ? tg("recordConsultShort") : tg("recordConsult")}
             </Link>
           )}
           {messages.length === 0 && resumable && !resumed && !askKey && (
