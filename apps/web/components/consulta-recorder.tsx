@@ -537,6 +537,11 @@ export function ConsultaRecorder({ accountId = null }: { accountId?: string | nu
     fd.append("consent_policy_version", uploadPolicyRef.current);
     fd.append("locale", locale);
     if (uploadInterruptedRef.current) fd.append("interrupted", "true");
+    // Not the upload that follows the recording: a visit recovered from the
+    // device or retried goes up hours or days after it happened, and the API
+    // files it when it began (recorded_at, checked there against the clock
+    // and the child's birth). One uploaded as it ends needs no second clock.
+    if (retryBlob) fd.append("recorded_at", new Date(uploadStartedAtRef.current).toISOString());
     setPhase("uploading");
     try {
       const res = await fetch("/api/backend/documents", { method: "POST", body: fd });

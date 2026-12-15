@@ -485,7 +485,7 @@ test.describe("interrupted recording", () => {
     const form: Record<string, string> = {};
     await page.route("**/api/backend/documents", async (route) => {
       const text = (route.request().postDataBuffer() ?? Buffer.alloc(0)).toString("latin1");
-      for (const field of ["profile_id", "consent_policy_version"]) {
+      for (const field of ["profile_id", "consent_policy_version", "recorded_at"]) {
         const m = text.match(new RegExp(`name="${field}"\\r\\n\\r\\n([^\\r]+)`));
         if (m) form[field] = m[1];
       }
@@ -515,6 +515,8 @@ test.describe("interrupted recording", () => {
     // The consent she gave when she recorded, and the day she recorded.
     expect(form.consent_policy_version).toBe("2026-01-01");
     expect(form.filename).toBe(`consulta-${new Date(startedAt).toISOString().slice(0, 10)}.webm`);
+    // And when it began, by this device's clock: the API files it there.
+    expect(form.recorded_at).toBe(new Date(startedAt).toISOString());
 
     let created: { profile_id?: string } | null = null;
     await page.route("**/api/backend/briefings", (route) => {
@@ -733,7 +735,13 @@ test.describe("interrupted recording", () => {
     await page.route("**/api/backend/documents", async (route) => {
       const text = (route.request().postDataBuffer() ?? Buffer.alloc(0)).toString("latin1");
       const form: Record<string, string> = {};
-      for (const field of ["source", "profile_id", "consent_policy_version", "interrupted"]) {
+      for (const field of [
+        "source",
+        "profile_id",
+        "consent_policy_version",
+        "interrupted",
+        "recorded_at",
+      ]) {
         const m = text.match(new RegExp(`name="${field}"\\r\\n\\r\\n([^\\r]+)`));
         if (m) form[field] = m[1];
       }
@@ -784,9 +792,12 @@ test.describe("interrupted recording", () => {
     });
     expect(forms).toHaveLength(1);
     expect(forms[0].interrupted).toBeUndefined();
+    // Uploaded as it ended: the server's clock is the one to trust.
+    expect(forms[0].recorded_at).toBeUndefined();
     // The device knows the visit is whole, and whose it is.
     await expect.poll(async () => (await draftMeta(page, userId))?.complete).toBe(true);
-    expect((await draftMeta(page, userId))?.accountId).toBe(userId);
+    const kept = await draftMeta(page, userId);
+    expect(kept?.accountId).toBe(userId);
 
     // The tab dies with the upload still failed; she comes back later.
     page.on("dialog", (dialog) => void dialog.accept());
@@ -800,6 +811,7 @@ test.describe("interrupted recording", () => {
     expect(forms[1].source).toBe("consulta");
     expect(forms[1].profile_id).toBe(profileId);
     expect(forms[1].interrupted).toBeUndefined();
+    expect(forms[1].recorded_at).toBe(new Date(kept?.startedAt as number).toISOString());
     await expect.poll(() => draftCount(page)).toBe(0);
   });
 
