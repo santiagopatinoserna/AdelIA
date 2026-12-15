@@ -22,7 +22,7 @@ los anteriores y se fusiona con ellos, y un séptimo con lo que Santiago decidi�
 | 4. Quitar antes de añadir | `77db540` | Menú de tres: Guardar, Historial, Preguntar (`/dashboard/preguntar`) |
 | 5. Demo | `71a7bea` (código hasta `ab31860`) | Lucía con una semana de anotaciones; `/demo/ask` contesta de ellas por código |
 | 6. Revisión de la noche | `3ad29b0` (código hasta `f176f62`) | Correcciones de una revisión independiente de los grupos 1 a 5: se fusiona con la pila, no después |
-| 7. Las 39 preguntas | la cabeza de la rama (código hasta `80b5fb3`) | Lo decidido por Santiago, un commit por asunto; migración `0031_old_consultation_audio`. **Al desplegar se borrará el audio de las consultas antiguas que no tenían fecha**: a las 48 horas las transcritas, a los 7 días las demás |
+| 7. Las 39 preguntas | la cabeza de la rama (código hasta `4583815`) | Lo decidido por Santiago, un commit por asunto; migración `0031_old_consultation_audio`. **Al desplegar se borrará el audio de las consultas antiguas que no tenían fecha**: a las 48 horas las transcritas, a los 7 días las demás |
 
 Qué leer antes de tocar esa parte:
 
@@ -40,6 +40,10 @@ Qué leer antes de tocar esa parte:
   `None`: `None` es «toda la cuenta» para quien lee.
 - Hay un solo micro con cuenta (`hooks/use-voxtral-dictation.ts`). El servidor mide la duración
   (`services/audio_length.py`) y lleva los segundos del día en memoria.
+- Ese contador, como los de `ratelimit.py`, supone un solo proceso de la API. Con un segundo
+  `worker` cada uno llevaría su cuenta: hay un test que lo impide.
+- La primera pantalla de la landing dice «IA» y «no sustituye a tu pediatra» en los tres idiomas: es
+  el aviso del art. 50 del Reglamento europeo de IA. Si algo no cabe, se recorta lo demás.
 - El menú y las puertas de «Más»: `components/mobile-bottom-nav.tsx`,
   `components/dashboard-section-nav.tsx`, `components/agent/panel-more.tsx`. Las páginas apagadas
   siguen existiendo.
