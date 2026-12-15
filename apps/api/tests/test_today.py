@@ -85,7 +85,7 @@ async def test_nothing_due_means_no_items():
             )
         await session.commit()
     payload = await build_today(user_id=user_id, profile_id=child.id, locale="es", now=NOW)
-    assert payload == {"name": "Nora", "items": []}
+    assert payload == {"profile_id": str(child.id), "name": "Nora", "line": None, "items": []}
 
 
 async def test_a_dose_due_this_month_is_named_without_a_dose_amount():
@@ -154,6 +154,85 @@ async def test_with_two_children_a_row_of_no_child_is_neither_ones():
     payload = await today()
     assert _kinds(payload) == ["vaccine"]
     assert "Hexavalente" in payload["items"][0]["text"]
+
+
+# The one line of Guardar (2026-12-15): what is pending, counted, with a link to
+# the detail. The whole card put eight lines of vaccine names above the field.
+@pytest.mark.parametrize(("locale", "pending", "one", "soon"), [
+    ("es", "7 vacunas pendientes", "1 vacuna pendiente", "1 vacuna dentro de poco"),
+    ("en", "7 vaccines pending", "1 vaccine pending", "1 vaccine due soon"),
+])
+async def test_the_line_counts_the_doses_the_detail_names(locale, pending, one, soon):
+    user_id = await make_user()
+    child = await _child(user_id, months=7)
+
+    async def today(at=NOW):
+        return await build_today(user_id=user_id, profile_id=child.id, locale=locale, now=at)
+
+    async def noted(*names):
+        for name in names:
+            await _observe(user_id, child.id, None, NOW - timedelta(days=30), kind="vaccine",
+                           unit=None, text=f"le han puesto la {name}")
+
+    payload = await today()
+    assert payload["profile_id"] == str(child.id)
+    assert payload["line"] == {"kind": "vaccine", "text": pending, "tone": "warn"}
+    # The names stay whole in the detail, and there are as many as the line says.
+    names = payload["items"][0]["text"]
+    assert "Hexavalente" in names and names.count("dosis") == 7
+
+    await noted("Hexavalente", "Hexavalente", "Neumococo", "Neumococo",
+                "Meningococo B", "Meningococo B")
+    assert (await today())["line"] == {"kind": "vaccine", "text": one, "tone": "warn"}
+    await noted("Meningococo C")
+    assert (await today())["line"] is None
+    # Three months later the next ones are within a month: announced, not a warning.
+    later = NOW.replace(year=2027, month=1)
+    due = await today(later)
+    n = due["items"][0]["text"].count("dosis")
+    assert due["line"]["tone"] == "neutral"
+    assert due["line"]["text"] == (soon if n == 1 else soon.replace("1 vacuna", f"{n} vacunas")
+                                   .replace("1 vaccine", f"{n} vaccines"))
+
+
+def test_the_count_reads_in_french():
+    """fr reads the French calendar, so the words are checked on given doses."""
+    from adelia.agent.pediatrics import VaccineStatus
+    from adelia.services.today import _vaccine_count
+
+    def doses(n, status):
+        return [VaccineStatus(name=f"dose {i}", due_month=2, dose=1, status=status)
+                for i in range(n)]
+
+    assert _vaccine_count(doses(1, "overdue"), 3, "fr") == "1 vaccin en attente"
+    assert _vaccine_count(doses(2, "overdue"), 3, "fr") == "2 vaccins en attente"
+    assert _vaccine_count(doses(1, "due"), 2, "fr") == "1 vaccin bientôt à faire"
+    assert _vaccine_count(doses(2, "due"), 2, "fr") == "2 vaccins bientôt à faire"
+    # With one late and one to come, the late one alone, as in the detail.
+    assert _vaccine_count(doses(1, "overdue") + doses(2, "due"), 2, "fr") == "1 vaccin en attente"
+
+
+async def test_the_line_is_the_vaccines_then_her_plan_then_the_last_reading():
+    """Pending first. A reading is not something to do: it has the line only
+    when nothing is pending, and the detail always has all three."""
+    user_id = await make_user()
+    late = await _child(user_id, months=7)
+    await _observe(user_id, late.id, 37.8, NOW - timedelta(hours=2))
+    await _store_plan(user_id, PLAN, days_ago=1, profile_id=late.id)
+    payload = await build_today(user_id=user_id, profile_id=late.id, locale="es", now=NOW)
+    assert _kinds(payload) == ["vaccine", "observation", "remember"]
+    assert payload["line"]["text"] == "7 vacunas pendientes"
+
+    user_id = await make_user()
+    child = await _well_vaccinated_child(user_id)
+    await _observe(user_id, child.id, 37.8, NOW - timedelta(hours=2))
+    payload = await build_today(user_id=user_id, profile_id=child.id, locale="es", now=NOW)
+    assert payload["line"] == payload["items"][0]
+    assert payload["line"]["text"] == "Temperatura: hoy 37,8 °C."
+    await _store_plan(user_id, PLAN, days_ago=1, profile_id=child.id)
+    payload = await build_today(user_id=user_id, profile_id=child.id, locale="es", now=NOW)
+    assert payload["line"]["text"] == "Apunta cada toma y cada pañal mojado hasta mañana."
+    assert _kinds(payload) == ["observation", "remember"]
 
 
 async def test_no_date_of_birth_means_no_vaccine_line():
@@ -355,7 +434,7 @@ async def test_another_mothers_profile_id_yields_nothing():
     await _observe(user_id, mine.id, 37.8, NOW - timedelta(hours=2))
     await _observe(other, hers.id, 39.0, NOW - timedelta(hours=1))
     payload = await build_today(user_id=user_id, profile_id=hers.id, locale="es", now=NOW)
-    assert payload == {"name": None, "items": []}
+    assert payload == {"profile_id": None, "name": None, "line": None, "items": []}
 
 
 class _ClockAtNow(datetime):
@@ -411,6 +490,29 @@ def test_vaccines_due_the_same_month_are_grouped_once():
         VaccineStatus(name="Neumococo conjugada, 1.ª dosis", due_month=2, dose=1, status="overdue"),
         VaccineStatus(name="Meningococo B, 1.ª dosis", due_month=2, dose=1, status="overdue"),
     ]
-    text = _vaccine_item(statuses, age_months=3, lang="es")["text"]
+    item = _vaccine_item(statuses, age_months=3, lang="es")
+    text = item["text"]
     assert text.count("a los 2 meses") == 1
     assert " · " in text
+    # The same words in pieces, for the list by visit the page draws.
+    assert item["lead"] == "Sin anotar y ya tocaba" and text.startswith(item["lead"] + ": ")
+    assert item["close"] == "Si está puesta, dímelo y lo apunto."
+    assert text.endswith(item["close"])
+    assert item["visits"] == [{"at": "a los 2 meses", "names": [s.name for s in statuses]}]
+
+
+def test_the_vaccine_sentence_keeps_its_words_in_the_three_languages():
+    from adelia.agent.pediatrics import VaccineStatus
+    from adelia.services.today import _vaccine_item
+
+    def text(status, lang):
+        return _vaccine_item([VaccineStatus(name="MenB", due_month=2, dose=1, status=status)],
+                             age_months=2, lang=lang)["text"]
+
+    assert text("due", "es") == "Le toca pronto: MenB (a los 2 meses)."
+    assert text("due", "en") == "Due soon: MenB (at 2 months)."
+    assert text("due", "fr") == "Bientôt à faire : MenB (à 2 mois)."
+    assert text("overdue", "en") == ("Not noted and already due: MenB (at 2 months). "
+                                     "If it was given, tell me and I will note it.")
+    assert text("overdue", "fr") == ("Pas notée et déjà due : MenB (à 2 mois). "
+                                     "Si elle est faite, dites-le-moi et je la note.")

@@ -74,10 +74,11 @@ test("a visitor's question opens her own space with Lucía, and it is kept", asy
   await expect(start).toBeEnabled();
   await shot("recorder-from-panel-390.png");
 
-  // Back on the panel: her baby and "Hoy con Lucía", read from her seeded record.
+  // Back on the panel: her baby and the line of "Hoy con Lucía", read from her
+  // seeded record. Nothing is pending for Lucía, so it is her last reading.
   await page.goto("/es/dashboard");
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Lucía");
-  const today = page.getByTestId("today-card");
+  const today = page.getByTestId("today-line");
   await expect(today).toBeVisible();
   await expect(today).toContainText("Lucía");
   await expect(today).toContainText(/5\s?h/);
@@ -97,7 +98,7 @@ test("a visitor's question opens her own space with Lucía, and it is kept", asy
   // A reload keeps her session and everything she did.
   await page.reload();
   await expect(page).toHaveURL(/\/es\/dashboard\/?$/);
-  await expect(page.getByTestId("today-card")).toContainText("Lucía");
+  await expect(page.getByTestId("today-line")).toContainText("Lucía");
   await page.getByTestId("continue-conversation").click();
   await expect(thread.filter({ hasText: SECOND })).toHaveCount(1);
   expect(turns).toHaveLength(2);

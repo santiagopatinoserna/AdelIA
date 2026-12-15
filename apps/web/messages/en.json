@@ -1090,18 +1090,22 @@
   },
   "today": {
     "title": "Today",
-    "titleWithName": "Today with {name}"
+    "titleWithName": "Today with {name}",
+    "withName": "with {name}",
+    "see": "See",
+    "seeWhat": "what is due today",
+    "noteIt": "Note it"
   },
   "guestSpace": {
     "landingNote": "By asking, you agree that what you do is kept in your space with Lucía. You can delete it in Settings.",
     "landingPrivacyLink": "More in Privacy",
     "landingRecord": "Record the appointment with the doctor",
     "recordConsult": "Record the appointment",
+    "recordConsultShort": "Record",
     "followUpPlaceholder": "Ask more about this",
     "saveLink": "Save my account",
     "saveTitle": "Save my account",
     "saveBody": "Enter your email and we will send you a link. Lucía and everything you did stay with you.",
-    "recordConsultShort": "Record",
     "saveEmailLabel": "Your email",
     "saveCta": "Send the link",
     "saveSent": "We sent you a link. Open it to save your account.",

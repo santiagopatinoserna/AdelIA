@@ -1090,18 +1090,22 @@
   },
   "today": {
     "title": "Hoy",
-    "titleWithName": "Hoy con {name}"
+    "titleWithName": "Hoy con {name}",
+    "withName": "con {name}",
+    "see": "Ver",
+    "seeWhat": "lo de hoy",
+    "noteIt": "Anotar"
   },
   "guestSpace": {
     "landingNote": "Al preguntar aceptas que lo que hagas se guarde en tu espacio con Lucía. Puedes borrarlo en Ajustes.",
     "landingPrivacyLink": "Más en Privacidad",
     "landingRecord": "Grabar la consulta con el médico",
     "recordConsult": "Grabar la consulta",
+    "recordConsultShort": "Grabar",
     "followUpPlaceholder": "Pregunta más sobre esto",
     "saveLink": "Guardar mi cuenta",
     "saveTitle": "Guardar mi cuenta",
     "saveBody": "Escribe tu correo y te mandamos un enlace. Lucía y todo lo que has hecho se quedan contigo.",
-    "recordConsultShort": "Grabar",
     "saveEmailLabel": "Tu correo",
     "saveCta": "Mandar el enlace",
     "saveSent": "Te hemos mandado un enlace. Ábrelo para guardar tu cuenta.",

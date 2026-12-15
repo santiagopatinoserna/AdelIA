@@ -76,7 +76,7 @@ for (const v of VIEWPORTS) {
         });
         try {
           await page.goto(`/${locale}/dashboard`);
-          await expect(page.getByTestId("today-card")).toBeVisible();
+          await expect(page.getByTestId("today-line")).toBeVisible();
           await settle(page);
           const where = `panel.${tag}`;
           const fs = await firstScreen(page);

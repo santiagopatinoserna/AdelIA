@@ -81,7 +81,7 @@ const TELEGRAM_BOT_URL = `https://t.me/${process.env.NEXT_PUBLIC_TELEGRAM_BOT ??
 // the turn itself (a record to confirm, a question with buttons). There is no
 // desktop rail any more: it drew the same suggestions a second time.
 //
-// `today` is the "Hoy con <nombre>" card (components/today-follows-child): the
+// `today` is the one line of "Hoy" (components/today-follows-child): the
 // page fetches it and swaps it when she picks another child; the canvas only
 // decides where it sits, under the greeting, and only while the thread is
 // empty.

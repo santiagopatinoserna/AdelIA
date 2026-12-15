@@ -1090,18 +1090,22 @@
   },
   "today": {
     "title": "Aujourd’hui",
-    "titleWithName": "Aujourd’hui avec {name}"
+    "titleWithName": "Aujourd’hui avec {name}",
+    "withName": "avec {name}",
+    "see": "Voir",
+    "seeWhat": "ce qu’il y a aujourd’hui",
+    "noteIt": "Noter"
   },
   "guestSpace": {
     "landingNote": "En posant une question, tu acceptes que ce que tu fais soit gardé dans ton espace avec Lucía. Tu peux l’effacer dans Réglages.",
     "landingPrivacyLink": "Plus dans Confidentialité",
     "landingRecord": "Enregistrer la consultation chez le médecin",
     "recordConsult": "Enregistrer la consultation",
+    "recordConsultShort": "Enregistrer",
     "followUpPlaceholder": "Demande-en plus à ce sujet",
     "saveLink": "Garder mon compte",
     "saveTitle": "Garder mon compte",
     "saveBody": "Écris ton e-mail et on t’envoie un lien. Lucía et tout ce que tu as fait restent avec toi.",
-    "recordConsultShort": "Enregistrer",
     "saveEmailLabel": "Ton e-mail",
     "saveCta": "Envoyer le lien",
     "saveSent": "On t’a envoyé un lien. Ouvre-le pour garder ton compte.",

@@ -122,7 +122,7 @@ for (const L of LOCALES) {
     await expect(page.getByRole("heading", { level: 1 }))
       .toHaveText(m.agent.greetingWithName.replace("{name}", L.baby));
     await expect(page.getByRole("button", { name: "Mi perfil" })).toHaveCount(0);
-    await expect(page.getByTestId("today-card")).toBeVisible();
+    await expect(page.getByTestId("today-line")).toBeVisible();
 
     // 4. First question to the agent. No key: an honest sentence and a way to
     //    ask again, not "check your connection" and not a dead end.
@@ -163,7 +163,10 @@ for (const L of LOCALES) {
 
     // 7. "Hoy con <nombre>" reads it back. "a las 5" is today at 17:00, or
     //    yesterday's 17:00 before five in the morning; the card shows both.
+    //    The line on Guardar is her pending vaccines (2026-12-15); the reading
+    //    is behind it, with everything else of today.
     await page.goto(`/${L.locale}/dashboard`);
+    await page.getByTestId("today-line").getByRole("link").click();
     const today = page.getByTestId("today-card");
     await expect(today.getByRole("heading"))
       .toHaveText(m.today.titleWithName.replace("{name}", L.baby));
