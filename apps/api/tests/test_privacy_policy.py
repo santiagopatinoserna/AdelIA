@@ -245,18 +245,21 @@ def test_the_dpia_dates_the_offsite_backup_and_keeps_the_audio_out_of_it():
     assert "excluye todo blob con tombstone y todo documento `source=consulta`" in row
 
 
-#: The dictation of the panel's field, as `privacy.retentionBody` promises it:
-#: (not kept, what happens to the audio, what remains) and, next to it, the one
-#: audio that IS kept, so the first sentence is not read as "no audio ever".
+#: The dictation of the signed-in app, as `privacy.retentionBody` promises it:
+#: (AdelIA keeps none, what happens to the audio, what remains) and, next to it,
+#: the one audio that IS kept, so the first sentence is not read as "no audio
+#: ever". The subject is AdelIA since 2026-12-15: "it is never stored" was true of
+#: us and said nothing of Mistral, which may keep it (MISTRAL_KEEPS below).
 DICTATION = {
-    "es": ("Lo que dictas con el micro del panel no se guarda en ningún momento",
-           "el audio se transcribe y se descarta", "solo queda el texto que tú envías",
+    "es": ("AdelIA no guarda en ningún momento el audio de lo que dictas",
+           "lo envía a transcribir y lo descarta", "solo queda el texto que tú envías",
            "Un audio que subes tú como archivo se guarda como cualquier otro documento"),
-    "en": ("What you dictate with the panel's microphone is never stored",
-           "the audio is transcribed and discarded", "only the text you send remains",
+    "en": ("AdelIA never stores the audio of what you dictate",
+           "it sends it to be transcribed and discards it", "only the text you send remains",
            "An audio you upload yourself as a file is kept like any other document"),
-    "fr": ("Ce que tu dictes avec le micro du panneau n’est jamais conservé",
-           "l’audio est transcrit puis supprimé", "il ne reste que le texte que tu envoies",
+    "fr": ("AdelIA ne conserve jamais l’audio de ce que tu dictes",
+           "elle l’envoie à la transcription puis le supprime",
+           "il ne reste que le texte que tu envoies",
            "Un audio que tu envoies toi-même comme fichier est conservé"),
 }
 
@@ -268,6 +271,46 @@ def test_the_policy_says_dictation_is_transcribed_and_dropped(locale):
         assert sentence in body, (locale, sentence)
     # The transcriber it goes to is one the policy already names, inside the EU.
     assert "Mistral" in _catalog(locale)["privacy"]["whereBody"]
+
+
+#: What the transcriber may keep, whatever AdelIA deletes: thirty days of input and
+#: output to watch for abuse (legal.mistral.ai, privacy policy, read 2026-12-15),
+#: unless the organisation has zero data retention. The DPIA said since August that
+#: the public policy stated it, and the public policy did not.
+MISTRAL_KEEPS = {
+    "es": ("Mistral", "hasta 30 días", "vigilar abusos"),
+    "en": ("Mistral", "for up to 30 days", "monitor abuse"),
+    "fr": ("Mistral", "jusqu’à 30 jours", "surveiller les abus"),
+}
+
+
+@pytest.mark.parametrize("locale", LOCALES)
+def test_whoever_transcribes_may_keep_the_audio_and_both_pages_say_so(locale):
+    cat = _catalog(locale)
+    # The mother's page, for both audios, and the professional's, whose voice it is.
+    for body in (cat["privacy"]["retentionBody"], cat["professionals"]["retentionBody"]):
+        (said,) = [s for s in re.split(r"(?<=\.)\s", body) if "Mistral" in s]
+        for phrase in MISTRAL_KEEPS[locale]:
+            assert phrase in said, (locale, phrase)
+
+
+@pytest.mark.parametrize("locale, says, stale", [
+    ("es", "AdelIA no guarda el audio", "El audio no se guarda"),
+    ("en", "AdelIA does not keep the audio", "The audio is not kept"),
+    ("fr", "AdelIA ne garde pas l’audio", "L’audio n’est pas conservé")])
+def test_the_microphone_promises_for_adelia_and_for_nobody_else(locale, says, stale):
+    listening = _catalog(locale)["agent"]["listening"]
+    assert says in listening and stale not in listening
+
+
+def test_the_dpia_dates_what_mistral_keeps():
+    updates = DPIA.read_text(encoding="utf-8").split(
+        "## 7. Actualizaciones posteriores al cierre")[-1]
+    (row,) = [line for line in updates.splitlines() if "thirty (30) rolling days" in line]
+    assert row.startswith("| 2026-12-15 |")
+    for fact in ("el dictado", "las consultas", "`/v1/audio/transcriptions`", "ZDR",
+                 "`professionals.retentionBody`"):
+        assert fact in row, fact
 
 
 def test_the_dpia_dates_the_dictation_and_says_the_audio_is_not_kept():
