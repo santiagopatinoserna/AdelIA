@@ -802,8 +802,12 @@ test.describe("interrupted recording", () => {
     // The tab dies with the upload still failed; she comes back later.
     page.on("dialog", (dialog) => void dialog.accept());
     await page.reload();
-    await expect(page.getByText("la consulta de Leo", { exact: false })).toBeVisible();
-    await page.getByRole("button", { name: "Subir la grabación interrumpida" }).click();
+    // She finished it: the notice says so, and not that it was cut (2026-12-15).
+    await expect(
+      page.getByText("Terminaste de grabar la consulta de Leo", { exact: false }),
+    ).toBeVisible();
+    await expect(page.getByText("se cortó", { exact: false })).toHaveCount(0);
+    await page.getByRole("button", { name: "Subir la grabación", exact: true }).click();
     await expect(page.getByText("Consulta guardada", { exact: false })).toBeVisible({
       timeout: 15_000,
     });
@@ -1001,7 +1005,8 @@ test.describe("interrupted recording", () => {
     await page.reload();
 
     await expect(page.getByText("No sabemos de quién es", { exact: false })).toBeVisible();
-    const upload = page.getByRole("button", { name: "Subir la grabación interrumpida" });
+    // She had finished this one, so its button does not call it interrupted.
+    const upload = page.getByRole("button", { name: "Subir la grabación", exact: true });
     const whose = page.getByRole("combobox", { name: "¿De quién es la consulta?" });
     // Nobody is chosen for her, and nothing goes up until she chooses.
     await expect(whose).toHaveValue("");
@@ -1051,6 +1056,31 @@ test.describe("interrupted recording", () => {
     // Still a cut visit: asking whose it is does not make it whole.
     expect(forms.map((f) => f.interrupted)).toEqual(["true", "true"]);
   });
+
+  // Cut or finished, in her language; it used to be one line for both.
+  for (const [locale, cut, finished] of [
+    ["es", "se cortó antes de subirse", "Terminaste de grabar la consulta de Leo"],
+    ["en", "stopped before it was uploaded", "You finished recording Leo’s visit"],
+    ["fr", "s'est arrêté avant d'être envoyé", "Tu as terminé d’enregistrer la consultation de Leo"],
+  ] as const) {
+    test(`the notice tells a cut visit from one she finished (${locale})`, async ({
+      page,
+      context,
+    }) => {
+      const [leo] = await seedAccount(page, context, ["Leo"]);
+      const accountId = await accountOf(page);
+      const draft = { accountId, profileId: leo, startedAt: Date.now() - 60_000 };
+      await seedDraft(page, draft);
+      await page.goto(`/${locale}/dashboard/consulta/grabar`);
+      await expect(page.getByText(cut, { exact: false })).toBeVisible();
+      await expect(page.getByText(finished, { exact: false })).toHaveCount(0);
+
+      await seedDraft(page, { ...draft, complete: true });
+      await page.reload();
+      await expect(page.getByText(finished, { exact: false })).toBeVisible();
+      await expect(page.getByText(cut, { exact: false })).toHaveCount(0);
+    });
+  }
 
   // The question fits on her phone, in the three languages, and the page does
   // not move sideways.

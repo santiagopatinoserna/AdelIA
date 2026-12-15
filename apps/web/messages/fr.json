@@ -784,6 +784,8 @@
       "audioDeleted": "L'audio est supprimé après la transcription. Nous ne conservons que le texte.",
       "interruptedBody": "L'enregistrement de la consultation de {name} ({when}) s'est arrêté avant d'être envoyé. Il est toujours sur cet appareil.",
       "interruptedWhose": "Nous ne savons pas à qui est l’enregistrement de cette consultation ({when}). Choisis l’enfant et nous l’enverrons dans son dossier. En attendant, il reste sur cet appareil.",
+      "finishedBody": "Tu as terminé d’enregistrer la consultation de {name} ({when}), mais elle n’a pas été envoyée. Elle est entière sur cet appareil.",
+      "finishedUpload": "Envoyer l’enregistrement",
       "interruptedPick": "Choisis",
       "interruptedUpload": "Envoyer l'enregistrement interrompu",
       "interruptedDiscard": "L'abandonner",

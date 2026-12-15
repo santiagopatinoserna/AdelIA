@@ -784,6 +784,8 @@
       "audioDeleted": "El audio se elimina tras la transcripción. Solo conservamos el texto.",
       "interruptedBody": "La grabación de la consulta de {name} ({when}) se cortó antes de subirse. Sigue en este dispositivo.",
       "interruptedWhose": "No sabemos de quién es la grabación de esta consulta ({when}). Elige al niño y la subimos a su historial. Mientras tanto sigue en este dispositivo.",
+      "finishedBody": "Terminaste de grabar la consulta de {name} ({when}), pero no se subió. Está entera en este dispositivo.",
+      "finishedUpload": "Subir la grabación",
       "interruptedPick": "Elige",
       "interruptedUpload": "Subir la grabación interrumpida",
       "interruptedDiscard": "Descartarla",

@@ -782,12 +782,16 @@ export function ConsultaRecorder({ accountId = null }: { accountId?: string | nu
     // it is before it goes into a record.
     const name = known.find((p) => p.id === interrupted.meta.profileId)?.display_name ?? "";
     const asks = !name && known.length > 0;
+    // Cut short, or whole and only not uploaded (DraftMeta.complete): every
+    // recovered visit used to say "se cortó", and a mother who had tapped
+    // "Terminar y guardar" read that part of it was missing.
+    const finished = interrupted.meta.complete === true;
     return (
       <div className="ad-card space-y-4 p-6">
         <h1 className="text-title text-ink">{t("title")}</h1>
         <p className="text-ink">
           {name
-            ? t("interruptedBody", { name, when })
+            ? t(finished ? "finishedBody" : "interruptedBody", { name, when })
             : asks
               ? t("interruptedWhose", { when })
               : t("uploadError")}
@@ -817,7 +821,8 @@ export function ConsultaRecorder({ accountId = null }: { accountId?: string | nu
           disabled={asks && !visitChild}
           onClick={uploadInterrupted}
         >
-          <UploadCloud className="h-5 w-5" /> {t("interruptedUpload")}
+          <UploadCloud className="h-5 w-5" />{" "}
+          {finished ? t("finishedUpload") : t("interruptedUpload")}
         </button>
         {/* Two taps, like the kill switch: it sits right under the primary
             button and erases a visit that cannot be recorded again. */}

@@ -784,6 +784,8 @@
       "audioDeleted": "The audio is deleted after transcription. We only keep the text.",
       "interruptedBody": "The recording of {name}'s visit ({when}) stopped before it was uploaded. It is still on this device.",
       "interruptedWhose": "We don’t know whose visit this recording is ({when}). Choose the child and we will upload it to their record. Until then it stays on this device.",
+      "finishedBody": "You finished recording {name}’s visit ({when}), but it was not uploaded. All of it is still on this device.",
+      "finishedUpload": "Upload the recording",
       "interruptedPick": "Choose",
       "interruptedUpload": "Upload the interrupted recording",
       "interruptedDiscard": "Discard it",
