@@ -135,6 +135,27 @@ async def test_overdue_doses_are_a_warning_and_a_siblings_record_does_not_cover_
     assert "Hexavalente" in payload["items"][0]["text"]
 
 
+async def test_with_two_children_a_row_of_no_child_is_neither_ones():
+    """Question 33: a vaccine noted under nobody ticked both siblings' calendars, and
+    a temperature under nobody was today's reading of both."""
+    user_id = await make_user()
+    nora = await _child(user_id, "Nora", months=9)
+    for name in ("Hexavalente", "Hexavalente", "Neumococo", "Neumococo",
+                 "Meningococo B", "Meningococo B", "Meningococo C"):
+        await _observe(user_id, None, None, NOW - timedelta(days=90), kind="vaccine",
+                       unit=None, text=f"le han puesto la {name}")
+    await _observe(user_id, None, 38.4, NOW - timedelta(hours=2))
+
+    async def today():
+        return await build_today(user_id=user_id, profile_id=nora.id, locale="es", now=NOW)
+
+    assert _kinds(await today()) == ["observation"]
+    await _child(user_id, "Adel", months=30, default=False)
+    payload = await today()
+    assert _kinds(payload) == ["vaccine"]
+    assert "Hexavalente" in payload["items"][0]["text"]
+
+
 async def test_no_date_of_birth_means_no_vaccine_line():
     user_id = await make_user()
     child = await _child(user_id)

@@ -24,9 +24,10 @@ What this module keeps:
 * Her whole record. A weight also comes from her reports (the `observation`
   entities the extractor read), so the curve starts at birth when the
   discharge report is in, not at the first weight she typed.
-* Scoped like every read (services/scope): a sibling's notes never answer. A
-  report's weight is held to more than that: it must be filed under this very
-  child, because a number on the wrong child's curve is worse than a gap.
+* Scoped like every read (services/scope): a sibling's notes never answer. What
+  is added up or drawn is held to more than that (`Scope.where_counted`): it
+  must be filed under this very child, or under nobody when she is the only one,
+  because a number on the wrong child's curve is worse than a gap.
 
 Two doors: `parse_question` reads the common questions by rule and the agent
 answers them with no model (agent/orchestrator._track); the
@@ -386,18 +387,10 @@ async def _report_weights(session, scope: Scope, facts: ProfileFacts, since: dat
     A value that is not a plausible baby weight in kg or g (a percentile, a
     weight-for-age ratio) is left out rather than drawn.
 
-    Stricter than `Scope.where` on whose report it is (review of 2026-12-14).
-    A scoped read also returns rows filed under no profile, which is right for
-    a list of documents and wrong for a growth curve: an Apple Health or CCD
-    import (always profile_id NULL) put the same weight on both siblings'
+    Whose report it is, as for her notes: `Scope.where_counted`. An Apple Health
+    or CCD import (always profile_id NULL) put the same weight on both siblings'
     curves, and its «Peso al nacer» was dated at each one's own birth and given
-    each one's WHO percentile. With a child in the scope only her own reports
-    count, plus those filed under nobody when she is the only child the account
-    has ever had: there is nobody else they can be about, and without them the
-    import a mother of one made lost its curve (review of 2026-12-15). A sibling
-    since deleted counts as one: those rows can be hers. With no child in the
-    scope (an account from before profiles) it is the whole account, as it
-    always was.
+    each one's WHO percentile (review of 2026-12-14).
 
     A weight from before she was born (an estimated fetal weight in the last
     ultrasound) is not hers to plot either: it opened the curve two months
@@ -408,18 +401,13 @@ async def _report_weights(session, scope: Scope, facts: ProfileFacts, since: dat
     """
     import sqlalchemy as sa
 
-    from adelia.models import Entity, Profile
+    from adelia.models import Entity
 
-    whose = scope.where(Entity)  # hers, or filed under nobody
-    if scope.profile_id is not None:
-        a_sibling = sa.exists().where(
-            Profile.user_id == scope.user_id, Profile.relationship == "child",
-            Profile.id != scope.profile_id)
-        whose.append(sa.or_(Entity.profile_id == scope.profile_id, ~a_sibling))
     folded = sa.func.lower(sa.func.ltrim(Entity.name))
     rows = (await session.execute(
         sa.select(Entity.name, Entity.value, Entity.event_date)
-        .where(*whose, Entity.entity_type == "observation", Entity.deleted_at.is_(None),
+        .where(*scope.where_counted(Entity), Entity.entity_type == "observation",
+               Entity.deleted_at.is_(None),
                sa.or_(*(folded.like(f"{prefix}%") for prefix in _WEIGHT_PREFIXES)))
         # The newest are kept, as for her notes (MAX_ROWS); the id settles ties.
         .order_by(Entity.event_date.desc().nulls_last(), Entity.id)

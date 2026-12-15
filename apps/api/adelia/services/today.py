@@ -75,7 +75,8 @@ async def _administered(session: AsyncSession, scope: Scope) -> list[str]:
     )
     noted = await session.scalars(
         sa.select(Observation.text)
-        .where(*scope.where(Observation), Observation.kind == "vaccine")
+        # Counted: a dose noted under no child must not tick both siblings' list.
+        .where(*scope.where_counted(Observation), Observation.kind == "vaccine")
         .limit(200)
     )
     return [*entities, *noted]
@@ -107,7 +108,7 @@ async def _latest_reading(session: AsyncSession, scope: Scope, now: datetime) ->
     start = (now - timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
     return await session.scalar(
         sa.select(Observation)
-        .where(*scope.where(Observation), Observation.value.is_not(None),
+        .where(*scope.where_counted(Observation), Observation.value.is_not(None),
                Observation.observed_at >= start)
         .order_by(Observation.observed_at.desc())
         .limit(1)

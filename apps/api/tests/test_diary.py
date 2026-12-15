@@ -783,6 +783,43 @@ async def test_an_only_childs_reports_filed_under_nobody_stay_on_her_curve():
 
 
 @pg
+async def test_a_note_of_no_child_is_added_up_for_an_only_child_alone():
+    """Question 33. A row of before profiles was added to every child's day: the
+    same 500 ml in Nora's feeds and in her brother's, and the same weight on both
+    curves. Every kind that is summed, drawn or compared is asked here, each with
+    a number that would change the answer. A dose is not a sum: it stays in both
+    lists, where a mother who sees it does not give it twice."""
+    from adelia.services.observations import COUNTED_KINDS
+    from tests.db_helpers import make_user
+
+    user_id = await make_user()
+    nora = await _child(user_id, "Nora")
+    summed = {"feed": (150, "ml"), "sleep": (2, "h"), "stool": (3, "count"), "nappy": (4, "count"),
+              "temperature": (38.1, "°C"), "weight": (6.2, "kg"), "length": (62, "cm"),
+              "head": (41, "cm")}
+    assert summed.keys() == COUNTED_KINDS
+    for kind, (value, unit) in summed.items():
+        await _note(user_id, nora.id, kind, value, unit, _at(0, 10))
+        await _note(user_id, None, kind, value + 1.5, unit, _at(1, 10))
+    await _note(user_id, None, "medication", 2.5, "ml", _at(1, 11), text="apiretal 2,5 ml")
+
+    async def read(child, kind):
+        (reading,) = await diary.read_notes(Scope(user_id, child.id), NotesAsk((kind,), 7),
+                                            now=NOW, locale="es")
+        return reading
+
+    for kind in summed:
+        assert (await read(nora, kind)).card is not None, kind  # both days: she is the only one
+    adel = await _child(user_id, "Adel", dob=date(2025, 1, 15), default=False)
+    for kind in summed:
+        hers, his = await read(nora, kind), await read(adel, kind)
+        assert hers.card is None and "ayer" not in hers.text, kind
+        assert "nada anotado" in his.text and "Lo último" not in his.text, kind
+    for child in (nora, adel):
+        assert "apiretal 2,5 ml" in (await read(child, "medication")).text
+
+
+@pg
 async def test_the_same_weight_in_three_reports_is_one_point():
     """The discharge report, the first check-up and the health booklet all say
     3,2 kg at birth. Reports were deduplicated against her notes and not against
