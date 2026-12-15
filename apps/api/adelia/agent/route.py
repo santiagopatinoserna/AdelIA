@@ -169,10 +169,25 @@ _OWN_DATA = re.compile(
 # offers cannot say «she» or «il» of a child whose sex the catalog does not
 # know, and «How much has my baby eaten this week?» went to the classifier,
 # which without a key is the short answer from the sources, not her notes.
+#
+# Her length has names that mean other things too (review of 2026-12-15): «¿cuánto
+# mide el bulto?» and «how long is she sleeping at night?» were answered with her
+# centimetres. After the verb, an article names the thing measured unless it is
+# the child herself or a day; and «how long is she» is her length only when the
+# question ends there.
+NOT_A_THING = (
+    r"(?! (?:el|la|los|las|un|una|su|sus|ese|esa|este|esta|the|her|his) "
+    r"(?!bebe|beba|nino|nina|peque|hij|mayor|gemel|semana|mes\b|ano\b|dia\b|manana|tarde|"
+    r"noche|lunes|martes|miercoles|jueves|viernes|sabado|domingo|ultim|primer|otr[oa]\b))"
+)
+HOW_LONG_IS_SHE = (
+    r"\bhow long is (?:she|he)\b(?=(?: now| today| these days)? ?(?:[?.!,;]|$))"
+)
 _NOTES_ASK = re.compile(
     r"\bcuant[oa]s? (?:\w+ ){0,4}?(?:ha|han|he|hemos|has|lleva|llevamos|llevo|hizo|tuvo|"
     r"tomo|comio|durmio|bebio|mamo)\b|"
-    r"\bcuanto (?:pesa|pesaba|mide|media)\b|"
+    r"\bcuanto (?:pesa|pesaba)\b|"
+    r"\bcuanto (?:mide|media(?! hora))\b" + NOT_A_THING + r"|"
     r"\bcuando (?:fue|ha sido|era) (?:la |el |su )?ultim[oa]\b|"
     r"\bcuando le (?:di|dimos|dio|he dado|hemos dado|ha dado|puse|pusimos)\b|"
     r"\bcuando (?:tomo|comio|durmio|hizo|tuvo|mamo|bebio)\b|"
@@ -195,7 +210,7 @@ _NOTES_ASK = re.compile(
     r"\b(?:her|his) last (?:feed|bottle|fever|temperature|dose|poo|poop|nappy|diaper|nap|weight)\b|"
     r"\bhow is (?:her|his|(?:my|the) baby's) (?:weight|sleep|fever|temperature|feeding|growth|"
     r"length|height|head circumference)\b|"
-    r"\bhow (?:tall|long) is (?:she|he)\b|"
+    r"\bhow tall is (?:she|he)\b|" + HOW_LONG_IS_SHE + r"|"
     r"\bwhat (?:have|did) (?:i|we) (?:noted?|logged|log|recorded|record|saved)\b|"
     r"\bhow much does (?:she|he) weigh\b|"
     r"\bcombien (?:de \w+ )?(?:(?:mon|le) bebe )?(?:a-t-(?:il|elle)|il a|elle a|j'ai|on a|"

@@ -221,6 +221,28 @@ async def test_a_card_of_the_tool_loop_names_its_child_too():
     assert born == {"Nora": date(2026, 7, 10), "Adel": None}
 
 
+@pytest.mark.parametrize("message", [
+    "¿cuántas veces ha vomitado hoy? le duele la cabeza",
+    "¿cuántas veces se ha golpeado la cabeza esta semana?",
+])
+async def test_a_hurt_head_reaches_the_tool_loop_and_not_the_circumference(message):
+    """Both were answered «Perímetro craneal: nada anotado…» by code, without the
+    model or a source (review of 2026-12-15). The loop can read her symptoms."""
+    asked: list[str] = []
+
+    class _Reads:
+        async def stream_step(self, *, system, messages, tools):
+            asked.append(messages[-1]["content"])
+            yield {"type": "text", "delta": "Lo miro en lo anotado."}
+
+    facts = ProfileFacts(None, "Nora", None, "F", 8)
+    with patch("adelia.agent.orchestrator.get_provider", lambda: _Reads()), \
+         patch("adelia.agent.orchestrator.load_profile_facts", return_value=facts):
+        events = await _collect(run_turn(user_id=uuid4(), profile_id=None, message=message))
+    assert asked, "the tool loop was not reached"
+    assert "erímetro" not in "".join(e.content or "" for e in events if e.type == "token")
+
+
 @pg_only
 async def test_a_note_is_never_written_under_a_profile_that_is_not_hers():
     """`run_turn` carries on with the id the browser sent when the profile does not

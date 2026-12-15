@@ -43,7 +43,13 @@ from adelia.agent import cards, record
 from adelia.agent.pediatrics import (
     GROWTH_METRIC, growth_age, growth_percentile, percentile_label,
 )
-from adelia.agent.route import asks_about_notes, names_her_reports, read_shorthand
+from adelia.agent.route import (
+    HOW_LONG_IS_SHE,
+    NOT_A_THING,
+    asks_about_notes,
+    names_her_reports,
+    read_shorthand,
+)
 from adelia.clinical.red_flags import normalize
 from adelia.enrichment.profile_service import UNKNOWN_PROFILE, ProfileFacts
 from adelia.models import OBSERVATION_KINDS
@@ -90,12 +96,23 @@ _KIND_WORDS: dict[str, re.Pattern[str]] = {
     "nappy": re.compile(r"\b(?:panal(?:es)?|pis|nappies|nappy|diapers?|couches?)\b"),
     "weight": re.compile(
         r"\b(?:peso|pesos|pesa|pesaba|engordad[oa]|kilos?|weight|weighs?|weighed|poids|pese)\b"),
+    # Only words that are her length here (review of 2026-12-15). «De media», «a
+    # la altura de», «all day long», «pañales de la talla 3» and «le he medido la
+    # fiebre» put a line about her centimetres in an answer about something else.
     "length": re.compile(
-        r"\b(?:mide|media|medido|midio|talla|longitud|altura|estatura|crecido|"
-        r"length|height|tall|long|grown|taille|mesure|grandi)\b"),
+        r"\b(?:mide|medido|midio|crecido)\b" + NOT_A_THING + r"|"
+        r"\bcuanto (?:me |le )?media\b(?! hora)|"
+        r"\b(?:talla|taille)\b(?! \d)|\b(?:longitud|estatura)\b|"
+        r"\b(?:su|de|(?<!\ba )la) altura\b|"
+        r"\b(?:length|height|tall|grown|grandi)\b|(?<!\ba )(?<!\bsur )\bmesure\b|"
+        + HOW_LONG_IS_SHE),
+    # Only the whole name of the measurement: «cabeza» and «head» are where it
+    # hurts and where she fell. «¿Cuántas veces se ha golpeado la cabeza esta
+    # semana?» was answered «Perímetro craneal: nada anotado», with no model and
+    # no source behind it (review of 2026-12-15).
     "head": re.compile(
-        r"\b(?:perimetro (?:craneal|cefalico)|perimetro de (?:la )?cabeza|cabeza|"
-        r"head(?: circumference)?|perimetre cranien|tour de tete)\b"),
+        r"\b(?:perimetro (?:craneal|cefalico)|pc|head circumference|perimetre cranien|"
+        r"tour de tete)\b"),
     "medication": re.compile(
         r"\b(?:medicin\w*|medicamento\w*|dosis|apiretal|dalsy|paracetamol|ibuprofeno|jarabe|"
         r"gotas|vitamina d|dose|doses|medicine|medication|syrup|drops|vitamin d|"

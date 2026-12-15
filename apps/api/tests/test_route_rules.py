@@ -440,6 +440,18 @@ def test_a_question_about_her_growth_is_looked_up_in_her_notes(message):
     assert d is not None and d.intent == "track", message
 
 
+@pytest.mark.parametrize("message,locale", [
+    ("how long is she sleeping at night?", "en"),
+    ("how long is she awake?", "en"),
+    ("¿cuánto mide el bulto?", "es"),
+])
+def test_a_long_night_or_a_lump_is_not_looked_up_as_her_length(message, locale):
+    """Her notes hold her own centimetres, nothing about these (review of
+    2026-12-15): they go where they went before her length was a kind."""
+    d = route_by_rules(message, locale=locale, has_account=True, facts=KNOWN_AGE)
+    assert d is None or d.intent != "track", message
+
+
 def test_a_measurement_with_a_worry_is_not_filed_away():
     d = route_by_rules("mide 68 cm y me preocupa que no crezca, ¿qué hago?", locale="es",
                        has_account=True, facts=KNOWN_AGE)

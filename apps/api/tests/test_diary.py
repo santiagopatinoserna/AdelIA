@@ -344,6 +344,57 @@ def test_how_long_a_baby_should_be_is_not_a_question_about_her_notes():
     assert parse_question("¿cuánto debe medir a los 6 meses?") is None
 
 
+# The words of the two measurements are also ordinary words (review of 2026-12-15).
+
+
+@pytest.mark.parametrize("message", [
+    # Where it hurts or where she fell, not a circumference: these were answered
+    # «Perímetro craneal: nada anotado…», with no model and no source behind it.
+    "¿cuántas veces ha vomitado hoy? le duele la cabeza",
+    "¿cuántas veces se ha golpeado la cabeza esta semana?",
+    "¿cuántas veces ha movido la cabeza hoy?",
+    "how many times has she hit her head today?",
+    "¿cuánto le ha crecido la cabeza?",
+    # Something else is measured, or «long» is a time.
+    "¿cuánto mide el bulto de la cabeza?",
+    "¿cuánto le ha crecido el bulto?",
+    "how long is she awake?",
+    "how long is she sleeping at night?",
+])
+def test_a_head_that_hurts_or_a_long_night_is_not_a_measurement(message):
+    """None is what they got before the two kinds existed: the model's turn."""
+    assert parse_question(message) is None
+
+
+@pytest.mark.parametrize("message, kinds", [
+    ("¿cuánto ha dormido de media esta semana?", ("sleep",)),
+    ("¿cuánto ha dormido en media hora?", ("sleep",)),
+    ("¿cuántas tomas lleva hoy, de media?", ("feed",)),
+    ("¿cuántos pañales talla 3 ha gastado hoy?", ("nappy",)),
+    ("¿cuántas veces le he medido la fiebre hoy?", ("temperature",)),
+    ("how much has she eaten all day long today?", ("feed",)),
+])
+def test_an_ordinary_word_does_not_add_her_length_to_the_answer(message, kinds):
+    assert parse_question(message).kinds == kinds
+
+
+@pytest.mark.parametrize("message, kinds", [
+    ("¿cuánto medía?", ("length",)),
+    ("¿cuánto mide la niña?", ("length",)),
+    ("¿cuánto mide de altura?", ("length",)),
+    ("¿cómo va su altura?", ("length",)),
+    ("¿cuánto ha crecido la niña desde que nació?", ("length",)),
+    ("how long is she?", ("length",)),
+    ("how long is he now?", ("length",)),
+    ("¿cuánto mide de PC?", ("head",)),
+    ("¿cuánto ha subido el perímetro cefálico?", ("head",)),
+    ("how is her head circumference?", ("head",)),
+    ("comment évolue son périmètre crânien ?", ("head",)),
+])
+def test_the_measurements_are_still_read_by_their_names(message, kinds):
+    assert parse_question(message).kinds == kinds
+
+
 def test_a_length_curve_says_the_change_and_its_percentile():
     notes = [
         Note("length", 49.5, "cm", BIRTH, "al nacer", timed=False),
