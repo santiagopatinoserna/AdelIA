@@ -16,54 +16,33 @@ import {
 
 import { streamChat, type Citation } from "@/lib/chat-client-browser";
 import { Link } from "@/lib/navigation";
+import { joinDictation, useVoxtralDictation, type MicNote } from "@/hooks/use-voxtral-dictation";
 import { AnswerContent } from "./answer-content";
 import { CitationCard } from "./citation-card";
-
-// Minimal shape of the Web Speech API (no DOM lib types ship for it).
-type SpeechResultList = ArrayLike<ArrayLike<{ transcript: string }>>;
-type SpeechRecognitionLike = {
-  lang: string;
-  interimResults: boolean;
-  continuous: boolean;
-  start(): void;
-  stop(): void;
-  onresult: ((e: { results: SpeechResultList }) => void) | null;
-  onend: (() => void) | null;
-  onerror: (() => void) | null;
-};
-type SpeechCtor = new () => SpeechRecognitionLike;
-
-function getSpeechCtor(): SpeechCtor | null {
-  if (typeof window === "undefined") return null;
-  const w = window as unknown as {
-    SpeechRecognition?: SpeechCtor;
-    webkitSpeechRecognition?: SpeechCtor;
-  };
-  return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
-}
-
-const LANG: Record<string, string> = { es: "es-ES", en: "en-US", fr: "fr-FR" };
-// Human-friendly label of the language the mic will transcribe in.
-const MIC_LABEL: Record<string, string> = {
-  es: "Español",
-  en: "English",
-  fr: "Français",
-};
 
 // Modo Consulta: the parent types/dictates what the doctor says, and AdelIA
 // returns argued questions + safety flags cross-referenced with the child's
 // data + evidence (cited) — via the existing chat/RAG endpoint. Ends the
 // "sí doctor" asymmetry. Frontend orchestration, no backend change.
+//
+// The microphone is the panel's (Voxtral, hooks/use-voxtral-dictation): for her
+// to repeat in her own voice what she was told, two minutes at most. Recording
+// the visit, the doctor's voice in it, is the other screen, with its consent.
 export function ConsultaMode() {
   const t = useTranslations("consulta");
+  const tMic = useTranslations("agent");
   const locale = useLocale();
   const [input, setInput] = useState("");
   const [answer, setAnswer] = useState("");
   const [citations, setCitations] = useState<Citation[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [listening, setListening] = useState(false);
-  const [micSupported, setMicSupported] = useState(false);
+  const [note, setNote] = useState<MicNote | null>(null);
+  const { supported: micSupported, phase: mic, toggle: toggleMic } = useVoxtralDictation({
+    onText: (said) => setInput((typed) => joinDictation(typed, said)),
+    onNote: setNote,
+  });
+  const listening = mic === "recording";
   const [copied, setCopied] = useState(false);
   const [hydrated, setHydrated] = useState(false);
   const fieldId = useId();
@@ -108,41 +87,10 @@ export function ConsultaMode() {
       /* clipboard blocked — no-op */
     }
   }
-  const recRef = useRef<SpeechRecognitionLike | null>(null);
-  const baseRef = useRef("");
   // Scroll the streamed answer into view when the first token lands — it can
   // render below the fold after the parent taps "Generar".
   const outputRef = useRef<HTMLDivElement | null>(null);
   const scrolledRef = useRef(false);
-
-  useEffect(() => {
-    setMicSupported(getSpeechCtor() !== null);
-    return () => recRef.current?.stop();
-  }, []);
-
-  function toggleMic() {
-    if (listening) {
-      recRef.current?.stop();
-      return;
-    }
-    const Ctor = getSpeechCtor();
-    if (!Ctor) return;
-    const rec = new Ctor();
-    rec.lang = LANG[locale] ?? "es-ES";
-    rec.interimResults = true;
-    rec.continuous = true;
-    baseRef.current = input.trim() ? `${input.trim()} ` : "";
-    rec.onresult = (e) => {
-      let txt = "";
-      for (let i = 0; i < e.results.length; i++) txt += e.results[i][0].transcript;
-      setInput(baseRef.current + txt);
-    };
-    rec.onend = () => setListening(false);
-    rec.onerror = () => setListening(false);
-    rec.start();
-    recRef.current = rec;
-    setListening(true);
-  }
 
   function composePrompt(): string {
     return (
@@ -156,8 +104,8 @@ export function ConsultaMode() {
   }
 
   async function generate() {
-    if (!input.trim() || busy) return;
-    if (listening) recRef.current?.stop();
+    if (!input.trim() || busy || mic !== "idle") return;
+    setNote(null);
     setBusy(true);
     setError(null);
     setAnswer("");
@@ -183,9 +131,7 @@ export function ConsultaMode() {
     }
   }
 
-  const micLabel = listening
-    ? t("listeningTap")
-    : t("listenIn", { lang: MIC_LABEL[locale] ?? MIC_LABEL.es });
+  const micLabel = listening ? tMic("listenStop") : tMic("listen");
 
   // One job first: what the doctor just said, with the mic inside the field
   // at the thumb, as on the home. Recording the whole visit is the other way
@@ -216,29 +162,41 @@ export function ConsultaMode() {
           {micSupported && (
             <button
               type="button"
-              onClick={toggleMic}
+              onClick={() => void toggleMic()}
+              disabled={busy || mic === "starting" || mic === "transcribing"}
               aria-pressed={listening}
               aria-label={micLabel}
               title={micLabel}
-              className={`absolute bottom-1.5 right-1.5 inline-flex h-11 w-11 items-center justify-center rounded-full transition-colors ${
+              data-testid="dictate"
+              className={`absolute bottom-1.5 right-1.5 inline-flex h-11 w-11 items-center justify-center rounded-full transition-colors disabled:opacity-60 ${
                 listening
                   ? "bg-primary text-on-primary motion-safe:animate-pulse"
                   : "bg-primary-tint text-on-primary-tint hover:bg-surface-2"
               }`}
             >
-              {listening ? <MicOff className="h-5 w-5" aria-hidden /> : <Mic className="h-5 w-5" aria-hidden />}
+              {mic === "transcribing" ? (
+                <Loader2 className="h-5 w-5 animate-spin" aria-hidden />
+              ) : listening ? (
+                <MicOff className="h-5 w-5" aria-hidden />
+              ) : (
+                <Mic className="h-5 w-5" aria-hidden />
+              )}
             </button>
           )}
         </div>
-        {listening && (
-          <p role="status" className="mt-2 text-sm text-ink-soft">
-            {t("listeningTap")}
+        {note && (
+          <p
+            role={note.kind === "alert" ? "alert" : "status"}
+            data-testid="field-note"
+            className={`mt-2 text-sm ${note.kind === "alert" ? "text-error-text" : "text-ink-soft"}`}
+          >
+            {note.text}
           </p>
         )}
         <button
           type="button"
           onClick={generate}
-          disabled={!input.trim() || busy}
+          disabled={!input.trim() || busy || mic !== "idle"}
           className="ad-btn ad-btn-primary ad-btn-lg mt-4 w-full disabled:cursor-not-allowed disabled:opacity-50"
         >
           {busy ? (

@@ -136,11 +136,13 @@ def test_the_policy_date_moves_with_the_policy(locale):
     # device until it uploads (lib/consulta-draft). On 2026-12-14 the baby
     # screen started to ask what she measured at birth and the weeks of the
     # pregnancy (services/birth.py), and the panel's microphone to send her
-    # voice to the transcriber (POST /agent/dictation). A policy that changes
-    # under an older "last updated" date is itself a misstatement.
+    # voice to the transcriber (POST /agent/dictation). On 2026-12-15 the policy
+    # named the one microphone that is still the browser's, the public demo's. A
+    # policy that changes under an older "last updated" date is itself a
+    # misstatement.
     updated = _catalog(locale)["privacy"]["updated"]
-    assert re.search(r"\b14\b", updated) and "2026" in updated and UPDATED_MONTH[locale] in updated, (
-        f"privacy.updated ({locale}) does not carry the 2026-12-14 change: {updated}"
+    assert re.search(r"\b15\b", updated) and "2026" in updated and UPDATED_MONTH[locale] in updated, (
+        f"privacy.updated ({locale}) does not carry the 2026-12-15 change: {updated}"
     )
 
 
@@ -280,6 +282,53 @@ def test_the_dpia_dates_the_dictation_and_says_the_audio_is_not_kept():
     assert "Mistral AI (UE" in row
     # The clip is the old upload, and an audio sent through it is a document.
     assert "`source=web`" in row and "sin fecha de borrado" in row
+
+
+#: The public demo has no account and keeps the browser's own recognition
+#: (hooks/use-dictation): the one place where her voice goes to whoever makes the
+#: browser. Its vendor is no processor of AdelIA's, so it is named after the list
+#: and outside its count.
+DEMO_MICROPHONE = {
+    "es": ("el micro de la demo pública de la portada es el de tu navegador",
+           "Google en Chrome, Apple en Safari", "a AdelIA le llega solo el texto"),
+    "en": ("the microphone of the public demo on the home page is your browser's own",
+           "Google for Chrome, Apple for Safari", "AdelIA only gets the text"),
+    "fr": ("le micro de la démo publique de la page d’accueil est celui de ton navigateur",
+           "Google pour Chrome, Apple pour Safari", "AdelIA ne reçoit que le texte"),
+}
+
+
+@pytest.mark.parametrize("locale", LOCALES)
+def test_the_policy_names_the_one_microphone_that_is_the_browsers(locale):
+    body = _catalog(locale)["privacy"]["whereBody"]
+    after_the_list = body[CLOSING[locale].search(body).end():]
+    for phrase in DEMO_MICROPHONE[locale]:
+        assert phrase in after_the_list, (locale, phrase)
+
+
+def test_only_the_public_demo_uses_the_browsers_recognition():
+    """Modo Consulta kept it one day after the DPIA called it an undeclared transfer
+    (review of 2026-12-15). What the policy says of the demo alone is checked here
+    against the code: a second file that asks for it has to be declared first."""
+    web = REPO_ROOT / "apps" / "web"
+    sources = [p for folder in ("app", "components", "hooks", "lib")
+               for p in (web / folder).rglob("*.ts*")]
+    asks = {p.relative_to(web).as_posix() for p in sources
+            if re.search(r"\bwebkitSpeechRecognition\b", p.read_text(encoding="utf-8"))}
+    assert asks == {"hooks/use-dictation.ts"}
+    users = {p.relative_to(web).as_posix() for p in sources
+             if '"@/hooks/use-dictation"' in p.read_text(encoding="utf-8")}
+    assert users == {"components/demo-ask.tsx"}
+
+
+def test_the_dpia_dates_the_single_microphone_and_the_limits_of_the_server():
+    updates = DPIA.read_text(encoding="utf-8").split(
+        "## 7. Actualizaciones posteriores al cierre")[-1]
+    (row,) = [line for line in updates.splitlines() if "components/consulta-mode.tsx" in line]
+    assert row.startswith("| 2026-12-15 |")
+    for fact in ("2 MB", "150 segundos", "30 minutos", "5 minutos", "demo pública",
+                 "grabar la consulta sigue siendo otra pantalla"):
+        assert fact in row, fact
 
 
 def test_the_dpia_dates_the_birth_data_and_says_where_it_is_kept():

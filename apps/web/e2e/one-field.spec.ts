@@ -145,6 +145,22 @@ test("es: with no transcriber the real API says so, in one line, and she can typ
   await context.close();
 });
 
+test("es: with today's dictation spent she is told to type, not that it failed", async ({
+  browser,
+}) => {
+  // The API's daily ceiling of seconds (routers/agent.DICTATION_DAY_SECONDS).
+  const { context, page, field } = await panel(browser, "day-spent");
+  await page.route("**/api/backend/agent/dictation", (route) =>
+    route.fulfill({ status: 429, contentType: "application/json", body: "{}" }),
+  );
+  await page.getByRole("button", { name: es.agent.listen, exact: true }).click();
+  await page.waitForTimeout(400);
+  await page.getByRole("button", { name: es.agent.listenStop, exact: true }).click();
+  await expect(page.getByTestId("field-note")).toHaveText(es.agent.dictationUnavailable);
+  await expect(field).toBeEditable();
+  await context.close();
+});
+
 test("es: a microphone she did not allow, or a silence, is one line and no request", async ({
   browser,
 }) => {
@@ -175,6 +191,51 @@ test("es: a microphone she did not allow, or a silence, is one line and no reque
   await expect(quiet.field).toHaveValue("");
   await quiet.context.close();
 });
+
+// Modo Consulta kept the browser's recognition one day more than the panel:
+// her voice went to whoever makes the browser (review of 2026-12-15). There is
+// one microphone now, and the browser's is never asked for.
+for (const [locale, catalog] of [["es", es], ["fr", fr]] as const) {
+  test(`${locale}: Modo Consulta dictates through the same microphone as the panel`, async ({
+    browser,
+  }) => {
+    const { context, page } = await panel(browser, `consulta-${locale}`, locale);
+    await page.addInitScript(() => {
+      const asked = () => {
+        (window as unknown as { browserHeard: boolean }).browserHeard = true;
+        throw new Error("the browser's recognition was used");
+      };
+      Object.assign(window, { SpeechRecognition: asked, webkitSpeechRecognition: asked });
+    });
+    const dictations = requestsTo(page, "/agent/dictation");
+    const chats = requestsTo(page, "/chat");
+    await page.route("**/api/backend/agent/dictation", (route) =>
+      route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ text: SAID }) }),
+    );
+    await page.goto(`/${locale}/dashboard/consulta`);
+    const field = page.getByLabel(catalog.consulta.emptyPrompt);
+    await waitHydrated(field);
+    await field.fill("Dice que");
+
+    await page.getByRole("button", { name: catalog.agent.listen, exact: true }).click();
+    await expect(page.getByTestId("field-note")).toHaveText(catalog.agent.listening);
+    // Nothing is asked while she is still talking.
+    const ask = page.getByRole("button", { name: catalog.consulta.generate, exact: true });
+    await expect(ask).toBeDisabled();
+    await page.waitForTimeout(500);
+    await page.getByRole("button", { name: catalog.agent.listenStop, exact: true }).click();
+
+    // After what she had typed, and not sent: she reads it first.
+    await expect(field).toHaveValue(`Dice que ${SAID}`);
+    await expect(page.getByTestId("field-note")).toHaveCount(0);
+    await expect(ask).toBeEnabled();
+    expect(dictations).toHaveLength(1);
+    expect(dictations[0].type).toMatch(/^audio\//);
+    expect(chats).toEqual([]);
+    expect(await page.evaluate(() => "browserHeard" in window)).toBe(false);
+    await context.close();
+  });
+}
 
 test("es: the clip files a document under the child she has open", async ({ browser }) => {
   const { context, page, userId, profileId } = await panel(browser, "clip");

@@ -55,7 +55,7 @@ HISTORY_HARD_LIMIT_MESSAGES = HISTORY_MAX_MESSAGES * 8
 HISTORY_HARD_LIMIT_CHARS = HISTORY_MAX_CHARS_PER_MESSAGE * 8
 
 #: What one dictation may weigh. The panel stops the microphone at two minutes
-#: (components/agent/agent-input.tsx) and records at about 32 kbit/s, half a megabyte;
+#: (web hooks/use-voxtral-dictation.ts) and records at about 32 kbit/s, half a megabyte;
 #: Safari's AAC can be four times that, and still fits.
 DICTATION_MAX_BYTES = 2 * 1024 * 1024
 #: And how long it may last, read from the recording itself (services/audio_length):
