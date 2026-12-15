@@ -1,7 +1,7 @@
 {
   "common": {
     "appName": "AdelIA",
-    "tagline": "Everything about your baby, since birth, in one place",
+    "tagline": "The AI that keeps everything about your baby, since birth",
     "loading": "Loading…",
     "errorTitle": "Something went wrong",
     "errorBody": "An unexpected error occurred. You can retry or go back home.",
@@ -20,8 +20,8 @@
     "clinicalDisclaimerShort": "AdelIA does not replace your pediatrician."
   },
   "home": {
-    "calmTitle": "Everything about your baby, since birth, in one place.",
-    "calmIntro": "Write it down, upload her reports and ask. The answer comes from her own record and from paediatric guidelines, with the source.",
+    "calmTitle": "The AI that keeps everything about your baby, since birth.",
+    "calmIntro": "Write, upload and ask. It answers from the record and pediatric guidelines, with the source. It does not replace your pediatrician.",
     "aboutLabel": "About AdelIA and pricing",
     "moreExamples": "More examples",
     "cta": "Get started",
@@ -216,7 +216,7 @@
     "mixLegendEv": "cited studies",
     "prT1DevTag": "For developers",
     "prT2Trial": "Free for 30 days, no card",
-    "metaDescription": "Everything about your baby, since birth, in one place. Write it down, upload her reports and ask. The answer comes from her own record and from paediatric guidelines, with the source. Free for 30 days.",
+    "metaDescription": "The AI that keeps everything about your baby, since birth. Write it down, upload the reports and ask. The answer comes from your baby's record and from pediatric guidelines, with the source. It does not replace your pediatrician. Free for 30 days.",
     "demoLink": "See the demo, no account"
   },
   "dashboard": {

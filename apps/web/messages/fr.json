@@ -1,7 +1,7 @@
 {
   "common": {
     "appName": "AdelIA",
-    "tagline": "Tout ce qui concerne votre bébé, depuis sa naissance, au même endroit",
+    "tagline": "L’IA qui conserve tout ce qui concerne ton bébé, depuis sa naissance",
     "loading": "Chargement…",
     "errorTitle": "Une erreur s'est produite",
     "errorBody": "Une erreur inattendue s'est produite. Réessaie ou reviens à l'accueil.",
@@ -20,8 +20,8 @@
     "clinicalDisclaimerShort": "AdelIA ne remplace pas votre pédiatre."
   },
   "home": {
-    "calmTitle": "Tout ce qui concerne votre bébé, depuis sa naissance, au même endroit.",
-    "calmIntro": "Notez, ajoutez ses comptes rendus et posez vos questions. La réponse part de son dossier et des recommandations de pédiatrie, avec la source.",
+    "calmTitle": "L’IA qui conserve tout ce qui concerne ton bébé, depuis sa naissance.",
+    "calmIntro": "Note et demande. La réponse part de son dossier et des recommandations de pédiatrie, avec la source. Elle ne remplace pas ton pédiatre.",
     "aboutLabel": "À propos et tarifs",
     "moreExamples": "Autres exemples",
     "cta": "Commencer",
@@ -216,7 +216,7 @@
     "mixLegendEv": "études citées",
     "prT1DevTag": "Pour les développeurs",
     "prT2Trial": "Gratuit 30 jours, sans carte",
-    "metaDescription": "Tout ce qui concerne votre bébé, depuis sa naissance, au même endroit. Notez, ajoutez ses comptes rendus et posez vos questions. La réponse part de son dossier et des recommandations de pédiatrie, avec la source. Gratuit 30 jours.",
+    "metaDescription": "L’IA qui conserve tout ce qui concerne ton bébé, depuis sa naissance. Note, ajoute ses comptes rendus et pose tes questions. La réponse part de son dossier et des recommandations de pédiatrie, avec la source. Elle ne remplace pas ton pédiatre. Gratuit 30 jours.",
     "demoLink": "Voir la démo, sans compte"
   },
   "dashboard": {

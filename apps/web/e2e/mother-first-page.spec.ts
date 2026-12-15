@@ -141,9 +141,10 @@ for (const locale of ["es", "en", "fr"] as const) {
   });
 }
 
+const pediatrician = { es: /pediatra/, en: /pediatrician/, fr: /pédiatre/ };
 const guidelines = {
   es: /guías de pediatría, con la fuente/,
-  en: /paediatric guidelines, with the source/,
+  en: /pediatric guidelines, with the source/,
   fr: /recommandations de pédiatrie, avec la source/,
 };
 for (const locale of ["es", "en", "fr"] as const) {
@@ -152,12 +153,14 @@ for (const locale of ["es", "en", "fr"] as const) {
     await page.goto(`/${locale}`);
     const m = catalogs[locale];
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(m.home.calmTitle);
-    // What it is (her baby's record, kept and asked) and where answers come
-    // from. Santiago's words of 2026-12-15: the headline before them said "AI"
-    // and that it does not replace her pediatrician. The second is still on
-    // this page with nothing to unfold, and that is held here.
+    // What it is, where answers come from, and that it does not replace the doctor.
+    // "AI" is not a matter of style: whoever is about to talk to one is told so
+    // before she asks (EU AI Act, art. 50). For some hours on 2026-12-15 the
+    // headline was another and said neither thing.
+    expect(m.home.calmTitle).toMatch(/IA|AI/);
     const intro = page.getByTestId("home-intro");
     await expect(intro).toHaveText(m.home.calmIntro);
+    expect(m.home.calmIntro).toMatch(pediatrician[locale]);
     expect(m.home.calmIntro).toMatch(guidelines[locale]);
     await expect(page.getByText(m.home.footerDisclaimer, { exact: true })).toBeVisible();
     // The tab, the search result and a shared link say the same as the page.
