@@ -378,8 +378,10 @@ test.describe("interrupted recording", () => {
   // A draft as the recorder leaves it after a killed tab, written straight
   // into the device store: the tests below are about what the recorder does
   // with it, not about MediaRecorder, so they need no recording.
-  // `accountId` and `complete` are what the recorder writes since 2026-12-14;
-  // a draft seeded without them is one an older build left on the device.
+  // `accountId` and `complete` are what the recorder writes since 2026-12-14,
+  // in the slot of that account since 2026-12-15 (its keys start with the
+  // account); a draft seeded without them is one an older build left on the
+  // device, under keys with no account.
   async function seedDraft(
     page: Page,
     meta: {
@@ -400,10 +402,11 @@ test.describe("interrupted recording", () => {
             const db = req.result;
             const tx = db.transaction("draft", "readwrite");
             const store = tx.objectStore("draft");
-            store.put({ mime: "audio/webm", ...m }, "meta");
+            const slot = m.accountId ? `${m.accountId}/` : "";
+            store.put({ mime: "audio/webm", ...m }, `${slot}meta`);
             for (const [i, fill] of [7, 8].entries()) {
               const bytes = new Uint8Array(4096).fill(fill).buffer;
-              store.put({ type: "audio/webm", bytes }, `chunk-00000${i}`);
+              store.put({ type: "audio/webm", bytes }, `${slot}chunk-00000${i}`);
             }
             tx.oncomplete = () => {
               db.close();
@@ -585,9 +588,14 @@ test.describe("interrupted recording", () => {
 
   // A draft never offered (another account's child on a shared phone) used
   // to stay on the device for good. After 7 days it is deleted, not offered.
+  // Whoever it belongs to: since each account has its own (2026-12-15) the next
+  // recording no longer erases another one's, so this is what ends it.
   test("a draft older than 7 days is deleted, not offered", async ({ page, context }) => {
     const [leo] = await seedAccount(page, context, ["Leo"]);
-    await seedDraft(page, { profileId: leo, startedAt: Date.now() - 8 * 24 * 60 * 60 * 1000 });
+    const long = Date.now() - 8 * 24 * 60 * 60 * 1000;
+    await seedDraft(page, { profileId: leo, startedAt: long });
+    await seedDraft(page, { accountId: crypto.randomUUID(), profileId: null, startedAt: long });
+    await seedDraft(page, { accountId: await accountOf(page), profileId: leo, startedAt: long });
     await page.reload();
     await page.getByRole("checkbox").check();
     await expect(page.getByRole("button", { name: "Grabar", exact: true })).toBeEnabled();
@@ -595,14 +603,16 @@ test.describe("interrupted recording", () => {
     await expect.poll(() => draftCount(page)).toBe(0);
   });
 
-  async function recordPastOneChunk(page: Page) {
+  // `rows`: how many the store must hold for a chunk of this recording to be in
+  // (its meta and one chunk, plus what other accounts left there).
+  async function recordPastOneChunk(page: Page, rows = 2) {
     await page.goto("/es/dashboard/consulta/grabar");
     await page.getByRole("checkbox").check();
     await page.getByRole("button", { name: "Grabar" }).click();
     await expect(page.getByRole("status")).toContainText("Grabando");
     // MediaRecorder hands over a chunk every second; wait for the first one
     // (meta + at least one chunk on the device).
-    await expect.poll(() => draftCount(page), { timeout: 30_000 }).toBeGreaterThanOrEqual(2);
+    await expect.poll(() => draftCount(page), { timeout: 30_000 }).toBeGreaterThanOrEqual(rows);
   }
 
   test("a reload mid-visit offers to upload it, for her child, and then forgets it", async ({
@@ -669,21 +679,45 @@ test.describe("interrupted recording", () => {
     await expect.poll(() => draftCount(page)).toBe(0);
   });
 
-  // What the recorder wrote about the draft on the device (lib/consulta-draft
-  // DraftMeta), read straight from the store.
-  async function draftMeta(page: Page): Promise<Record<string, unknown> | null> {
+  // What the recorder wrote about this account's draft on the device
+  // (lib/consulta-draft DraftMeta), read straight from the store.
+  async function draftMeta(
+    page: Page,
+    accountId: string,
+  ): Promise<Record<string, unknown> | null> {
     return page.evaluate(
-      () =>
+      (account) =>
         new Promise<Record<string, unknown> | null>((resolve, reject) => {
           const req = indexedDB.open("adelia-consulta", 1);
           req.onupgradeneeded = () => req.result.createObjectStore("draft");
           req.onerror = () => reject(req.error);
           req.onsuccess = () => {
             const db = req.result;
-            const get = db.transaction("draft").objectStore("draft").get("meta");
+            const get = db.transaction("draft").objectStore("draft").get(`${account}/meta`);
             get.onsuccess = () => {
               db.close();
               resolve((get.result as Record<string, unknown> | undefined) ?? null);
+            };
+          };
+        }),
+      accountId,
+    );
+  }
+
+  // Every key in the device store: whose visits it holds.
+  async function draftKeys(page: Page): Promise<string[]> {
+    return page.evaluate(
+      () =>
+        new Promise<string[]>((resolve, reject) => {
+          const req = indexedDB.open("adelia-consulta", 1);
+          req.onupgradeneeded = () => req.result.createObjectStore("draft");
+          req.onerror = () => reject(req.error);
+          req.onsuccess = () => {
+            const db = req.result;
+            const keys = db.transaction("draft").objectStore("draft").getAllKeys();
+            keys.onsuccess = () => {
+              db.close();
+              resolve(keys.result.map(String));
             };
           };
         }),
@@ -751,8 +785,8 @@ test.describe("interrupted recording", () => {
     expect(forms).toHaveLength(1);
     expect(forms[0].interrupted).toBeUndefined();
     // The device knows the visit is whole, and whose it is.
-    await expect.poll(async () => (await draftMeta(page))?.complete).toBe(true);
-    expect((await draftMeta(page))?.accountId).toBe(userId);
+    await expect.poll(async () => (await draftMeta(page, userId))?.complete).toBe(true);
+    expect((await draftMeta(page, userId))?.accountId).toBe(userId);
 
     // The tab dies with the upload still failed; she comes back later.
     page.on("dialog", (dialog) => void dialog.accept());
@@ -817,6 +851,74 @@ test.describe("interrupted recording", () => {
     await expect(page.getByRole("button", { name: "Subir la grabación interrumpida" })).toHaveCount(0);
     expect(forms).toHaveLength(0);
     expect(await draftCount(page)).toBe(3);
+  });
+
+  // Decided 2026-12-15. The browser held one draft, and a new recording cleared
+  // it whoever it belonged to: on a shared phone the second mother's "Grabar"
+  // erased the first one's visit, the only copy there was of it.
+  test("another account recording on the same phone keeps the first one's visit", async ({
+    page,
+    context,
+  }) => {
+    await seedAccount(page, context, ["Leo"]);
+    const first = await accountOf(page);
+    const [leoCookie] = (await context.cookies()).filter((c) => c.name.includes("session-token"));
+    await seedDraft(page, { accountId: first, profileId: null, startedAt: Date.now() - 60_000 });
+    // And one an older build left for a family that is neither of the two.
+    await seedDraft(page, { profileId: crypto.randomUUID(), startedAt: Date.now() - 60_000 });
+    const others = (await draftKeys(page)).sort();
+    expect(others).toHaveLength(6);
+
+    await context.clearCookies();
+    await seedAccount(page, context, ["Nora"]);
+    const second = await accountOf(page);
+    expect(second).not.toBe(first);
+    const forms = await simulateUploads(page, [201]);
+    await recordPastOneChunk(page, 8);
+    expect((await draftKeys(page)).filter((k) => k.startsWith(`${second}/`)).length).toBeGreaterThan(1);
+    await page.getByRole("button", { name: "Terminar y guardar" }).click();
+    await expect(page.getByText("Consulta guardada", { exact: false })).toBeVisible({
+      timeout: 15_000,
+    });
+    expect(forms).toHaveLength(1);
+    // Hers is gone with the upload; theirs is as it was.
+    await expect.poll(async () => (await draftKeys(page)).sort()).toEqual(others);
+
+    // The first one comes back for it.
+    await context.clearCookies();
+    await context.addCookies([leoCookie]);
+    await page.goto("/es/dashboard/consulta/grabar");
+    await expect(page.getByText("No sabemos de quién es", { exact: false })).toBeVisible();
+  });
+
+  // Nobody is left to come back for the draft of a deleted account, and the
+  // other account's visit on that computer is not hers to erase.
+  test("deleting the account takes its visit off the device and no other", async ({
+    page,
+    context,
+  }) => {
+    await seedAccount(page, context, ["Leo"]);
+    const mine = await accountOf(page);
+    const other = crypto.randomUUID();
+    for (const accountId of [mine, other]) {
+      await seedDraft(page, { accountId, profileId: null, startedAt: Date.now() - 60_000 });
+    }
+    const email = await page.evaluate(
+      async () => (await (await fetch("/api/auth/session")).json()).user.email as string,
+    );
+    // Simulated: what is under test is what the browser does with the answer.
+    await page.route("**/api/backend/users/me", (route) =>
+      route.request().method() === "DELETE" ? route.fulfill({ status: 204 }) : route.continue(),
+    );
+    await page.goto("/es/dashboard/settings");
+    await page.getByRole("checkbox", { name: "Entiendo que esto borra todo" }).check();
+    await page.getByLabel("para confirmar", { exact: false }).fill(email);
+    await page.getByRole("button", { name: "Eliminar mi cuenta definitivamente" }).click();
+    await expect
+      .poll(async () => (await draftKeys(page).catch(() => [])).map((k) => k.split("/")[0]), {
+        timeout: 30_000,
+      })
+      .toEqual([other, other, other]);
   });
 
   // The draft's owner is the account. Its only identity used to be the child,

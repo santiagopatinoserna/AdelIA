@@ -11,15 +11,18 @@ import { InstallSettingsEntry } from "@/components/install-prompt";
 import { LocaleSwitcher } from "@/components/locale-switcher";
 import { Link } from "@/lib/navigation";
 import type { BillingStatus } from "@/lib/api-endpoints";
-import { draftClear } from "@/lib/consulta-draft";
+import { draftClearAccount } from "@/lib/consulta-draft";
 import { formatInstant } from "@/lib/dates";
 
 export function AccountSettingsView({
   email,
+  accountId = null,
   billing = null,
   isAdmin = false,
 }: {
   email: string;
+  /** Whose device draft goes with the account (lib/consulta-draft). */
+  accountId?: string | null;
   billing?: BillingStatus | null;
   /** On ADMIN_EMAILS: the visitor analytics link is drawn. */
   isAdmin?: boolean;
@@ -55,8 +58,9 @@ export function AccountSettingsView({
       if (res.status !== 204) throw new Error(`HTTP ${res.status}`);
       // A visit recorded and not yet uploaded lives in this browser (IndexedDB).
       // The account is gone: its audio must not stay on a shared computer until
-      // somebody opens the recorder again (draftClear never throws).
-      await draftClear();
+      // somebody opens the recorder again (it never throws). Another account's
+      // visit in this browser is not hers to erase.
+      await draftClearAccount(accountId);
       // Her language, not the bare root: "/" lands on the browser's locale.
       await signOut({ callbackUrl: `/${locale}` });
     } catch (e) {

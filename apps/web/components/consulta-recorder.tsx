@@ -18,6 +18,7 @@ import {
   draftClear,
   draftLoad,
   draftMarkComplete,
+  draftSlot,
   draftStart,
   type DraftMeta,
 } from "@/lib/consulta-draft";
@@ -122,6 +123,9 @@ export function ConsultaRecorder({ accountId = null }: { accountId?: string | nu
   // objected, so not one chunk may stay on the device.
   const draftChain = useRef<Promise<void>>(Promise.resolve());
   const dropDraftRef = useRef(false);
+  // The device draft in hand: this account's own, or the shared one an older
+  // build left when that is the visit being recovered.
+  const draftSlotRef = useRef(draftSlot(accountId));
   const startedRef = useRef(false);
   // Whose visit the upload is, the consent wording she accepted and the day
   // it was recorded: the ones of this recording when Grabar was tapped, or
@@ -156,21 +160,29 @@ export function ConsultaRecorder({ accountId = null }: { accountId?: string | nu
   function draft(op: () => Promise<void>) {
     draftChain.current = draftChain.current.then(op, op);
   }
+  // Read now, not when the chain gets to it: by then another recording may be
+  // the one in hand.
+  function clearDraft() {
+    const slot = draftSlotRef.current;
+    draft(() => draftClear(slot));
+  }
   useEffect(() => {
     let alive = true;
     const fallback = setTimeout(() => setDraftChecked(true), DRAFT_CHECK_FALLBACK_MS);
     draft(async () => {
       try {
-        const found = await draftLoad();
-        // Only this account's recording, and only if she has not started a
-        // new one in the meantime (possible only after the fallback). The
-        // account decides when the draft carries one; a draft from an older
-        // build has only its child, checked against her profiles as before.
+        // Only this account's recording: the one in its slot, or one an
+        // older build left with no account on it, which has only its child,
+        // checked against her profiles as before.
+        const found = await draftLoad(accountId, (meta) =>
+          meta.accountId
+            ? meta.accountId === accountId
+            : profiles.some((p) => p.id === meta.profileId),
+        );
+        // And only if she has not started a new one in the meantime (possible
+        // only after the fallback).
         if (!alive || !found || startedRef.current) return;
-        const hers = found.meta.accountId
-          ? found.meta.accountId === accountId
-          : profiles.some((p) => p.id === found.meta.profileId);
-        if (!hers) return;
+        draftSlotRef.current = found.slot;
         setInterrupted(found);
       } finally {
         clearTimeout(fallback);
@@ -336,6 +348,7 @@ export function ConsultaRecorder({ accountId = null }: { accountId?: string | nu
     uploadStartedAtRef.current = Date.now();
     uploadInterruptedRef.current = false;
     stoppedByUserRef.current = false;
+    draftSlotRef.current = draftSlot(accountId);
     setDeclineArmed(false);
 
     // Everything below can throw mid-setup (unsupported MediaRecorder
@@ -351,7 +364,7 @@ export function ConsultaRecorder({ accountId = null }: { accountId?: string | nu
       });
       recorderRef.current = rec;
       draft(() =>
-        draftStart({
+        draftStart(draftSlotRef.current, {
           mime: rec.mimeType || mime,
           ...(accountId ? { accountId } : {}),
           profileId: activeId,
@@ -366,13 +379,13 @@ export function ConsultaRecorder({ accountId = null }: { accountId?: string | nu
         if (dropDraftRef.current) return;
         const n = seq++;
         const data = e.data;
-        draft(() => draftAppend(n, data));
+        draft(() => draftAppend(draftSlotRef.current, n, data));
       };
       rec.onstop = () => {
         cleanup();
         // After the last chunk: the kill switch's clear also covers the
         // chunk the stop itself delivered.
-        if (dropDraftRef.current) draft(draftClear);
+        if (dropDraftRef.current) clearDraft();
         if (discardRef.current) {
           chunksRef.current = [];
           return;
@@ -382,7 +395,7 @@ export function ConsultaRecorder({ accountId = null }: { accountId?: string | nu
         // Her tap: the device now holds the whole visit. Said on the draft
         // before the upload starts, so that if the upload fails and the tab
         // dies, the visit recovered later is not sent as cut.
-        if (stoppedByUserRef.current) draft(draftMarkComplete);
+        if (stoppedByUserRef.current) draft(() => draftMarkComplete(draftSlotRef.current));
         void upload();
       };
       // A chunk every second, each also written to the device draft: a
@@ -421,7 +434,7 @@ export function ConsultaRecorder({ accountId = null }: { accountId?: string | nu
       // started) and tear down tracks/timers/context so nothing keeps
       // running behind the gate screen.
       dropDraftRef.current = true;
-      draft(draftClear);
+      clearDraft();
       if (recorderRef.current && recorderRef.current.state !== "inactive") {
         discardRef.current = true;
         recorderRef.current.stop();
@@ -449,7 +462,7 @@ export function ConsultaRecorder({ accountId = null }: { accountId?: string | nu
     discardRef.current = true;
     // The professional objected: nothing of it stays on the device either.
     dropDraftRef.current = true;
-    draft(draftClear);
+    clearDraft();
     recorderRef.current?.stop();
     setPhase("declined");
     // The declined event is the RGPD accountability trail for "the doctor
@@ -536,7 +549,7 @@ export function ConsultaRecorder({ accountId = null }: { accountId?: string | nu
       const doc = (await res.json()) as { id: string };
       uploadBlobRef.current = null;
       // The server has it now: the device copy goes.
-      draft(draftClear);
+      clearDraft();
       setDocId(doc.id);
       setPhase("transcribing");
       poll(doc.id);
@@ -559,7 +572,7 @@ export function ConsultaRecorder({ accountId = null }: { accountId?: string | nu
     clearPending();
     uploadBlobRef.current = null;
     chunksRef.current = [];
-    draft(draftClear);
+    clearDraft();
     setError(null);
     setPhase("gate");
   }
@@ -602,7 +615,7 @@ export function ConsultaRecorder({ accountId = null }: { accountId?: string | nu
   function discardInterrupted() {
     setDiscardArmed(false);
     setInterrupted(null);
-    draft(draftClear);
+    clearDraft();
   }
 
   function poll(id: string) {
