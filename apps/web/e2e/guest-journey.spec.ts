@@ -1,8 +1,5 @@
 import { expect, test } from "@playwright/test";
 import { ask } from "./utils/ask";
-import { mkdirSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
 
 // "La demo es la app real" (Santiago, 2026-11-06), walked end to end against
 // the real API with no LLM key: the questions are red flags, which the
@@ -12,15 +9,18 @@ import { join } from "node:path";
 // recorder -> "Hoy con Lucía" -> reload keeps the session and the
 // conversation -> erasure in Settings.
 
-const SHOTS = join(homedir(), "dev/adelia-design/shots/demo-app");
 const FIRST = "Mi bebé ha convulsionado y no reacciona";
 const SECOND = "Ahora ha convulsionado otra vez, ¿qué hago?";
 
 test.describe.configure({ mode: "serial" });
 
-test("a visitor's question opens her own space with Lucía, and it is kept", async ({ page }) => {
+test("a visitor's question opens her own space with Lucía, and it is kept", async ({
+  page,
+}, info) => {
   test.setTimeout(180_000);
-  mkdirSync(SHOTS, { recursive: true });
+  // Its screenshots stay with the run (test-results, ignored by git): they went
+  // to a folder of one person's home, on every machine that ran this.
+  const shot = (name: string) => page.screenshot({ path: info.outputPath(name) });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/es");
   await expect(page.getByText(/se guarde en tu espacio con Lucía/)).toBeVisible();
@@ -47,7 +47,7 @@ test("a visitor's question opens her own space with Lucía, and it is kept", asy
   // While she reads, nothing else competes with the answer (2026-11-09):
   // "Guardar mi cuenta" waits under "Más" on the panel, checked below.
   await expect(page.getByTestId("save-account")).toHaveCount(0);
-  await page.screenshot({ path: join(SHOTS, "panel-first-answer-390.png") });
+  await shot("panel-first-answer-390.png");
 
   // Where to keep asking about the same thing, and the follow-up uses it.
   const field = page.getByPlaceholder("Pregunta más sobre esto");
@@ -72,7 +72,7 @@ test("a visitor's question opens her own space with Lucía, and it is kept", asy
   await expect(start).toBeDisabled();
   await page.getByRole("checkbox").check();
   await expect(start).toBeEnabled();
-  await page.screenshot({ path: join(SHOTS, "recorder-from-panel-390.png") });
+  await shot("recorder-from-panel-390.png");
 
   // Back on the panel: her baby and "Hoy con Lucía", read from her seeded record.
   await page.goto("/es/dashboard");
@@ -81,7 +81,7 @@ test("a visitor's question opens her own space with Lucía, and it is kept", asy
   await expect(today).toBeVisible();
   await expect(today).toContainText("Lucía");
   await expect(today).toContainText(/5\s?h/);
-  await page.screenshot({ path: join(SHOTS, "panel-today-lucia-390.png") });
+  await shot("panel-today-lucia-390.png");
   // The one way to keep what she did, once, under "Más".
   await page.getByTestId("panel-more").locator(":scope > summary").click();
   await expect(page.getByTestId("save-account")).toHaveCount(1);
