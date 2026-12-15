@@ -957,7 +957,7 @@
     "whereTitle": "Où les données sont traitées",
     "whereBody": "Les données sont hébergées en Espagne. La transcription est réalisée par Mistral AI (France), dans l’UE. Le résumé de la consultation et l’extraction des données cliniques à partir de cette transcription sont faits par Anthropic (Anthropic Ireland, Limited) avec son modèle Claude, hors de l’UE, sous les clauses contractuelles types de la Commission européenne. Tous deux agissent en tant que sous-traitants et aucun n’utilise ces données pour entraîner des modèles.",
     "retentionTitle": "Durée de conservation",
-    "retentionBody": "AdelIA supprime automatiquement l’audio après la transcription (48 heures maximum). Elle ne conserve que le texte, dans le carnet de santé privé de la famille. Mistral AI, qui le transcrit, peut garder l’audio et la transcription jusqu’à 30 jours pour surveiller les abus, selon sa politique de confidentialité.",
+    "retentionBody": "AdelIA supprime automatiquement l’audio dès qu’il est transcrit, en 48 heures maximum (7 jours si la transcription échoue). Elle ne conserve que le texte, dans le carnet de santé privé de la famille. Mistral AI, qui le transcrit, peut garder l’audio et la transcription jusqu’à 30 jours pour surveiller les abus, selon sa politique de confidentialité.",
     "rightsTitle": "Vos droits",
     "rightsBody": "Votre voix est une donnée personnelle. Vous pouvez vous opposer à l'enregistrement à tout moment (l'application supprime l'audio instantanément) et exercer vos droits RGPD d'accès, de rectification ou de suppression.",
     "contactTitle": "Contact",

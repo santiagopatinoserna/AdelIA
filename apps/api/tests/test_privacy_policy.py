@@ -294,6 +294,32 @@ def test_whoever_transcribes_may_keep_the_audio_and_both_pages_say_so(locale):
             assert phrase in said, (locale, phrase)
 
 
+#: How long AdelIA keeps the audio of a visit, in the same words on the mother's
+#: page and on the professional's. Until 2026-12-15 the second one stopped at "48
+#: hours at most" and left out the week a failed transcription gets: the person
+#: whose voice it is read the shorter promise.
+VISIT_AUDIO = {
+    "es": "en cuanto se transcribe, como máximo a las 48 horas (7 días si la transcripción falla)",
+    "en": "once it's transcribed, within 48 hours at most (7 days if transcription fails)",
+    "fr": "dès qu’il est transcrit, en 48 heures maximum (7 jours si la transcription échoue)",
+}
+
+
+@pytest.mark.parametrize("locale", LOCALES)
+def test_both_pages_promise_the_same_about_the_audio_of_a_visit(locale):
+    from adelia.routers.documents import AUDIO_GRACE_PROCESSED, AUDIO_GRACE_UNPROCESSED
+
+    cat = _catalog(locale)
+    for page in ("privacy", "professionals"):
+        body = cat[page]["retentionBody"]
+        assert body.count(VISIT_AUDIO[locale]) == 1, (locale, page)
+        # No second figure for it anywhere else in the section.
+        assert len(re.findall(r"\b48\b", body)) == 1, (locale, page)
+    # And they are the two windows of the code.
+    assert AUDIO_GRACE_PROCESSED.total_seconds() == 48 * 3600
+    assert AUDIO_GRACE_UNPROCESSED.days == 7
+
+
 @pytest.mark.parametrize("locale, says, stale", [
     ("es", "AdelIA no guarda el audio", "El audio no se guarda"),
     ("en", "AdelIA does not keep the audio", "The audio is not kept"),
