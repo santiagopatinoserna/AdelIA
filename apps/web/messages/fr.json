@@ -1,7 +1,7 @@
 {
   "common": {
     "appName": "AdelIA",
-    "tagline": "La santé de ton bébé, avec la pédiatrie et ses sources",
+    "tagline": "Tout ce qui concerne votre bébé, depuis sa naissance, au même endroit",
     "loading": "Chargement…",
     "errorTitle": "Une erreur s'est produite",
     "errorBody": "Une erreur inattendue s'est produite. Réessaie ou reviens à l'accueil.",
@@ -20,12 +20,10 @@
     "clinicalDisclaimerShort": "AdelIA ne remplace pas votre pédiatre."
   },
   "home": {
-    "calmTitle": "L’IA qui suit le développement de ton bébé",
-    "calmIntro": "Que faire maintenant et quand voir un médecin, d’après la pédiatrie et sources à l’appui. Ne remplace pas ton pédiatre.",
+    "calmTitle": "Tout ce qui concerne votre bébé, depuis sa naissance, au même endroit.",
+    "calmIntro": "Notez, ajoutez ses comptes rendus et posez vos questions. La réponse part de son dossier et des recommandations de pédiatrie, avec la source.",
     "aboutLabel": "À propos et tarifs",
     "moreExamples": "Autres exemples",
-    "hero": "La santé de ton bébé. Des repères pour toi.",
-    "subhero": "Ses comptes rendus, tes questions et les sources pour les comprendre. Au même endroit.",
     "cta": "Commencer",
     "eyebrow": "Pour les mamans · la santé de bébé, preuves à l’appui",
     "ctaSecondary": "Voir comment ça marche",
@@ -218,7 +216,7 @@
     "mixLegendEv": "études citées",
     "prT1DevTag": "Pour les développeurs",
     "prT2Trial": "Gratuit 30 jours, sans carte",
-    "metaDescription": "AdelIA rassemble le dossier médical de ton bébé (comptes rendus, analyses, vaccins, consultations enregistrées) et répond à tes questions avec des preuves scientifiques citées. Gratuit 30 jours.",
+    "metaDescription": "Tout ce qui concerne votre bébé, depuis sa naissance, au même endroit. Notez, ajoutez ses comptes rendus et posez vos questions. La réponse part de son dossier et des recommandations de pédiatrie, avec la source. Gratuit 30 jours.",
     "demoLink": "Voir la démo, sans compte"
   },
   "dashboard": {

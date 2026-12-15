@@ -1,7 +1,7 @@
 {
   "common": {
     "appName": "AdelIA",
-    "tagline": "Your baby's health, with paediatric guidance and sources",
+    "tagline": "Everything about your baby, since birth, in one place",
     "loading": "Loading…",
     "errorTitle": "Something went wrong",
     "errorBody": "An unexpected error occurred. You can retry or go back home.",
@@ -20,12 +20,10 @@
     "clinicalDisclaimerShort": "AdelIA does not replace your pediatrician."
   },
   "home": {
-    "calmTitle": "The AI that follows your baby’s development",
-    "calmIntro": "What to do now and when to see a doctor, from pediatric guidelines, always with the source. It doesn’t replace your pediatrician.",
+    "calmTitle": "Everything about your baby, since birth, in one place.",
+    "calmIntro": "Write it down, upload her reports and ask. The answer comes from her own record and from paediatric guidelines, with the source.",
     "aboutLabel": "About AdelIA and pricing",
     "moreExamples": "More examples",
-    "hero": "Your baby's health. A little more clarity.",
-    "subhero": "Their records, your questions and the sources to understand them. All in one place.",
     "cta": "Get started",
     "eyebrow": "For moms · baby health, evidence-backed",
     "ctaSecondary": "See how it works",
@@ -218,7 +216,7 @@
     "mixLegendEv": "cited studies",
     "prT1DevTag": "For developers",
     "prT2Trial": "Free for 30 days, no card",
-    "metaDescription": "AdelIA gathers your baby's medical history (reports, lab results, vaccines, recorded visits) and answers your questions with cited scientific evidence. Free for 30 days.",
+    "metaDescription": "Everything about your baby, since birth, in one place. Write it down, upload her reports and ask. The answer comes from her own record and from paediatric guidelines, with the source. Free for 30 days.",
     "demoLink": "See the demo, no account"
   },
   "dashboard": {

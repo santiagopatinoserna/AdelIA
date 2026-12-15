@@ -12,13 +12,18 @@
 /* Leave the first screen to the question, examples and optional demo context.
    min-height grows with answers; it never clips clinical content. */
 .command { min-width:0; }
-.headline { font-family:var(--font-display); font-size:clamp(28px,5vw,38px); font-weight:500; letter-spacing:-.025em; line-height:1.15; text-wrap:balance; }
+/* 26px on a phone, not 28: the headline of 2026-12-15 is a longer sentence, and
+   at 28 it took a fourth line in French and pushed the question down. */
+.headline { font-family:var(--font-display); font-size:clamp(26px,5vw,38px); font-weight:500; letter-spacing:-.025em; line-height:1.15; text-wrap:balance; }
 /* After asking, the answer replaces the invitation, not the accessible h1.
    Only chrome is hidden; the clinical response always stays fully visible. */
 .command:has(:global([data-testid="demo-answer"])) .headline { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
 .command:has(:global([data-testid="demo-answer"])) .ask { margin-top:0; }
 .command:has(:global([data-testid="demo-answer"])) :global([data-testid="demo-answer"]) { margin-top:0; border-top:0; padding-top:0; }
 .intro { margin-top:8px; max-width:46ch; font-size:16px; line-height:1.5; color:var(--color-ink-soft); }
+/* The French line is a third longer: at 16px its last two words took a line of
+   their own, and the field has to stay within the first 380px. */
+.intro:lang(fr) { font-size:15px; }
 .command:has(:global([data-testid="demo-answer"])) .intro { display:none; }
 .ask { margin-top:16px; }
 .ask :global(textarea) { min-height:96px; border-radius:18px; padding:16px; box-shadow:none; }

@@ -1,7 +1,7 @@
 {
   "common": {
     "appName": "AdelIA",
-    "tagline": "La salud de tu bebé, con pediatría y con fuentes",
+    "tagline": "Todo lo de tu bebé, desde que nació, en un solo sitio",
     "loading": "Cargando…",
     "errorTitle": "Algo salió mal",
     "errorBody": "Hubo un error inesperado. Puedes reintentar o volver al inicio.",
@@ -20,12 +20,10 @@
     "clinicalDisclaimerShort": "AdelIA no sustituye a tu pediatra."
   },
   "home": {
-    "calmTitle": "La IA que sigue el desarrollo de tu bebé",
-    "calmIntro": "Qué hacer ahora y cuándo ir al médico, según las guías de pediatría y con la fuente. No sustituye a tu pediatra.",
+    "calmTitle": "Todo lo de tu bebé, desde que nació, en un solo sitio.",
+    "calmIntro": "Anota, sube sus informes y pregunta. Te responde con lo suyo y con las guías de pediatría, con la fuente.",
     "aboutLabel": "Sobre AdelIA y precios",
     "moreExamples": "Más ejemplos",
-    "hero": "La salud de tu bebé, con menos dudas.",
-    "subhero": "Sus informes, tus preguntas y las fuentes para entenderlos. Todo en un mismo lugar.",
     "cta": "Empezar",
     "eyebrow": "Para mamás · la salud del bebé, con pruebas",
     "ctaSecondary": "Ver cómo funciona",
@@ -218,7 +216,7 @@
     "mixLegendEv": "estudios citados",
     "prT1DevTag": "Para desarrolladores",
     "prT2Trial": "Prueba gratis 30 días, sin tarjeta",
-    "metaDescription": "AdelIA reúne el historial médico de tu bebé (informes, analíticas, vacunas, consultas grabadas) y responde a tus dudas con evidencia científica citada. Gratis 30 días.",
+    "metaDescription": "Todo lo de tu bebé, desde que nació, en un solo sitio. Anota, sube sus informes y pregunta. Te responde con lo suyo y con las guías de pediatría, con la fuente. Gratis 30 días.",
     "demoLink": "Ver la demo sin cuenta"
   },
   "dashboard": {

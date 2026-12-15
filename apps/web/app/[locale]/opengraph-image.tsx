@@ -21,7 +21,7 @@ export default async function OpengraphImage({
   const { locale } = await params;
   const m = MESSAGES[(locale as Locale) in MESSAGES ? (locale as Locale) : "es"];
   const eyebrow = m.home.eyebrow;
-  const hero = m.home.hero;
+  const headline = m.home.calmTitle;
   const proofLabel = m.home.proofLabel;
 
   return new ImageResponse(
@@ -74,7 +74,7 @@ export default async function OpengraphImage({
               color: "#e9f1ec",
             }}
           >
-            {hero}
+            {headline}
           </div>
         </div>
 
