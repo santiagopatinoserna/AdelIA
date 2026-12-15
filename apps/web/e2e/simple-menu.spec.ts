@@ -118,6 +118,12 @@ for (const locale of ["es", "en", "fr"] as const) {
   });
 }
 
+// "Garder" is right for a note and is also what one does with a child: in a
+// baby's app the first tab read as childcare (Santiago, 2026-12-15).
+test("fr: the first entry is Noter", () => {
+  expect(fr.dashboard.navSave).toBe("Noter");
+});
+
 test("wide: the header is the same three, and the palette lists what the app links to", async ({ browser }) => {
   const { context, page } = await openAs(browser, "wide", WIDE);
   await page.goto("/es/dashboard");
