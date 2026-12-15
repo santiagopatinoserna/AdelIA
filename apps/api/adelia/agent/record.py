@@ -67,7 +67,8 @@ RANGES: dict[tuple[str, str], tuple[float, float]] = {
     ("stool", "count"): (0, 20),
     ("nappy", "count"): (0, 30),
     # From 0.3 kg, not 1.5: a baby born at 24 weeks weighs about 0.6 kg, and her
-    # birth weight is the first line of her record (migration 0030).
+    # birth weight is the first line of her record (migration 0030). Below 1.5
+    # only in her first weeks: see `plausible_weight`.
     ("weight", "kg"): (0.3, 30),
     ("length", "cm"): (20, 130),
     ("head", "cm"): (15, 60),
@@ -75,6 +76,12 @@ RANGES: dict[tuple[str, str], tuple[float, float]] = {
     ("medication", "mg"): (1, 2000),
     ("symptom", "count"): (0, 50),
 }
+#: A weight under this is a preterm baby in her first weeks, or it is not her
+#: weight: «se ha comido 0,5 kg de fruta» put 0,5 kg on the curve of a child of
+#: seven months (review of 2026-12-15). Two months is wide for the smallest of
+#: them to reach it, and no baby that age eats half a kilo of anything.
+SMALL_WEIGHT_KG = 1.5
+SMALL_WEIGHT_AGE = timedelta(days=60)
 #: Kinds that may be stored with no value at all.
 VALUELESS = {"symptom", "medication", "vaccine", "note"}
 #: What a check-up measures, and the unit each is stored in. One line may hold
@@ -124,13 +131,18 @@ _WEIGHT_KG = re.compile(_NUM + r"\s*(?:kg|kilos?)\b")
 # puré» is a meal.
 _WEIGHT_G = re.compile(r"(?<![\d.,])(\d{3,4}|\d[.,]\d{3})\s*(?:g|gr|grs|gramos?|grams?|grammes?)\b")
 _WEIGHS = re.compile(r"\b(?:pes\w+|weigh\w*|poids)\b")
-# What she gained is not what she weighs: «ha engordado 300 g» as a weight was
-# 0,3 kg on the curve. The verb right before the number; «ha subido a 7 kg» is
-# a weight (the "a" is not allowed here).
-_GAIN_VERB = (r"\b(?:engord\w+|ganado|gano|cogido|cogio|aument\w+|subido|subio|gained|put on|"
-              r"a pris|pris|grossi)\s+(?:de\s+|unos\s+|casi\s+|about\s+|almost\s+|environ\s+)?")
-_GAINED = re.compile(_GAIN_VERB + "$")
-_GAINED_ANYWHERE = re.compile(_GAIN_VERB + r"\d")
+# What she gained or lost is not what she weighs: «ha engordado 300 g» as a weight
+# was 0,3 kg on the curve, and so was «ha bajado 300 g de peso» (review of
+# 2026-12-15). The verb right before the number, «de peso» in between at most;
+# «ha subido a 7 kg» and «ha bajado a 3,2 kg» are weights (the "a" is not
+# allowed here), and «peso bajo 2,3 kg» is an adjective.
+_CHANGE_VERB = (r"\b(?:engord\w+|ganado|gano|cogido|cogio|aument\w+|subido|subio|gained|put on|"
+                r"a pris|pris|grossi|"
+                r"perd\w+|pierd\w+|bajado|baja|(?<!peso )bajo|adelgaz\w+|lost|loses|losing|"
+                r"maigri)\s+(?:(?:de )?peso:?\s+|weight:?\s+|(?:du )?poids\s*:?\s+)?"
+                r"(?:ya\s+)?(?:de\s+|unos\s+|casi\s+|about\s+|almost\s+|environ\s+)?")
+_CHANGED = re.compile(_CHANGE_VERB + "$")
+_CHANGED_ANYWHERE = re.compile(_CHANGE_VERB + r"\d")
 _CM_VALUE = re.compile(_NUM + r"\s*(?:cm|centimetros?|centimetres?|centimeters?)\b")
 # Which measurement a number of centimetres is: by the words around it, never
 # by its size (a 43 cm head and a 43 cm preterm baby are both real). The name
@@ -308,6 +320,12 @@ _NUMERIC = re.compile(
     r"\b(?:el|del|dia|on|the|le|du)\s+(\d{1,2})/(\d{1,2})(?:/(\d{4}|\d{2}))?\b"
     r"|\b(\d{1,2})/(\d{1,2})/(\d{4})\b")
 
+
+def says_at_birth(text: str) -> bool:
+    """Whether her words date themselves by the birth («al nacer pesó 3,2 kg»)."""
+    return _AT_BIRTH.search(normalize(text)) is not None
+
+
 class _Out:
     """A day she named that this record cannot hold: before the birth, not come
     yet, or "al nacer" on a profile with no date of birth."""
@@ -457,11 +475,11 @@ def _growth_in(n: str) -> dict[str, list[float]]:
     """Every weight (kg), length and head circumference (cm) the line states."""
     found: dict[str, list[float]] = {"weight": [], "length": [], "head": []}
     for m in _WEIGHT_KG.finditer(n):
-        if not _GAINED.search(n[:m.start()]):
+        if not _CHANGED.search(n[:m.start()]):
             found["weight"].append(_num(m.group(1)))
     if _WEIGHS.search(n):
         for m in _WEIGHT_G.finditer(n):
-            if not _GAINED.search(n[:m.start()]):
+            if not _CHANGED.search(n[:m.start()]):
                 grams = int(re.sub(r"[.,]", "", m.group(1)))
                 found["weight"].append(round(grams / 1000, 3))
     for m in _CM_VALUE.finditer(n):
@@ -571,12 +589,13 @@ def extract_by_rules(message: str, *, now: datetime,
     # `_day_named`: «mide 68 cm y ayer medía 67» was 68 cm, yesterday.
     if (named or _YESTERDAY.search(n)) and _read_twice(n, kind, unit):
         return RecordDraft("note", None, None, now, text)
-    if not _in_range(kind, value, unit):
+    if not _in_range(kind, value, unit, at=at, born=born):
         return None
-    return RecordDraft(kind, value, unit, at, text, timed, _also(n, kind))
+    return RecordDraft(kind, value, unit, at, text, timed, _also(n, kind, at=at, born=born))
 
 
-def _also(n: str, kind: str) -> tuple[tuple[str, float, str], ...]:
+def _also(n: str, kind: str, *, at: datetime,
+          born: date | None) -> tuple[tuple[str, float, str], ...]:
     """The other growth measurements of a check-up line, for the same card.
 
     A check-up gives three numbers and she writes them in one breath: «pesa 7,2
@@ -590,7 +609,8 @@ def _also(n: str, kind: str) -> tuple[tuple[str, float, str], ...]:
     growth = _growth_in(n)
     return tuple(
         (other, growth[other][0], unit) for other, unit in GROWTH_UNITS.items()
-        if other != kind and len(growth[other]) == 1 and _in_range(other, growth[other][0], unit)
+        if other != kind and len(growth[other]) == 1
+        and _in_range(other, growth[other][0], unit, at=at, born=born)
     )
 
 
@@ -612,9 +632,24 @@ def growth_reading(message: str) -> bool:
     return bool(growth["length"] or growth["head"])
 
 
-def _in_range(kind: str, value: float, unit: str | None) -> bool:
+def plausible_weight(kg: float, day: date, born: date | None) -> bool:
+    """Whether a weight can be hers on that day: the range, and a very small one
+    only in her first weeks (`SMALL_WEIGHT_KG`). With no date of birth nobody
+    can say it was then, so it stays in her words, with no number on the curve."""
+    low, high = RANGES[("weight", "kg")]
+    if not low <= kg <= high:
+        return False
+    if kg >= SMALL_WEIGHT_KG:
+        return True
+    return born is not None and abs(day - born) <= SMALL_WEIGHT_AGE
+
+
+def _in_range(kind: str, value: float, unit: str | None, *, at: datetime,
+              born: date | None) -> bool:
     bounds = RANGES.get((kind, unit or ""))
-    return bounds is not None and bounds[0] <= value <= bounds[1]
+    if bounds is None or not bounds[0] <= value <= bounds[1]:
+        return False
+    return kind != "weight" or plausible_weight(value, at.date(), born)
 
 
 # --- extraction: model ------------------------------------------------------------
@@ -654,9 +689,9 @@ async def extract_by_model(
     if data.kind not in OBSERVATION_KINDS:
         return None
     n = normalize(message)
-    if data.kind == "weight" and _GAINED_ANYWHERE.search(n):
+    if data.kind == "weight" and _CHANGED_ANYWHERE.search(n):
         # «Ha engordado 300 g»: the rules left that number alone because it is a
-        # gain, and a model that calls it her weight puts 0,3 kg on the curve.
+        # change, and a model that calls it her weight puts 0,3 kg on the curve.
         return None
     # The moment is read by the rules, the same way for every line, and never by
     # the model. Until this fix the model was asked for "time" and "day" and its
@@ -672,7 +707,7 @@ async def extract_by_model(
         if data.kind not in VALUELESS:
             return None
         return RecordDraft(data.kind, None, None, at, text, timed)
-    if not _in_range(data.kind, data.value, data.unit):
+    if not _in_range(data.kind, data.value, data.unit, at=at, born=born):
         return None
     return RecordDraft(data.kind, float(data.value), data.unit, at, text, timed)
 
@@ -864,7 +899,7 @@ def validate_args(args: dict, *, now: datetime, born: date | None = None) -> Rec
         return None
     if at.tzinfo is None or not _holds(at, now, born):
         return None
-    also = _valid_also(args.get("also"), kind)
+    also = _valid_also(args.get("also"), kind, at=at, born=born)
     if also is None:
         return None
     if value is None:
@@ -873,12 +908,13 @@ def validate_args(args: dict, *, now: datetime, born: date | None = None) -> Rec
         return RecordDraft(kind, None, None, at, text, timed)
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    if not _in_range(kind, float(value), unit):
+    if not _in_range(kind, float(value), unit, at=at, born=born):
         return None
     return RecordDraft(kind, float(value), unit, at, text, timed, also)
 
 
-def _valid_also(raw, kind: str) -> tuple[tuple[str, float, str], ...] | None:
+def _valid_also(raw, kind: str, *, at: datetime,
+                born: date | None) -> tuple[tuple[str, float, str], ...] | None:
     """The card's other measurements, checked like the first; None if anything is
     off. Only growth next to growth, each kind once, each in its range: the list
     comes back from the browser and is as untrusted as the rest of the args."""
@@ -898,7 +934,7 @@ def _valid_also(raw, kind: str) -> tuple[tuple[str, float, str], ...] | None:
             return None
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             return None
-        if not _in_range(other, float(value), unit):
+        if not _in_range(other, float(value), unit, at=at, born=born):
             return None
         seen.add(other)
         out.append((other, float(value), unit))

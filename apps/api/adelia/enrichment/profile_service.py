@@ -10,12 +10,12 @@ NULL → user's default profile transparently.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
-from datetime import date
+from dataclasses import dataclass, replace
+from datetime import date, datetime
 from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import select, update
+from sqlalchemy import case, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -38,6 +38,28 @@ class ProfileCreate:
     gestational_weeks: int | None = None
 
 
+class BirthDateInFuture(ValueError):
+    """A date of birth still to come: a typo, or a pregnancy."""
+
+
+def local_today() -> date:
+    """The day it is for her. `date.today()` is UTC in the container: a baby born
+    and registered between midnight and two in the morning was "in the future"."""
+    from adelia.agent.graph import LOCAL_TZ
+
+    return datetime.now(LOCAL_TZ).date()
+
+
+def check_birth_date(born: date | None) -> None:
+    """Refuse a date of birth that has not come. Stored, it makes `age_in_months`
+    None and quietly turns off every rule that depends on the age, the fever one
+    under 3 months first. Checked here, under every route that writes one: the two
+    forms had their own check and the agent's `completar_perfil` had none (review
+    of 2026-12-15)."""
+    if born is not None and born > local_today():
+        raise BirthDateInFuture("date_of_birth is in the future")
+
+
 async def create_profile(
     session: AsyncSession,
     *,
@@ -47,8 +69,9 @@ async def create_profile(
     """Create a new profile for a user.
 
     If is_default=True, demote the current default first to maintain
-    the one-default-per-user invariant.
+    the one-default-per-user invariant. Raises BirthDateInFuture.
     """
+    check_birth_date(data.date_of_birth)
     if data.is_default:
         await _clear_default(session, user_id=user_id)
 
@@ -83,8 +106,11 @@ async def update_profile(
 
     `gestational_weeks` outside what a birth can be (models.GESTATIONAL_WEEKS_*)
     raises ValueError before the database's own CHECK would: the caller turns it
-    into a sentence, not into a 500.
+    into a sentence, not into a 500. A date of birth to come raises
+    BirthDateInFuture, and one that changes takes her measurements at birth with
+    it (services/birth.move_birth_notes), in the caller's transaction.
     """
+    check_birth_date(date_of_birth)
     if gestational_weeks is not None and not (
             GESTATIONAL_WEEKS_MIN <= gestational_weeks <= GESTATIONAL_WEEKS_MAX):
         raise ValueError("gestational_weeks out of range")
@@ -92,6 +118,7 @@ async def update_profile(
     if target is None:
         return None
 
+    was = target.date_of_birth
     values: dict = {}
     if display_name is not None:
         values["display_name"] = display_name
@@ -110,6 +137,11 @@ async def update_profile(
             .values(**values)
         )
         await session.execute(stmt)
+        if date_of_birth is not None and date_of_birth != was:
+            from adelia.services.birth import move_birth_notes
+
+            await move_birth_notes(session, user_id=user_id, profile_id=profile_id,
+                                   was=was, born=date_of_birth)
         await session.flush()
         target = await get_profile(session, profile_id=profile_id, user_id=user_id)
 
@@ -267,7 +299,7 @@ async def resolve_profile_id(
     If profile_id is None, returns the user's default profile id, and None only
     for an account with no profile at all (a v0.1 legacy user).
 
-    An account that has profiles and no default gets its oldest one, never
+    An account that has profiles and no default gets its eldest child, never
     None. None means "the whole account" to every reader (services/scope), so
     for a mother of two created through the API without a default, GET /history,
     GET /today and the agent summed both children under no name, and a note
@@ -275,6 +307,11 @@ async def resolve_profile_id(
     those docstrings promises. The web never leaves an account in that state
     (onboarding, delete and the switcher all keep a default); the API can.
     Review of the #83-#86 stack, 2026-12-14.
+
+    The eldest by date of birth, children before anybody else. It was the
+    profile created first, which is often "Mi perfil", the empty row of her own
+    that GET /enrichment/profiles makes on the first visit (review of
+    2026-12-15). With no child at all it is still the one created first.
     """
     if profile_id is not None:
         p = await get_profile(session, profile_id=profile_id, user_id=user_id)
@@ -288,8 +325,36 @@ async def resolve_profile_id(
     default = (await session.execute(live.where(Profile.is_default.is_(True)))).scalar_one_or_none()
     if default is not None:
         return default
-    oldest = await session.execute(live.order_by(Profile.created_at, Profile.id).limit(1))
-    return oldest.scalar_one_or_none()
+    is_child = Profile.relationship == "child"
+    eldest = await session.execute(live.order_by(
+        is_child.desc(), case((is_child, Profile.date_of_birth)).asc().nulls_last(),
+        Profile.created_at, Profile.id).limit(1))
+    return eldest.scalar_one_or_none()
+
+
+class ProfileNotFound(LookupError):
+    """A child was named and is not a live profile of this account: someone
+    else's, or one deleted in another tab. The routes answer an opaque 404."""
+
+
+async def child_of(*, user_id: UUID, profile_id: UUID | None) -> UUID | None:
+    """The child a request is about, before anything is read or written.
+
+    `resolve_profile_id` with its own session and one difference: it says None
+    only when the account has no profile at all. A named child who does not
+    resolve raises, because None is "the whole account" to every reader
+    (services/scope). POST /chat took the unresolved id of a child deleted in
+    another tab as None and answered with both siblings' records, and so did
+    any database error on the way (review of 2026-12-15). That error is not
+    caught here either: with no child known there is nothing safe to read.
+    """
+    from adelia.db import AsyncSessionLocal
+
+    async with AsyncSessionLocal() as session:
+        child = await resolve_profile_id(session, user_id=user_id, profile_id=profile_id)
+    if child is None and profile_id is not None:
+        raise ProfileNotFound(profile_id)
+    return child
 
 
 # ---------------------------------------------------------------------------
@@ -342,7 +407,7 @@ def age_in_months(date_of_birth: date | None, *, today: date | None = None) -> i
     """
     if date_of_birth is None:
         return None
-    today = today or date.today()
+    today = today or local_today()
     if date_of_birth > today:
         return None
     months = (today.year - date_of_birth.year) * 12 + (today.month - date_of_birth.month)
@@ -386,7 +451,9 @@ async def load_profile_facts(
     Used by the answering surfaces, which run outside a request session and
     must not fail an answer because a profile lookup failed. A DB error here
     degrades the answer (no age-gated rules) and is logged; it never turns
-    into a 500 in the middle of a stream.
+    into a 500 in the middle of a stream. It never widens it either: the facts
+    that come back still name the child they were asked for, so a scope built
+    from them is hers and not the whole account (review of 2026-12-15).
     """
     from adelia.db import AsyncSessionLocal
 
@@ -397,4 +464,4 @@ async def load_profile_facts(
             )
     except Exception as exc:  # noqa: BLE001 - degrade, never break the stream
         logger.warning("profile facts unavailable (continuing without age): %s", exc)
-        return UNKNOWN_PROFILE
+        return replace(UNKNOWN_PROFILE, profile_id=profile_id)

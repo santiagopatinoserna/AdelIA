@@ -201,7 +201,8 @@ async def test_percentil_tool_reads_a_head_circumference_against_its_table():
     assert out.text == "El perímetro craneal está en el percentil 50 para 6 meses."
     length = await execute_tool("percentil_crecimiento", {"metric": "height", "value": 65.7},
                                 user_id=uuid4(), profile_id=None, facts=_child(6, "F"))
-    assert length.text == "La talla está en el percentil 50 para 6 meses."
+    # 65,7 cm on day 183: WHO's median there is 65,8.
+    assert length.text == "La talla está en el percentil 49 para 6 meses."
 
 
 async def test_percentil_tool_uses_the_corrected_age_of_a_preterm_baby_and_says_it():
@@ -225,7 +226,7 @@ async def test_percentil_tool_uses_the_corrected_age_of_a_preterm_baby_and_says_
                                  user_id=uuid4(), profile_id=None, facts=preterm)
     assert round(seen["age_months"], 3) == round(78 / 30.4375, 3)
     assert out.text == ("El peso está en el percentil 34 para 2 meses de edad corregida "
-                        "(nació en la semana 32; por calendario tiene 4).")
+                        "(nació en la semana 32; por calendario tiene 4 meses).")
 
     at_term = ProfileFacts(None, "Lucía", born, "F", 4, gestational_weeks=40)
     with patch("adelia.agent.executor.growth_percentile", _capture):
@@ -233,6 +234,31 @@ async def test_percentil_tool_uses_the_corrected_age_of_a_preterm_baby_and_says_
                                    user_id=uuid4(), profile_id=None, facts=at_term)
     assert round(seen["age_months"], 3) == round(134 / 30.4375, 3)
     assert plain.text == "El peso está en el percentil 34 para 4 meses."
+
+
+async def test_one_month_is_said_in_the_singular():
+    """«El peso está en el percentil 50 para 1 meses.»"""
+    from datetime import datetime, timedelta
+
+    from adelia.agent.graph import LOCAL_TZ
+
+    async def said(days, months, weeks=None):
+        born = datetime.now(LOCAL_TZ).date() - timedelta(days=days)
+        facts = ProfileFacts(None, "Lucía", born, "F", months, gestational_weeks=weeks)
+        with patch("adelia.agent.executor.growth_percentile", lambda **_: 50):
+            return (await execute_tool("percentil_crecimiento", {"metric": "weight", "value": 4.2},
+                                       user_id=uuid4(), profile_id=None, facts=facts)).text
+
+    assert await said(40, 1) == "El peso está en el percentil 50 para 1 mes."
+    # 95 days, born seven weeks early: 46 days corrected.
+    assert await said(95, 3, weeks=33) == (
+        "El peso está en el percentil 50 para 1 mes de edad corregida "
+        "(nació en la semana 33; por calendario tiene 3 meses).")
+
+    unknown = await execute_tool("evaluar_labs", {"name": "ferritina rara", "value": 4},
+                                 user_id=uuid4(), profile_id=None,
+                                 facts=ProfileFacts(None, "Lucía", None, "F", 1))
+    assert "al mes" in unknown.text and "1 meses" not in unknown.text
 
 
 async def test_percentil_tool_gives_no_percentile_before_the_day_she_was_due():

@@ -1,12 +1,14 @@
 import json
 from datetime import date
 from pathlib import Path
+from statistics import NormalDist
 
 import pytest
 
 from adelia.agent.pediatrics import (
     ABOVE_P97,
     BELOW_P3,
+    DAYS_PER_MONTH,
     SUPPORTED_COUNTRIES,
     calendar_meta,
     doses_recorded,
@@ -18,6 +20,11 @@ from adelia.agent.pediatrics import (
     resolve_country,
     vaccine_status,
 )
+
+_TABLES = Path(__file__).resolve().parents[1] / "adelia" / "agent" / "data"
+#: The monthly lines WHO prints, and the L, M and S of each day the code reads.
+DATA = _TABLES / "who_growth.json"
+LMS = _TABLES / "who_growth_lms.json"
 
 
 
@@ -50,8 +57,9 @@ def test_the_growth_table_is_whos_month_by_month_from_birth_to_two_years():
         "age_months": 4, "p3": 5.1, "p15": 5.6, "p50": 6.4, "p85": 7.3, "p97": 8.1}
     assert data["height"]["M"][12]["p50"] == 75.7
     assert data["height"]["F"][24]["p50"] == 86.4  # length lying down, as until 2 years
-    # Every month now has an answer.
-    assert growth_percentile(metric="weight", value=6.4, age_months=4, sex="F") == 50
+    # Every month now has an answer. 49 and not 50 since 2026-12-15: WHO's median
+    # at four months is 6,42 kg, and the 6,4 above is its printed, rounded line.
+    assert growth_percentile(metric="weight", value=6.4, age_months=4, sex="F") == 49
 
 
 def test_every_line_of_the_growth_table_rises_with_age():
@@ -67,6 +75,82 @@ def test_every_line_of_the_growth_table_rises_with_age():
                 assert values == sorted(values) and len(set(values)) > 20, (metric, sex, key)
 
 
+# The number is WHO's own (review of 2026-12-15): the LMS of each day, not a
+# straight line between two months and five rounded lines.
+
+
+@pytest.mark.parametrize("metric, sex, day, value, percentile", [
+    # Copied by hand from WHO's percentile tables expanded by day
+    # (wfa-, lhfa- and hcfa-{boys,girls}-percentiles-expanded-tables.xlsx): the
+    # value they print under P3, P25... on that day of life.
+    ("weight", "F", 0, 2.440, 3),
+    ("weight", "F", 0, 3.232, 50),
+    ("weight", "F", 0, 4.166, 97),
+    ("weight", "F", 131, 6.052, 25),
+    ("weight", "F", 131, 6.578, 50),
+    ("weight", "M", 10, 3.088, 15),
+    ("weight", "M", 10, 3.954, 75),   # 65 with the straight lines
+    ("weight", "M", 740, 12.214, 50),  # 24 months and 10 days
+    ("height", "F", 134, 61.433, 25),
+    ("height", "F", 134, 65.173, 85),
+    ("height", "M", 730, 83.887, 10),
+    ("head", "M", 45, 36.322, 5),
+    ("head", "M", 45, 39.745, 90),
+    ("head", "F", 400, 46.133, 75),
+])
+def test_the_percentile_is_the_one_who_prints(metric, sex, day, value, percentile):
+    assert growth_percentile(metric=metric, value=value, age_months=day / DAYS_PER_MONTH,
+                             sex=sex) == percentile
+
+
+def test_the_case_of_the_review_is_32():
+    """A girl of 131 days and 6,2 kg: L=-0.0172, M=6.5777, S=0.12355 gives 31,6."""
+    table = json.loads(LMS.read_text(encoding="utf-8"))
+    assert table["weight"]["F"][131] == [-0.0172, 6.5777, 0.12355]
+    assert growth_percentile(metric="weight", value=6.2, age_months=131 / DAYS_PER_MONTH,
+                             sex="F") == 32
+
+
+def test_the_daily_lms_draws_the_lines_who_prints_by_month():
+    """Two publications of the same standard, read from different files: each of
+    the 750 printed lines (25 months, 5 lines, 2 sexes, 3 measurements) comes out
+    of the L, M and S of its day, to the rounding of the printed one. A shifted
+    row, a swapped sex or a typo in either file breaks it."""
+    lms = json.loads(LMS.read_text(encoding="utf-8"))
+    printed = json.loads(DATA.read_text(encoding="utf-8"))
+    normal, checked = NormalDist(), 0
+    for metric in ("weight", "height", "head"):
+        for sex in ("M", "F"):
+            for row in printed[metric][sex]:
+                skew, median, spread = lms[metric][sex][round(row["age_months"] * DAYS_PER_MONTH)]
+                for line in ("p3", "p15", "p50", "p85", "p97"):
+                    z = normal.inv_cdf(int(line[1:]) / 100)
+                    value = median * (1 + skew * spread * z) ** (1 / skew)
+                    assert value == pytest.approx(row[line], abs=0.1), (metric, sex, row, line)
+                    checked += 1
+    assert checked == 750
+
+
+def test_the_lms_table_says_which_files_it_is():
+    """The percentile tables of cdn.who.int, never the z-score ones: in 2026-11 the
+    table held ±2 SD values read as P3 and P97."""
+    files = json.loads(LMS.read_text(encoding="utf-8"))["_source"]["files"]
+    assert sorted(files) == ["head.F", "head.M", "height.F", "height.M", "weight.F", "weight.M"]
+    for name, file in files.items():
+        assert file["url"].startswith("https://cdn.who.int/"), name
+        assert "-percentiles-expanded-tables.xlsx" in file["url"] and len(file["sha256"]) == 64
+
+
+def test_after_two_years_each_day_reads_its_own_row_or_none():
+    """The row of 24 months used to answer until the day she was 25 months old."""
+    at = {m: growth_percentile(metric="weight", value=11.5, age_months=m, sex="F")
+          for m in (24, 24.9, 25)}
+    assert at[24] > at[24.9] and at[25] is None
+    # Her length lying down ends on day 730: from there WHO measures them standing.
+    assert growth_percentile(metric="height", value=86.4, age_months=24, sex="F") == 50
+    assert growth_percentile(metric="height", value=86.4, age_months=24.1, sex="F") is None
+
+
 def test_the_percentile_is_read_at_her_exact_age_not_at_the_month_she_completed():
     """A girl born at 3,2 kg who weighs 3,3 kg at 29 days. Read against the row of
     the month she had completed (0), 3,3 kg was "percentile 57", up from 50 at
@@ -75,14 +159,13 @@ def test_the_percentile_is_read_at_her_exact_age_not_at_the_month_she_completed(
     at_birth = growth_percentile(metric="weight", value=3.2, age_months=0, sex="F")
     at_29_days = growth_percentile(metric="weight", value=3.3, age_months=29 / 30.4375, sex="F")
     at_one_month = growth_percentile(metric="weight", value=3.3, age_months=1, sex="F")
-    assert at_birth == 50
-    assert at_29_days < 15 and abs(at_29_days - at_one_month) <= 6
-    # Halfway between two rows the median is halfway between their medians.
-    half = (3.2 + 4.2) / 2
-    assert growth_percentile(metric="weight", value=half, age_months=0.5, sex="F") == 50
-    # A whole month reads its own row, as before.
-    assert growth_percentile(metric="weight", value=6.4, age_months=4.0, sex="F") == 50
-    # A few days past the last row still read that row; a month past it, nothing.
+    assert at_birth == 47  # WHO's, since 2026-12-15 (50 is its rounded 3,2 kg line)
+    assert at_29_days < 15 and abs(at_29_days - at_one_month) <= 1
+    # Halfway through the month she is read on her day: day 15, whose median is
+    # 3,61 kg. Half way between the two monthly medians is 3,7, a line WHO does
+    # not draw: babies lose weight in their first days.
+    assert growth_percentile(metric="weight", value=3.606, age_months=0.5, sex="F") == 50
+    # A few days past the 24 months read their own day; a month past, nothing.
     assert growth_percentile(metric="weight", value=12.2, age_months=24.3, sex="M") == 50
     assert growth_percentile(metric="weight", value=12.2, age_months=25, sex="M") is None
     assert growth_percentile(metric="weight", value=3.3, age_months=-0.1, sex="M") is None
@@ -95,9 +178,11 @@ def test_outside_the_tables_lines_it_says_below_or_above_never_3_or_97():
     above = growth_percentile(metric="weight", value=5.0, age_months=0, sex="F")
     assert (below, above) == (BELOW_P3, ABOVE_P97)
     assert (percentile_label(below), percentile_label(above)) == ("<3", ">97")
-    # On the line is on the line.
-    assert growth_percentile(metric="weight", value=2.4, age_months=0, sex="F") == 3
-    assert growth_percentile(metric="weight", value=4.2, age_months=0, sex="F") == 97
+    # On the line is on the line, where WHO draws it: 2,440 and 4,166 kg. The 2,4
+    # this test used is the same line rounded to 100 g, 40 g under it.
+    assert growth_percentile(metric="weight", value=2.44, age_months=0, sex="F") == 3
+    assert growth_percentile(metric="weight", value=4.166, age_months=0, sex="F") == 97
+    assert growth_percentile(metric="weight", value=2.4, age_months=0, sex="F") == BELOW_P3
     assert percentile_label(3) == "3" and percentile_label(50) == "50"
 
 
@@ -217,7 +302,6 @@ def test_every_calendar_entry_can_be_matched_back_from_its_own_name():
 # circumference with their WHO percentile, and a baby born before 37 weeks is
 # read at her corrected age until she is two.
 
-DATA = Path(__file__).resolve().parents[1] / "adelia" / "agent" / "data" / "who_growth.json"
 
 
 def test_the_head_table_is_whos_percentile_table_for_both_sexes():
@@ -246,8 +330,9 @@ def test_the_head_table_is_whos_percentile_table_for_both_sexes():
 
 
 def test_a_head_circumference_has_its_percentile():
-    assert growth_percentile(metric="head", value=34.5, age_months=0, sex="M") == 50
-    assert growth_percentile(metric="head", value=47.2, age_months=24, sex="F") == 50
+    # WHO's medians: 34,46 cm at birth for a boy, 47,18 at two years for a girl.
+    assert growth_percentile(metric="head", value=34.5, age_months=0, sex="M") == 51
+    assert growth_percentile(metric="head", value=47.2, age_months=24, sex="F") == 51
     assert growth_percentile(metric="head", value=30.0, age_months=0, sex="M") == BELOW_P3
     assert growth_percentile(metric="head", value=52.0, age_months=12, sex="F") == ABOVE_P97
     # Past the table (0 to 24 months) there is no answer, as for weight.

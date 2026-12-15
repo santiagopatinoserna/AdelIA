@@ -11,7 +11,8 @@ que sigue en este documento es anterior y vale como contexto (corpus, golden, he
 
 Dónde está el trabajo. Las PR #83 a #86 (`claude/simple-core`, `claude/safe-vault`,
 `claude/from-birth`, `claude/historial`) siguen abiertas. Encima de #86 está la rama
-`night/cc-fable`, local y sin subir, con cinco grupos pensados como cinco PR:
+`night/cc-fable`, local y sin subir, con cinco grupos pensados como cinco PR y un sexto que
+corrige los anteriores y se fusiona con ellos:
 
 | Grupo | Termina en | Qué es |
 |---|---|---|
@@ -19,7 +20,8 @@ Dónde está el trabajo. Las PR #83 a #86 (`claude/simple-core`, `claude/safe-va
 | 2. Desde el nacimiento | `529072e` | Datos al nacer en el alta, talla y perímetro como tipos, edad corregida, migración `0030_birth_and_growth` |
 | 3. Un campo para todo | `d52b4dd` | Clip y micro con Voxtral en el campo del panel (`POST /agent/dictation`) |
 | 4. Quitar antes de añadir | `77db540` | Menú de tres: Guardar, Historial, Preguntar (`/dashboard/preguntar`) |
-| 5. Demo | la cabeza de la rama (código hasta `ab31860`) | Lucía con una semana de anotaciones; `/demo/ask` contesta de ellas por código |
+| 5. Demo | `71a7bea` (código hasta `ab31860`) | Lucía con una semana de anotaciones; `/demo/ask` contesta de ellas por código |
+| 6. Revisión de la noche | la cabeza de la rama (código hasta `f176f62`) | Correcciones de una revisión independiente de los grupos 1 a 5: se fusiona con la pila, no después |
 
 Qué leer antes de tocar esa parte:
 
@@ -31,6 +33,12 @@ Qué leer antes de tocar esa parte:
 - La semana de Lucía es una constante (`demo/fixture.demo_notes`). La invitada la recibe como
   filas suyas (`services/guest.py`); `/demo/ask` la lee de la constante. No va en el expediente
   que lee el prompt de la demo.
+- El percentil es el de la OMS (`agent/pediatrics.growth_percentile`, L, M y S por día en
+  `agent/data/who_growth_lms.json`). No volver a interpolar entre las líneas impresas.
+- Un hijo que no se resuelve es `ProfileNotFound` (`enrichment/profile_service.child_of`), nunca
+  `None`: `None` es «toda la cuenta» para quien lee.
+- Hay un solo micro con cuenta (`hooks/use-voxtral-dictation.ts`). El servidor mide la duración
+  (`services/audio_length.py`) y lleva los segundos del día en memoria.
 - El menú y las puertas de «Más»: `components/mobile-bottom-nav.tsx`,
   `components/dashboard-section-nav.tsx`, `components/agent/panel-more.tsx`. Las páginas apagadas
   siguen existiendo.
@@ -43,9 +51,10 @@ en un puerto propio con `ADMIN_EMAILS=e2e-analytics-admin@adelia.test` (lo pone 
 `next start` apuntando a esa API y con las variables `POSTGRES_*` (el adaptador de Auth.js las
 necesita). Tras un `next build` hay que reiniciar `next start`.
 
-Sin hacer, y no es de código: fusionar las cinco PR en orden, instalar la copia diaria en el
-servidor (`docs/BACKUPS.md`), confirmar las filas nuevas de la DPIA y decidir lo que queda en la
-lista de preguntas que acompaña a las PR.
+Sin hacer, y no es de código: fusionar los seis grupos en orden (el sexto, con la pila), instalar
+la copia diaria en el servidor (`docs/BACKUPS.md`), confirmar las filas nuevas de la DPIA, mirar en
+la consola de Mistral la retención cero y el interruptor de entrenamiento, y decidir lo que queda
+en la lista de preguntas que acompaña a las PR.
 
 ## 1. Cómo queremos AdelIA (visión de producto)
 

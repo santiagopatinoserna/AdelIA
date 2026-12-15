@@ -6,8 +6,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 // API. The demo has no account and the page promises that nothing is stored,
 // so audio must never reach our server: the browser transcribes on its side
 // (or on its vendor's side, under the browser's permission prompt) and the
-// page only ever sees text. The account recorder (consulta-recorder.tsx)
-// uploads to Voxtral; this hook deliberately does not.
+// page only ever sees text. Signed in, the microphone is Voxtral
+// (hooks/use-voxtral-dictation.ts); this hook deliberately is not, and the
+// policy and the DPIA name the browser's vendor for this page alone.
 //
 // Feature-detected after mount, so the server renders the same markup for
 // every browser and Firefox (no API) simply has no button.

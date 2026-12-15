@@ -136,11 +136,13 @@ def test_the_policy_date_moves_with_the_policy(locale):
     # device until it uploads (lib/consulta-draft). On 2026-12-14 the baby
     # screen started to ask what she measured at birth and the weeks of the
     # pregnancy (services/birth.py), and the panel's microphone to send her
-    # voice to the transcriber (POST /agent/dictation). A policy that changes
-    # under an older "last updated" date is itself a misstatement.
+    # voice to the transcriber (POST /agent/dictation). On 2026-12-15 the policy
+    # named the one microphone that is still the browser's, the public demo's. A
+    # policy that changes under an older "last updated" date is itself a
+    # misstatement.
     updated = _catalog(locale)["privacy"]["updated"]
-    assert re.search(r"\b14\b", updated) and "2026" in updated and UPDATED_MONTH[locale] in updated, (
-        f"privacy.updated ({locale}) does not carry the 2026-12-14 change: {updated}"
+    assert re.search(r"\b15\b", updated) and "2026" in updated and UPDATED_MONTH[locale] in updated, (
+        f"privacy.updated ({locale}) does not carry the 2026-12-15 change: {updated}"
     )
 
 
@@ -243,18 +245,21 @@ def test_the_dpia_dates_the_offsite_backup_and_keeps_the_audio_out_of_it():
     assert "excluye todo blob con tombstone y todo documento `source=consulta`" in row
 
 
-#: The dictation of the panel's field, as `privacy.retentionBody` promises it:
-#: (not kept, what happens to the audio, what remains) and, next to it, the one
-#: audio that IS kept, so the first sentence is not read as "no audio ever".
+#: The dictation of the signed-in app, as `privacy.retentionBody` promises it:
+#: (AdelIA keeps none, what happens to the audio, what remains) and, next to it,
+#: the one audio that IS kept, so the first sentence is not read as "no audio
+#: ever". The subject is AdelIA since 2026-12-15: "it is never stored" was true of
+#: us and said nothing of Mistral, which may keep it (MISTRAL_KEEPS below).
 DICTATION = {
-    "es": ("Lo que dictas con el micro del panel no se guarda en ningún momento",
-           "el audio se transcribe y se descarta", "solo queda el texto que tú envías",
+    "es": ("AdelIA no guarda en ningún momento el audio de lo que dictas",
+           "lo envía a transcribir y lo descarta", "solo queda el texto que tú envías",
            "Un audio que subes tú como archivo se guarda como cualquier otro documento"),
-    "en": ("What you dictate with the panel's microphone is never stored",
-           "the audio is transcribed and discarded", "only the text you send remains",
+    "en": ("AdelIA never stores the audio of what you dictate",
+           "it sends it to be transcribed and discards it", "only the text you send remains",
            "An audio you upload yourself as a file is kept like any other document"),
-    "fr": ("Ce que tu dictes avec le micro du panneau n’est jamais conservé",
-           "l’audio est transcrit puis supprimé", "il ne reste que le texte que tu envoies",
+    "fr": ("AdelIA ne conserve jamais l’audio de ce que tu dictes",
+           "elle l’envoie à la transcription puis le supprime",
+           "il ne reste que le texte que tu envoies",
            "Un audio que tu envoies toi-même comme fichier est conservé"),
 }
 
@@ -266,6 +271,46 @@ def test_the_policy_says_dictation_is_transcribed_and_dropped(locale):
         assert sentence in body, (locale, sentence)
     # The transcriber it goes to is one the policy already names, inside the EU.
     assert "Mistral" in _catalog(locale)["privacy"]["whereBody"]
+
+
+#: What the transcriber may keep, whatever AdelIA deletes: thirty days of input and
+#: output to watch for abuse (legal.mistral.ai, privacy policy, read 2026-12-15),
+#: unless the organisation has zero data retention. The DPIA said since August that
+#: the public policy stated it, and the public policy did not.
+MISTRAL_KEEPS = {
+    "es": ("Mistral", "hasta 30 días", "vigilar abusos"),
+    "en": ("Mistral", "for up to 30 days", "monitor abuse"),
+    "fr": ("Mistral", "jusqu’à 30 jours", "surveiller les abus"),
+}
+
+
+@pytest.mark.parametrize("locale", LOCALES)
+def test_whoever_transcribes_may_keep_the_audio_and_both_pages_say_so(locale):
+    cat = _catalog(locale)
+    # The mother's page, for both audios, and the professional's, whose voice it is.
+    for body in (cat["privacy"]["retentionBody"], cat["professionals"]["retentionBody"]):
+        (said,) = [s for s in re.split(r"(?<=\.)\s", body) if "Mistral" in s]
+        for phrase in MISTRAL_KEEPS[locale]:
+            assert phrase in said, (locale, phrase)
+
+
+@pytest.mark.parametrize("locale, says, stale", [
+    ("es", "AdelIA no guarda el audio", "El audio no se guarda"),
+    ("en", "AdelIA does not keep the audio", "The audio is not kept"),
+    ("fr", "AdelIA ne garde pas l’audio", "L’audio n’est pas conservé")])
+def test_the_microphone_promises_for_adelia_and_for_nobody_else(locale, says, stale):
+    listening = _catalog(locale)["agent"]["listening"]
+    assert says in listening and stale not in listening
+
+
+def test_the_dpia_dates_what_mistral_keeps():
+    updates = DPIA.read_text(encoding="utf-8").split(
+        "## 7. Actualizaciones posteriores al cierre")[-1]
+    (row,) = [line for line in updates.splitlines() if "thirty (30) rolling days" in line]
+    assert row.startswith("| 2026-12-15 |")
+    for fact in ("el dictado", "las consultas", "`/v1/audio/transcriptions`", "ZDR",
+                 "`professionals.retentionBody`"):
+        assert fact in row, fact
 
 
 def test_the_dpia_dates_the_dictation_and_says_the_audio_is_not_kept():
@@ -280,6 +325,53 @@ def test_the_dpia_dates_the_dictation_and_says_the_audio_is_not_kept():
     assert "Mistral AI (UE" in row
     # The clip is the old upload, and an audio sent through it is a document.
     assert "`source=web`" in row and "sin fecha de borrado" in row
+
+
+#: The public demo has no account and keeps the browser's own recognition
+#: (hooks/use-dictation): the one place where her voice goes to whoever makes the
+#: browser. Its vendor is no processor of AdelIA's, so it is named after the list
+#: and outside its count.
+DEMO_MICROPHONE = {
+    "es": ("el micro de la demo pública de la portada es el de tu navegador",
+           "Google en Chrome, Apple en Safari", "a AdelIA le llega solo el texto"),
+    "en": ("the microphone of the public demo on the home page is your browser's own",
+           "Google for Chrome, Apple for Safari", "AdelIA only gets the text"),
+    "fr": ("le micro de la démo publique de la page d’accueil est celui de ton navigateur",
+           "Google pour Chrome, Apple pour Safari", "AdelIA ne reçoit que le texte"),
+}
+
+
+@pytest.mark.parametrize("locale", LOCALES)
+def test_the_policy_names_the_one_microphone_that_is_the_browsers(locale):
+    body = _catalog(locale)["privacy"]["whereBody"]
+    after_the_list = body[CLOSING[locale].search(body).end():]
+    for phrase in DEMO_MICROPHONE[locale]:
+        assert phrase in after_the_list, (locale, phrase)
+
+
+def test_only_the_public_demo_uses_the_browsers_recognition():
+    """Modo Consulta kept it one day after the DPIA called it an undeclared transfer
+    (review of 2026-12-15). What the policy says of the demo alone is checked here
+    against the code: a second file that asks for it has to be declared first."""
+    web = REPO_ROOT / "apps" / "web"
+    sources = [p for folder in ("app", "components", "hooks", "lib")
+               for p in (web / folder).rglob("*.ts*")]
+    asks = {p.relative_to(web).as_posix() for p in sources
+            if re.search(r"\bwebkitSpeechRecognition\b", p.read_text(encoding="utf-8"))}
+    assert asks == {"hooks/use-dictation.ts"}
+    users = {p.relative_to(web).as_posix() for p in sources
+             if '"@/hooks/use-dictation"' in p.read_text(encoding="utf-8")}
+    assert users == {"components/demo-ask.tsx"}
+
+
+def test_the_dpia_dates_the_single_microphone_and_the_limits_of_the_server():
+    updates = DPIA.read_text(encoding="utf-8").split(
+        "## 7. Actualizaciones posteriores al cierre")[-1]
+    (row,) = [line for line in updates.splitlines() if "components/consulta-mode.tsx" in line]
+    assert row.startswith("| 2026-12-15 |")
+    for fact in ("2 MB", "150 segundos", "30 minutos", "5 minutos", "demo pública",
+                 "grabar la consulta sigue siendo otra pantalla"):
+        assert fact in row, fact
 
 
 def test_the_dpia_dates_the_birth_data_and_says_where_it_is_kept():

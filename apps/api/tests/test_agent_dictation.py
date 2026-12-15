@@ -27,12 +27,14 @@ from adelia.storage import S3Storage
 
 from tests.db_helpers import make_user
 from tests.pg_gate import PG_AVAILABLE
+from tests.test_audio_length import RECORDINGS, webm
 from tests.test_auth import make_token
 
 pytestmark = pytest.mark.skipif(not PG_AVAILABLE, reason="needs Postgres")
 
-#: Not audio anyone could decode: nothing here decodes it.
-AUDIO = b"\x1aE\xdf\xa3 not really opus " * 64
+#: Three seconds in the container Chrome writes. Not audio anyone could decode:
+#: nothing here decodes it.
+AUDIO = webm(3, pad=b" not really opus ")
 SAID = "ha tomado 120 ml a las 10"
 
 
@@ -181,7 +183,10 @@ async def test_a_recording_past_the_ceiling_is_refused_unheard(client, heard):
     assert res.status_code == 413
 
     # And at the ceiling it passes: the limit is the one the constant names.
-    at_limit = b"\0" * agent_router.DICTATION_MAX_BYTES
+    at_limit = webm(3)
+    at_limit += b"\xec" + (1 << 28 | (agent_router.DICTATION_MAX_BYTES - len(at_limit) - 5)
+                           ).to_bytes(4, "big")
+    at_limit += b"\0" * (agent_router.DICTATION_MAX_BYTES - len(at_limit))
     res = await client.post("/agent/dictation", content=at_limit, headers=_auth(user_id))
     assert res.status_code == 200
     assert [call["bytes"] for call in heard.calls] == [agent_router.DICTATION_MAX_BYTES]
@@ -201,8 +206,49 @@ async def test_the_ceiling_holds_when_the_length_is_not_declared(heard):
                 yield b"\0" * (1024 * 1024)
 
     assert await agent_router._body_within(_Chunked(), agent_router.DICTATION_MAX_BYTES) is None
-    # 4 MB fit, the fifth megabyte passes the ceiling, the sixth is never read.
-    assert len(seen) == 5
+    # 2 MB fit, the third megabyte passes the ceiling, the fourth is never read.
+    assert len(seen) == 3
+
+
+async def test_two_minutes_are_the_servers_rule_too(client, heard):
+    """Thirty-five minutes of Opus weighed under the 4 MB this route took, and the
+    DPIA said two minutes: only the browser kept them (review of 2026-12-15)."""
+    who = _auth(await make_user())
+    consultation = webm(35 * 60)
+    assert len(consultation) < agent_router.DICTATION_MAX_BYTES
+
+    res = await client.post("/agent/dictation", content=consultation, headers=who)
+    assert res.status_code == 413
+    res = await client.post("/agent/dictation", content=webm(155), headers=who)
+    assert res.status_code == 413
+    assert heard.calls == []
+
+    # What the browser sends when it stops by itself at two minutes.
+    res = await client.post("/agent/dictation", content=webm(121), headers=who)
+    assert res.status_code == 200
+
+
+@pytest.mark.parametrize("name, mime", [
+    ("chrome.webm", "audio/webm;codecs=opus"), ("apple.mp4", "audio/mp4"),
+    ("fragments.mp4", "audio/mp4"), ("opus.ogg", "audio/ogg")])
+async def test_every_browsers_recording_is_heard(client, heard, name, mime):
+    res = await client.post("/agent/dictation", content=(RECORDINGS / name).read_bytes(),
+                            headers=_auth(await make_user(), mime))
+    assert (res.status_code, res.json()) == (200, {"text": SAID})
+
+
+async def test_audio_that_does_not_say_how_long_it_is_goes_nowhere(client, heard):
+    res = await client.post("/agent/dictation", content=b"ID3\x04" + b"\0" * 4000,
+                            headers=_auth(await make_user(), "audio/mpeg"))
+    assert res.status_code == 415
+    assert heard.calls == []
+
+
+async def test_a_recording_with_no_sound_in_it_costs_nothing(client, heard):
+    empty = webm(1)[:webm(1).index(b"\x1f\x43\xb6\x75")]
+    res = await client.post("/agent/dictation", content=empty, headers=_auth(await make_user()))
+    assert (res.status_code, res.json()) == (200, {"text": ""})
+    assert heard.calls == []
 
 
 async def test_an_empty_recording_is_not_sent_to_the_transcriber(client, heard):
@@ -264,3 +310,83 @@ def test_dictation_has_its_own_minute_budget_and_leaves_the_turns_theirs():
     # Twelve dictations spent none of her turns.
     assert ratelimit.check("POST", "/agent/turn", who, now=100.0)[0]
     ratelimit.reset()
+
+
+# --- seconds a day (review of 2026-12-15) ----------------------------------------
+
+
+@pytest.fixture
+def day_ceiling(monkeypatch):
+    """The limiter on (the suite turns it off), the per-minute budget out of the way."""
+    monkeypatch.setattr(settings, "rate_limit_enabled", True)
+    monkeypatch.setattr(ratelimit, "check", lambda *args, **kwargs: (True, 0.0))
+    ratelimit.reset()
+    yield
+    ratelimit.reset()
+
+
+async def _guest():
+    guest = await make_user()
+    async with AsyncSessionLocal() as session:
+        await session.execute(sa.update(User).where(User.id == guest).values(is_guest=True))
+        await session.commit()
+    return guest
+
+
+async def test_an_account_has_a_day_of_dictation_and_not_more(
+        client, heard, monkeypatch, day_ceiling):
+    monkeypatch.setattr(agent_router, "DICTATION_DAY_SECONDS", 250)
+    hers, other = await make_user(), await make_user()
+
+    async def dictate(who):
+        return await client.post("/agent/dictation", content=webm(100), headers=_auth(who))
+
+    # The third starts with room left and is heard whole; the fourth is not sent.
+    assert [(await dictate(hers)).status_code for _ in range(4)] == [200, 200, 200, 429]
+    assert len(heard.calls) == 3
+    refused = await dictate(hers)
+    assert 0 < int(refused.headers["Retry-After"]) <= 86_401
+    # Another account's day is its own.
+    assert (await dictate(other)).status_code == 200
+
+
+async def test_a_guest_has_less_and_all_guests_share_a_ceiling(
+        client, heard, monkeypatch, day_ceiling):
+    """A guest costs a click, so five minutes each would be no limit at all."""
+    monkeypatch.setattr(agent_router, "DICTATION_GUEST_DAY_SECONDS", 150)
+    monkeypatch.setattr(agent_router, "DICTATION_GUESTS_DAY_SECONDS", 250)
+
+    async def dictate(who):
+        # The test-traffic header is no way past it (adelia/qa_traffic).
+        return (await client.post("/agent/dictation", content=webm(100), headers={
+            **_auth(who), "X-AdelIA-QA": "1"})).status_code
+
+    first, second, third = await _guest(), await _guest(), await _guest()
+    assert [await dictate(first) for _ in range(3)] == [200, 200, 429]
+    assert await dictate(second) == 200
+    assert await dictate(third) == 429, "her first dictation, and the demo's day is spent"
+    # A mother with an account is not stopped by the demo's visitors.
+    assert await dictate(await make_user()) == 200
+
+
+async def test_a_recording_that_lies_pays_for_what_was_heard(
+        client, monkeypatch, day_ceiling):
+    """Its blocks say three seconds and the transcriber billed forty minutes."""
+    async def bills(body, mime_type, *, diarize=False):
+        usage.count("transcribe", "mistral", "voxtral-mini-latest", audio_seconds=2400)
+        return SAID
+
+    monkeypatch.setattr(agent_router, "transcribe_audio", bills)
+    who = _auth(await make_user())
+    res = await client.post("/agent/dictation", content=AUDIO, headers=who)
+    assert res.status_code == 200
+    res = await client.post("/agent/dictation", content=AUDIO, headers=who)
+    assert res.status_code == 429
+    await usage.drain()
+
+
+def test_the_days_the_ceilings_name():
+    assert agent_router.DICTATION_MAX_BYTES == 2 * 1024 * 1024
+    assert agent_router.DICTATION_MAX_SECONDS == 150
+    assert (agent_router.DICTATION_GUEST_DAY_SECONDS < agent_router.DICTATION_DAY_SECONDS
+            < agent_router.DICTATION_GUESTS_DAY_SECONDS)

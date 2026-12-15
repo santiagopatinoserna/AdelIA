@@ -43,7 +43,13 @@ from adelia.agent import cards, record
 from adelia.agent.pediatrics import (
     GROWTH_METRIC, growth_age, growth_percentile, percentile_label,
 )
-from adelia.agent.route import asks_about_notes, names_her_reports, read_shorthand
+from adelia.agent.route import (
+    HOW_LONG_IS_SHE,
+    NOT_A_THING,
+    asks_about_notes,
+    names_her_reports,
+    read_shorthand,
+)
 from adelia.clinical.red_flags import normalize
 from adelia.enrichment.profile_service import UNKNOWN_PROFILE, ProfileFacts
 from adelia.models import OBSERVATION_KINDS
@@ -90,12 +96,23 @@ _KIND_WORDS: dict[str, re.Pattern[str]] = {
     "nappy": re.compile(r"\b(?:panal(?:es)?|pis|nappies|nappy|diapers?|couches?)\b"),
     "weight": re.compile(
         r"\b(?:peso|pesos|pesa|pesaba|engordad[oa]|kilos?|weight|weighs?|weighed|poids|pese)\b"),
+    # Only words that are her length here (review of 2026-12-15). «De media», «a
+    # la altura de», «all day long», «pañales de la talla 3» and «le he medido la
+    # fiebre» put a line about her centimetres in an answer about something else.
     "length": re.compile(
-        r"\b(?:mide|media|medido|midio|talla|longitud|altura|estatura|crecido|"
-        r"length|height|tall|long|grown|taille|mesure|grandi)\b"),
+        r"\b(?:mide|medido|midio|crecido)\b" + NOT_A_THING + r"|"
+        r"\bcuanto (?:me |le )?media\b(?! hora)|"
+        r"\b(?:talla|taille)\b(?! \d)|\b(?:longitud|estatura)\b|"
+        r"\b(?:su|de|(?<!\ba )la) altura\b|"
+        r"\b(?:length|height|tall|grown|grandi)\b|(?<!\ba )(?<!\bsur )\bmesure\b|"
+        + HOW_LONG_IS_SHE),
+    # Only the whole name of the measurement: «cabeza» and «head» are where it
+    # hurts and where she fell. «¿Cuántas veces se ha golpeado la cabeza esta
+    # semana?» was answered «Perímetro craneal: nada anotado», with no model and
+    # no source behind it (review of 2026-12-15).
     "head": re.compile(
-        r"\b(?:perimetro (?:craneal|cefalico)|perimetro de (?:la )?cabeza|cabeza|"
-        r"head(?: circumference)?|perimetre cranien|tour de tete)\b"),
+        r"\b(?:perimetro (?:craneal|cefalico)|pc|head circumference|perimetre cranien|"
+        r"tour de tete)\b"),
     "medication": re.compile(
         r"\b(?:medicin\w*|medicamento\w*|dosis|apiretal|dalsy|paracetamol|ibuprofeno|jarabe|"
         r"gotas|vitamina d|dose|doses|medicine|medication|syrup|drops|vitamin d|"
@@ -338,8 +355,12 @@ async def _report_weights(session, scope: Scope, facts: ProfileFacts, since: dat
     import (always profile_id NULL) put the same weight on both siblings'
     curves, and its «Peso al nacer» was dated at each one's own birth and given
     each one's WHO percentile. With a child in the scope only her own reports
-    count. With none (an account from before profiles) it is the whole account,
-    as it always was.
+    count, plus those filed under nobody when she is the only child the account
+    has ever had: there is nobody else they can be about, and without them the
+    import a mother of one made lost its curve (review of 2026-12-15). A sibling
+    since deleted counts as one: those rows can be hers. With no child in the
+    scope (an account from before profiles) it is the whole account, as it
+    always was.
 
     A weight from before she was born (an estimated fetal weight in the last
     ultrasound) is not hers to plot either: it opened the curve two months
@@ -350,10 +371,14 @@ async def _report_weights(session, scope: Scope, facts: ProfileFacts, since: dat
     """
     import sqlalchemy as sa
 
-    from adelia.models import Entity
+    from adelia.models import Entity, Profile
 
-    whose = ([Entity.user_id == scope.user_id, Entity.profile_id == scope.profile_id]
-             if scope.profile_id is not None else scope.where(Entity))
+    whose = scope.where(Entity)  # hers, or filed under nobody
+    if scope.profile_id is not None:
+        a_sibling = sa.exists().where(
+            Profile.user_id == scope.user_id, Profile.relationship == "child",
+            Profile.id != scope.profile_id)
+        whose.append(sa.or_(Entity.profile_id == scope.profile_id, ~a_sibling))
     folded = sa.func.lower(sa.func.ltrim(Entity.name))
     rows = (await session.execute(
         sa.select(Entity.name, Entity.value, Entity.event_date)
@@ -376,6 +401,8 @@ async def _report_weights(session, scope: Scope, facts: ProfileFacts, since: dat
         if day is None:
             continue
         if facts.date_of_birth is not None and day < facts.date_of_birth:
+            continue
+        if not record.plausible_weight(kg, day, facts.date_of_birth):
             continue
         at = datetime.combine(day, time(12, 0), tzinfo=tz)
         if since is not None and at < since:
@@ -450,13 +477,16 @@ _LAST = {"es": "Lo último: ", "en": "Last noted: ", "fr": "Dernière note\u00a0
 _HIGHEST = {"es": "La más alta: ", "en": "Highest: ", "fr": "La plus haute\u00a0: "}
 _REPORT = {"es": " (informe)", "en": " (report)", "fr": " (compte rendu)"}
 _PERCENTILE = {"es": "Percentil OMS: ", "en": "WHO percentile: ", "fr": "Percentile OMS\u00a0: "}
-#: The same line for a baby born before 37 weeks: the age the table was read at
-#: is not the one on her calendar, and a mother comparing with the health
-#: booklet has to know which.
-_PERCENTILE_CORRECTED = {
-    "es": "Percentil OMS, a su edad corregida (nació en la semana {weeks}): ",
-    "en": "WHO percentile, at the corrected age (born at {weeks} weeks): ",
-    "fr": "Percentile OMS, à l’âge corrigé (naissance à {weeks} semaines d’aménorrhée)\u00a0: ",
+#: For a baby born before 37 weeks: the age the table was read at is not the one on
+#: her calendar, and a mother comparing with the health booklet has to know which.
+#: On each percentile and not on the line: a curve that passes the two years holds
+#: both kinds, and the line said "corrected" of the ones that were not (review of
+#: 2026-12-15).
+_CORRECTED = {"es": " (edad corregida)", "en": " (corrected age)", "fr": " (âge corrigé)"}
+_BORN_AT = {
+    "es": " Nació en la semana {weeks}.",
+    "en": " Born at {weeks} weeks.",
+    "fr": " Naissance à {weeks} semaines d’aménorrhée.",
 }
 _HINT = {
     "es": "Cuéntamelo cuando pase y lo anoto.",
@@ -730,15 +760,17 @@ def _growth(kind: str, notes: list[Note], title: str, now: datetime, lang: str,
     # Two weighings the same day (the health centre's scale and hers) said two
     # percentiles with the same day word, «41 hoy, 50 hoy»: one day, one
     # percentile, the later weighing's.
-    percentiles, corrected = _percentiles(
+    percentiles = _percentiles(
         kind, [first, last] if first_day != last_day else [last], facts, now)
     # The latest weighing decides whether the line is said at all: a lone
     # percentile at birth next to today's weight would read as today's.
     if percentiles and percentiles[-1][1] == last_day:
-        opening = (_PERCENTILE_CORRECTED[lang].format(weeks=facts.gestational_weeks)
-                   if corrected else _PERCENTILE[lang])
-        tail.append(opening + ", ".join(
-            f"{p} {_on_day(day, now, lang)}" for p, day in percentiles) + ".")
+        line = _PERCENTILE[lang] + ", ".join(
+            f"{p} {_on_day(day, now, lang)}{_CORRECTED[lang] if corrected else ''}"
+            for p, day, corrected in percentiles) + "."
+        if any(corrected for *_, corrected in percentiles):
+            line += _BORN_AT[lang].format(weeks=facts.gestational_weeks)
+        tail.append(line)
     if tail:
         body += ["", *tail]
     points = [{"label": _short_date(_local_day(n, now), now), "value": n.value,
@@ -772,9 +804,9 @@ def _days_after(first: Note, note: Note) -> float:
 
 
 def _percentiles(kind: str, notes: list[Note], facts: ProfileFacts,
-                 now: datetime) -> tuple[list[tuple[str, date]], bool]:
+                 now: datetime) -> list[tuple[str, date, bool]]:
     """The WHO percentile at each measurement's age, where the table has it,
-    and whether any of them was read at a corrected age.
+    its day, and whether it was read at a corrected age.
 
     At her age to the day, and «<3» or «>97» off the table's outer lines
     (agent/pediatrics, 2026-12-14): the month she had completed read a baby who
@@ -786,9 +818,8 @@ def _percentiles(kind: str, notes: list[Note], facts: ProfileFacts,
     birth weight at 32 weeks is not "<3" of anything WHO measured.
     """
     if facts.date_of_birth is None or facts.sex not in ("M", "F"):
-        return [], False
-    out: list[tuple[str, date]] = []
-    corrected = False
+        return []
+    out: list[tuple[str, date, bool]] = []
     for note in notes:
         day = _local_day(note, now)
         read_at = growth_age(facts.date_of_birth, day, facts.gestational_weeks)
@@ -797,9 +828,8 @@ def _percentiles(kind: str, notes: list[Note], facts: ProfileFacts,
         p = growth_percentile(metric=GROWTH_METRIC[kind], value=note.value, sex=facts.sex,
                               age_months=read_at.months)
         if p is not None:
-            out.append((percentile_label(p), day))
-            corrected = corrected or read_at.corrected
-    return out, corrected
+            out.append((percentile_label(p), day, read_at.corrected))
+    return out
 
 
 def _entries(kind: str, notes: list[Note], title: str, now: datetime, lang: str) -> Reading:

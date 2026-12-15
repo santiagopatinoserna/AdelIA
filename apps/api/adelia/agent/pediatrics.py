@@ -32,11 +32,13 @@ product) are never reported as overdue: `routine: false` in the data files.
 from __future__ import annotations
 
 import json
+import math
 import unicodedata
 from dataclasses import dataclass
 from datetime import date
 from functools import lru_cache
 from pathlib import Path
+from statistics import NormalDist
 from typing import Iterable
 
 _DATA = Path(__file__).parent / "data"
@@ -51,9 +53,15 @@ _LOCALE_COUNTRY = {"es": "ES", "fr": "FR", "en": "ES"}
 UPCOMING_WINDOW_MONTHS = 2
 
 
+_NORMAL = NormalDist()
+
+
 @lru_cache(maxsize=1)
-def _growth() -> dict:
-    return json.loads((_DATA / "who_growth.json").read_text(encoding="utf-8"))
+def _lms() -> dict:
+    """[L, M, S] per day of age, by measurement and sex. `who_growth.json`, next to
+    it, holds the monthly lines WHO prints: no code reads them, and the tests hold
+    this table to all 750 of them."""
+    return json.loads((_DATA / "who_growth_lms.json").read_text(encoding="utf-8"))
 
 
 @lru_cache(maxsize=len(SUPPORTED_COUNTRIES))
@@ -77,13 +85,10 @@ def calendar_meta(country: str) -> dict:
     return _calendar(resolve_country(country)).get("_meta", {})
 
 
-# maps a percentile band edge to its numeric percentile
-_BANDS = [("p3", 3), ("p15", 15), ("p50", 50), ("p85", 85), ("p97", 97)]
-
-#: What `growth_percentile` returns outside the table's outer lines. The table
-#: stops at P3 and P97, so beyond them the honest answer is "below 3" or "above
-#: 97", not a number: a 1,9 kg newborn used to read "percentil 3", the same as a
-#: baby sitting on the line. Never print these: `percentile_label` words them.
+#: What `growth_percentile` returns outside WHO's outer lines, P3 and P97. Beyond
+#: them the honest answer is "below 3" or "above 97", not a number: a 1,9 kg
+#: newborn used to read "percentil 3", the same as a baby sitting on the line.
+#: Never print these: `percentile_label` words them.
 BELOW_P3 = 2
 ABOVE_P97 = 98
 #: WHO's month (Child Growth Standards, 2006): 30.4375 days.
@@ -152,56 +157,41 @@ def percentile_label(p: int) -> str:
     return str(p)
 
 
-def _edges_at(table: list[dict], age_months: float) -> list[tuple[float, int]] | None:
-    """The five lines of the table at an exact age, or None outside 0-24 months.
-
-    Between two monthly rows each line is interpolated by age. Until 2026-12-14
-    the row was the month already completed: at 29 days a baby was read against
-    the newborn row, so a girl who had gained 100 g in her first month went
-    "from percentile 50 to 57" on the 29th day and to 6 on the 30th. A baby not
-    gaining read as climbing. WHO's lines are smooth curves, and a straight line
-    between two of its monthly points is off by far less than a whole month.
-    """
-    rows = {r["age_months"]: r for r in table}
-    if age_months < 0:
-        return None
-    lo = int(age_months)
-    low = rows.get(lo)
-    if low is None:
-        return None
-    frac = age_months - lo
-    if frac <= 0:
-        return [(low[k], p) for k, p in _BANDS]
-    high = rows.get(lo + 1)
-    if high is None:
-        # The days after the last row (24 months and a few days): that row, as
-        # before. There is no next line to lean towards.
-        return [(low[k], p) for k, p in _BANDS]
-    return [(low[k] + frac * (high[k] - low[k]), p) for k, p in _BANDS]
-
-
 def growth_percentile(*, metric: str, value: float, age_months: float, sex: str) -> int | None:
     """WHO percentile of a measurement at an age in months (a fraction is fine).
 
-    3 to 97 on or between the table's lines, BELOW_P3 or ABOVE_P97 outside them,
-    None when the table has no answer (unknown metric or sex, age outside 0-24).
+    The LMS method WHO built its standards with (Child Growth Standards, Methods
+    and development, 2006). For each day of age, sex and measurement WHO
+    publishes L (the skew), M (the median) and S (the spread), and
+
+        z = ((X / M) ** L - 1) / (L * S)      P = 100 * Phi(z)
+
+    with Phi the normal distribution (z = ln(X / M) / S where L is 0). The three
+    come from WHO's own percentile tables expanded by day, read at her exact day
+    of life (data/who_growth_lms.json names the files and their checksums).
+
+    Until 2026-12-15 the number was a straight line between two monthly rows and
+    then another between the five printed lines (P3, P15, P50, P85, P97, rounded
+    to 100 g). Both bend where WHO's curves do not: 6,2 kg at 131 days for a girl
+    was «percentil 35», and it is 32; in the first days it was up to 10 points
+    off (review of 2026-12-15).
+
+    3 to 97 as a whole number, BELOW_P3 or ABOVE_P97 outside, where a point more
+    or less says nothing to a mother and WHO's printed lines stop. None when the
+    tables have no answer: another metric or sex, before birth, from 25 months
+    on, and a length past day 730, where WHO's table turns into standing height,
+    0,7 cm less, and nobody said how she was measured.
     """
-    table = _growth().get(metric, {}).get(sex)
-    if not table:
+    table = _lms().get(metric, {}).get(sex)
+    if not table or age_months < 0 or value <= 0:
         return None
-    edges = _edges_at(table, float(age_months))
-    if edges is None:
+    day = round(age_months * DAYS_PER_MONTH)
+    if day >= len(table):
         return None
-    if value < edges[0][0]:
-        return BELOW_P3
-    if value > edges[-1][0]:
-        return ABOVE_P97
-    # piecewise-linear interpolation across the known band edges
-    for (v_lo, p_lo), (v_hi, p_hi) in zip(edges, edges[1:]):
-        if v_lo <= value <= v_hi:
-            frac = (value - v_lo) / (v_hi - v_lo) if v_hi != v_lo else 0.0
-            return round(p_lo + frac * (p_hi - p_lo))
-    return None
+    skew, median, spread = table[day]
+    ratio = value / median
+    z = (math.log(ratio) if skew == 0 else (ratio ** skew - 1) / skew) / spread
+    return min(max(round(100 * _NORMAL.cdf(z)), BELOW_P3), ABOVE_P97)
 
 
 def _normalize(text: str) -> str:

@@ -29,10 +29,12 @@ ROUTE_BUDGETS: list[tuple[str, str, int]] = [
     # bucket below (routers/agent.post_turn), or the 6/min of the 5-stage
     # pipeline would be bypassable by entering through /agent.
     #
-    # Dictation first (first match wins): one transcription of at most 4 MB,
-    # not a turn. In the turn's bucket every dictated question cost two of
-    # the ten, the dictation and the turn that sends it, and a mother who
-    # dictates would have been stopped at the fifth question of a minute.
+    # Dictation first (first match wins): one transcription of at most two
+    # minutes and a half, not a turn. In the turn's bucket every dictated
+    # question cost two of the ten, the dictation and the turn that sends it,
+    # and a mother who dictates would have been stopped at the fifth question
+    # of a minute. What it costs is seconds of audio, so it also has a daily
+    # ceiling of those (routers/agent.DICTATION_DAY_SECONDS).
     ("POST", "/agent/dictation", 12),
     ("POST", "/agent", 10),
     # Public and unauthenticated: one embedding plus one generation per call,
@@ -181,10 +183,16 @@ def check(method: str, path: str, identity: str, now: float | None = None) -> tu
 
 
 def check_window(
-    group: str, identity: str, budget: int, window_seconds: float, now: float | None = None
+    group: str, identity: str, budget: int, window_seconds: float, now: float | None = None,
+    *, cost: int = 1,
 ) -> tuple[bool, float]:
     """One extra fixed window beside the per-minute ones, for a route that also
-    needs a longer ceiling (guest creation per hour). Same store and cap."""
+    needs a longer ceiling (guest creation per hour). Same store and cap.
+
+    `cost` is what this call takes from the budget, for a budget that is not of
+    calls (seconds of dictation a day). The call that crosses the budget passes
+    and the next one does not: she is never cut in the middle of a sentence that
+    still had room when she started it."""
     now = now if now is not None else time.monotonic()
     key = (group, identity)
     window_start, count = _windows.get(key, (now, 0))
@@ -192,7 +200,7 @@ def check_window(
         window_start, count = now, 0
     if count >= budget:
         return False, max(0.0, window_seconds - (now - window_start))
-    _windows[key] = (window_start, count + 1)
+    _windows[key] = (window_start, count + cost)
     return True, 0.0
 
 

@@ -326,9 +326,11 @@ def test_a_backup_comes_back_exactly_as_it_was_sealed(github, configured, tmp_pa
     assert names[-1] == "SHA256SUMS" and len(names) > 2  # split in parts
     # Ciphertext only: nothing of the dump or the files is readable on GitHub. Whole
     # stretches of the clear text, not b"PDF": three given bytes turn up by chance
-    # in 30 KB of ciphertext about once in 500 runs.
-    assert not any(FILES["users/1/a-analitica.pdf"] in github.blobs[a["id"]]
-                   or DB[:32] in github.blobs[a["id"]] for a in published[0]["assets"])
+    # in 30 KB of ciphertext about once in 500 runs. Every file, not the first one.
+    for asset in published[0]["assets"]:
+        blob = github.blobs[asset["id"]]
+        assert DB[:32] not in blob
+        assert not any(clear in blob for clear in FILES.values())
     # What a human, or `check`, reads without the key: how many originals it holds.
     assert "Originales: 2; ausentes en el almacenamiento: 0." in published[0]["body"]
 
@@ -500,6 +502,72 @@ def test_nothing_is_pruned_while_a_backup_is_stamped_in_the_future():
     on_time = [r for r in releases if r["name"] != "ahead"]
     assert {r["name"] for r in backup.select_expired(on_time, "backup-", 30, now)} == {
         "old", "killed-run"}
+
+
+def _sealed(files, recipients, out):
+    out.write_bytes(b"age-encryption.org/v1 (fake ciphertext)")
+
+
+@pytest.fixture
+def month_of_backups(github, keyless, monkeypatch):
+    """29 nights on GitHub, whose API answers with the real date, and a run that
+    needs neither docker nor age."""
+    monkeypatch.setattr(backup, "encrypt", _sealed)
+    now = datetime.now(timezone.utc)
+    tags = [_tag(now - timedelta(days=days)) for days in range(29, 0, -1)]
+    for tag in tags:
+        github.add_release(tag)
+    return tags
+
+
+@pytest.mark.parametrize("days", [45, -45])
+def test_a_server_with_the_wrong_date_deletes_nothing_that_very_night(
+        github, month_of_backups, monkeypatch, capsys, days):
+    """The night itself: the server 45 days ahead stamps its backup with its own
+    clock and measured the others, and the future, with the same one. Nothing looked
+    ahead of it and 29 of 29 went. GitHub's clock is the second opinion."""
+    monkeypatch.setattr(
+        backup, "_now", lambda: datetime.now(timezone.utc) + timedelta(days=days))
+
+    tag = backup.run_backup(dump=_fake_dump, blobs=_fake_blobs)
+
+    assert [r["tag_name"] for r in github.releases] == [*month_of_backups, tag]
+    assert "el de GitHub" in capsys.readouterr().err
+
+    # The next night with the clock right: the odd stamp, if it is ahead, still stops
+    # the pruning, and if it is behind it is simply the oldest.
+    monkeypatch.setattr(backup, "_now", lambda: datetime.now(timezone.utc))
+    backup.prune(_client(github), "backup-", 30)
+    assert {r["tag_name"] for r in github.releases} >= set(month_of_backups)
+
+
+def test_a_run_deletes_a_few_backups_at_most_the_oldest_first(
+        github, month_of_backups, monkeypatch, capsys):
+    """Whatever else goes wrong with a date, one run must not take the history."""
+    monkeypatch.setenv("ADELIA_BACKUP_KEEP_DAYS", "10")
+
+    tag = backup.run_backup(dump=_fake_dump, blobs=_fake_blobs)
+
+    left = [r["tag_name"] for r in github.releases]
+    assert left == [*month_of_backups[backup.MAX_DELETIONS:], tag]
+    said = capsys.readouterr()
+    assert f"{backup.MAX_DELETIONS} copia(s) caducada(s) borrada(s)" in said.out
+    assert "quedan" in said.err
+
+
+def test_without_githubs_time_nothing_is_pruned(github, month_of_backups, monkeypatch, capsys):
+    monkeypatch.setattr(backup, "_http_date", lambda value: None)
+
+    assert backup.prune(_client(github), "backup-", 1) == 0
+    assert [r["tag_name"] for r in github.releases] == month_of_backups
+    assert "no dijo la hora" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("value", [None, "", "ayer"])
+def test_a_date_header_that_cannot_be_read_is_no_date(value):
+    assert backup._http_date(value) is None
+    assert backup._http_date("Tue, 15 Dec 2026 03:10:00 GMT") == datetime(
+        2026, 12, 15, 3, 10, tzinfo=timezone.utc)
 
 
 @pytest.mark.parametrize("days", ["0", "-3", "treinta"])

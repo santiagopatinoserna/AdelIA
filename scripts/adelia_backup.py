@@ -18,7 +18,8 @@ Mac and his password manager). Losing it loses every backup.
 
     backup  daily on the server (infra/backup/adelia-backup.timer): dump, encrypt,
             upload, publish, then delete backups older than ADELIA_BACKUP_KEEP_DAYS
-            (never the newest). A failed run deletes its own draft: nothing half done
+            (never the newest, a few per run, and none when this machine's clock and
+            GitHub's disagree). A failed run deletes its own draft: nothing half done
             is ever published. When storage returns none of the files the database
             cites (an empty or a wrong bucket) nothing is published and nothing is
             deleted. Stopped (SIGTERM, SIGHUP), it removes its clear files first.
@@ -53,6 +54,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import email.utils
 import fcntl
 import hashlib
 import importlib.util
@@ -85,6 +87,10 @@ DRAFT_GRACE = timedelta(hours=6)
 # How far ahead of this machine's clock a backup's stamp may be before it is "the
 # future": two clocks a few minutes apart are normal, 45 days are not.
 CLOCK_SKEW = timedelta(hours=1)
+# The most one run deletes. A night retires one backup, so this only bites when
+# something is off, and then what goes is three and not the whole history. A backlog
+# (a week with the server down, a shorter keep) is gone within a few nights.
+MAX_DELETIONS = 3
 # The originals a backup holds, in its release notes: readable without the key.
 COUNTS = "Originales: {files}; ausentes en el almacenamiento: {missing}."
 COUNTS_RE = re.compile(r"Originales: (\d+); ausentes en el almacenamiento: (\d+)\.")
@@ -165,6 +171,9 @@ class GitHub:
         self.api = api.rstrip("/")
         self.timeout = timeout
         self._token = token
+        # GitHub's time, from the Date header of its last answer: the one clock in a
+        # run that is not this machine's.
+        self.clock: datetime | None = None
 
     def _headers(self, extra: dict[str, str] | None = None) -> dict[str, str]:
         headers = {
@@ -197,6 +206,7 @@ class GitHub:
             try:
                 with urllib.request.urlopen(request, timeout=self.timeout) as resp:
                     raw, status, link = resp.read(), resp.status, resp.headers.get("Link", "")
+                    self.clock = _http_date(resp.headers.get("Date")) or self.clock
             except urllib.error.HTTPError as exc:
                 if exc.code in expect:
                     return None, ""
@@ -282,6 +292,14 @@ class GitHub:
             shutil.copyfileobj(resp, out, CHUNK)
 
 
+def _http_date(value: str | None) -> datetime | None:
+    try:
+        when = email.utils.parsedate_to_datetime(value or "")
+    except (TypeError, ValueError):
+        return None
+    return when if when.tzinfo else when.replace(tzinfo=timezone.utc)
+
+
 def backup_time(release: dict[str, Any], prefix: str) -> datetime | None:
     """When a backup was taken: the UTC stamp of its own tag, `<prefix>YYYYmmdd-HHMMSS`.
     None for any other tag, so such a release is never pruned, picked or counted.
@@ -317,16 +335,52 @@ def select_expired(releases: list[dict[str, Any]], prefix: str, keep_days: int,
     Nothing at all while any backup is stamped in the future: every age here is
     measured against a clock, and a future stamp says a clock was wrong. With the
     server 45 days ahead for one night, 29 of 29 older backups went (review of
-    2026-12-14). A human removes the odd one, or time catches up with it."""
+    2026-12-14). A human removes the odd one, or time catches up with it.
+
+    `now` must come from outside the machine that stamped the backups. Read from its
+    own clock, the backup of that very night was not in the future and the 29 went
+    all the same: the guard only helped from the next night on (review of
+    2026-12-15). Oldest first, so that a run that deletes only some deletes those."""
     if from_the_future(releases, prefix, now):
         return []
     mine = [(when, r) for r in releases if (when := backup_time(r, prefix)) is not None]
     published = sorted(((when, r) for when, r in mine if not r.get("draft")),
                        key=lambda pair: pair[0], reverse=True)
     cutoff = now - timedelta(days=keep_days)
-    expired = [r for when, r in published[1:] if when < cutoff]
+    expired = [r for when, r in reversed(published[1:]) if when < cutoff]
     drafts = [r for when, r in mine if r.get("draft") and when < now - DRAFT_GRACE]
     return expired + drafts
+
+
+def prune(github: GitHub, prefix: str, keep_days: int) -> int:
+    """Delete what expired, at most MAX_DELETIONS, and say how many went.
+
+    Deleting is the one step here that cannot be undone, and it is decided by dates,
+    so it needs a second clock: GitHub's. When the two disagree nothing goes, whoever
+    is right. The backup just published stays either way: one with the wrong date is
+    still a backup, and `check` complains about it until somebody looks."""
+    releases = github.releases()
+    clock = github.clock
+    if clock is None:
+        print("GitHub no dijo la hora: no se borra ninguna copia", file=sys.stderr)
+        return 0
+    ours = _now()
+    if abs(ours - clock) > CLOCK_SKEW:
+        print(f"el reloj de este servidor dice {ours:%Y-%m-%d %H:%M} UTC y el de GitHub"
+              f" {clock:%Y-%m-%d %H:%M}: no se borra ninguna copia", file=sys.stderr)
+        return 0
+    ahead = from_the_future(releases, prefix, clock)
+    if ahead:
+        print(f"hay {len(ahead)} copia(s) con fecha futura: no se borra ninguna hasta"
+              " que se revise el reloj del servidor", file=sys.stderr)
+        return 0
+    expired = select_expired(releases, prefix, keep_days, clock)
+    for release in expired[:MAX_DELETIONS]:
+        github.delete(release)
+    if len(expired) > MAX_DELETIONS:
+        print(f"quedan {len(expired) - MAX_DELETIONS} copia(s) caducada(s): se borran"
+              f" {MAX_DELETIONS} por ejecución como mucho", file=sys.stderr)
+    return min(len(expired), MAX_DELETIONS)
 
 
 def newest(releases: list[dict[str, Any]], prefix: str) -> dict[str, Any] | None:
@@ -610,16 +664,9 @@ def run_backup(*, dump: Any = dump_database, blobs: Any = export_blobs,
         github.publish(draft["id"])
         draft = None
 
-        releases = github.releases()
-        ahead = from_the_future(releases, prefix, _now())
-        if ahead:
-            print(f"hay {len(ahead)} copia(s) con fecha futura: no se borra ninguna hasta"
-                  " que se revise el reloj del servidor", file=sys.stderr)
-        expired = select_expired(releases, prefix, keep_days, _now())
-        for release in expired:
-            github.delete(release)
+        deleted = prune(github, prefix, keep_days)
         print(f"copia {tag}: {len(parts)} parte(s), {_mb(total)}; archivos {counts['files']}"
-              f" ({counts['missing']} ausentes en el almacenamiento); {len(expired)}"
+              f" ({counts['missing']} ausentes en el almacenamiento); {deleted}"
               " copia(s) caducada(s) borrada(s)")
         (workdir / "last-success").write_text(f"{tag}\n")
         return tag

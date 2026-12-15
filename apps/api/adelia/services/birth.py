@@ -22,6 +22,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from uuid import UUID
 
+import sqlalchemy as sa
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -74,11 +75,9 @@ async def save_at_birth(
     """Her measurements at birth as notes of that day. Flushes; the caller commits,
     in the same transaction as the profile, so a child is never left registered
     with half of what her mother typed."""
-    from adelia.agent.graph import LOCAL_TZ
-    from adelia.agent.record import MIDDAY
     from adelia.services.observations import add_observation
 
-    at = datetime.combine(born, MIDDAY, tzinfo=LOCAL_TZ)
+    at = _midday(born)
     rows = fields.measurements()
     for kind, value, unit in rows:
         await add_observation(
@@ -88,4 +87,40 @@ async def save_at_birth(
     return len(rows)
 
 
-__all__ = ["BIRTH_TEXT", "BirthFields", "needs_birth_date", "save_at_birth"]
+async def move_birth_notes(
+    session: AsyncSession, *, user_id: UUID, profile_id: UUID, was: date | None, born: date,
+) -> int:
+    """Her measurements at birth follow a corrected date of birth. Flushes; the
+    caller commits, in the same transaction as the profile.
+
+    They are dated on the day she was born, so a date put right later left them
+    on the old one: a birth weight two days before the birth, which no curve
+    reads and Historial still shows (review of 2026-12-15). With the rows of the
+    form go the ones she wrote herself («al nacer pesó 3,2 kg»), which
+    agent/record dated the same way: kept on the old birthday at midday, with
+    the birth in their words. Nothing else she noted depends on the date."""
+    from adelia.agent.record import says_at_birth
+    from adelia.models import Observation
+
+    rows = (await session.execute(
+        sa.select(Observation).where(
+            Observation.user_id == user_id, Observation.profile_id == profile_id,
+            sa.or_(Observation.source == SOURCE,
+                   sa.and_(Observation.timed.is_(False),
+                           Observation.observed_at == _midday(was or born))))
+    )).scalars().all()
+    moved = [r for r in rows if r.source == SOURCE or says_at_birth(r.text)]
+    for row in moved:
+        row.observed_at = _midday(born)
+    await session.flush()
+    return len(moved)
+
+
+def _midday(day: date) -> datetime:
+    from adelia.agent.graph import LOCAL_TZ
+    from adelia.agent.record import MIDDAY
+
+    return datetime.combine(day, MIDDAY, tzinfo=LOCAL_TZ)
+
+
+__all__ = ["BIRTH_TEXT", "BirthFields", "move_birth_notes", "needs_birth_date", "save_at_birth"]

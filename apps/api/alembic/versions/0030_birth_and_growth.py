@@ -18,9 +18,12 @@ second point of its order of work). Three things the record could not hold:
   months. NULL means nobody said, which reads as born at term.
 
 The CHECK constraints are rewritten rather than dropped: the kinds and sources
-stay a closed list here and in models.py, as 0023 set them. Reversible while
-no row uses what this adds: downgrade refuses to guess what a `length` note
-should become and deletes nothing (it fails on the constraint instead).
+stay a closed list here and in models.py, as 0023 set them. No note is lost
+going back: downgrade refuses to guess what a `length` note should become and
+fails on the constraint instead, before it touches anything. Where no such row
+exists it goes through, and it DROPS `profiles.gestational_weeks` with whatever
+was typed in it: the weeks of a premature child are gone, and upgrading again
+brings the column back empty. Export them first.
 """
 from typing import Sequence, Union
 

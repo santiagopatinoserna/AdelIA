@@ -173,12 +173,14 @@ def test_a_weight_curve_says_the_change_and_its_rate():
     # today's. (Until 2026-11-25 the WHO table had no row at 4 months and no
     # percentile was said here at all.) 35, not the 41 this line asserted until
     # 2026-12-14: 41 is 6,2 kg against the row of 4 months, and on 18/11 she is
-    # 131 days old, a third of the way to the row of 5.
-    assert "Percentil OMS: 50 el 10/07, 35 el 18/11." in r.text
+    # 131 days old, a third of the way to the row of 5. And 32, not that 35,
+    # since 2026-12-15: WHO's number for day 131 (L, M and S), where 35 was a
+    # straight line between its rows. At birth 47: WHO's median is 3,23 kg.
+    assert "Percentil OMS: 47 el 10/07, 32 el 18/11." in r.text
 
 
 def test_a_baby_who_barely_gains_does_not_read_as_climbing():
-    """Born at 3,2 kg (P50), 3,3 kg at 29 days. Against the row of the month she
+    """Born at 3,2 kg (P47), 3,3 kg at 29 days. Against the row of the month she
     had completed the line said «50 el 14/06, 57 el 13/07», and 6 a day later."""
     born = date(2026, 6, 14)
     facts = ProfileFacts(None, "Lucía", born, "F", 5)
@@ -188,7 +190,7 @@ def test_a_baby_who_barely_gains_does_not_read_as_climbing():
     r = summarize("weight", notes, days=None, now=NOW, locale="es", facts=facts)
     (line,) = [x for x in r.text.splitlines() if x.startswith("Percentil OMS")]
     first, last = re.findall(r"(<?\d+) el", line)
-    assert first == "50" and int(last) < 15
+    assert first == "47" and int(last) < 15
 
 
 def test_off_the_table_the_line_says_below_3_not_3():
@@ -344,6 +346,57 @@ def test_how_long_a_baby_should_be_is_not_a_question_about_her_notes():
     assert parse_question("¿cuánto debe medir a los 6 meses?") is None
 
 
+# The words of the two measurements are also ordinary words (review of 2026-12-15).
+
+
+@pytest.mark.parametrize("message", [
+    # Where it hurts or where she fell, not a circumference: these were answered
+    # «Perímetro craneal: nada anotado…», with no model and no source behind it.
+    "¿cuántas veces ha vomitado hoy? le duele la cabeza",
+    "¿cuántas veces se ha golpeado la cabeza esta semana?",
+    "¿cuántas veces ha movido la cabeza hoy?",
+    "how many times has she hit her head today?",
+    "¿cuánto le ha crecido la cabeza?",
+    # Something else is measured, or «long» is a time.
+    "¿cuánto mide el bulto de la cabeza?",
+    "¿cuánto le ha crecido el bulto?",
+    "how long is she awake?",
+    "how long is she sleeping at night?",
+])
+def test_a_head_that_hurts_or_a_long_night_is_not_a_measurement(message):
+    """None is what they got before the two kinds existed: the model's turn."""
+    assert parse_question(message) is None
+
+
+@pytest.mark.parametrize("message, kinds", [
+    ("¿cuánto ha dormido de media esta semana?", ("sleep",)),
+    ("¿cuánto ha dormido en media hora?", ("sleep",)),
+    ("¿cuántas tomas lleva hoy, de media?", ("feed",)),
+    ("¿cuántos pañales talla 3 ha gastado hoy?", ("nappy",)),
+    ("¿cuántas veces le he medido la fiebre hoy?", ("temperature",)),
+    ("how much has she eaten all day long today?", ("feed",)),
+])
+def test_an_ordinary_word_does_not_add_her_length_to_the_answer(message, kinds):
+    assert parse_question(message).kinds == kinds
+
+
+@pytest.mark.parametrize("message, kinds", [
+    ("¿cuánto medía?", ("length",)),
+    ("¿cuánto mide la niña?", ("length",)),
+    ("¿cuánto mide de altura?", ("length",)),
+    ("¿cómo va su altura?", ("length",)),
+    ("¿cuánto ha crecido la niña desde que nació?", ("length",)),
+    ("how long is she?", ("length",)),
+    ("how long is he now?", ("length",)),
+    ("¿cuánto mide de PC?", ("head",)),
+    ("¿cuánto ha subido el perímetro cefálico?", ("head",)),
+    ("how is her head circumference?", ("head",)),
+    ("comment évolue son périmètre crânien ?", ("head",)),
+])
+def test_the_measurements_are_still_read_by_their_names(message, kinds):
+    assert parse_question(message).kinds == kinds
+
+
 def test_a_length_curve_says_the_change_and_its_percentile():
     notes = [
         Note("length", 49.5, "cm", BIRTH, "al nacer", timed=False),
@@ -358,7 +411,7 @@ def test_a_length_curve_says_the_change_and_its_percentile():
         "- 10/07: 49,5 cm",
         "",
         "Desde el 10/07: +13 cm en 134 días.",
-        "Percentil OMS: 57 el 10/07, 44 hoy.",
+        "Percentil OMS: 58 el 10/07, 43 hoy.",
     ])
     # No grams a day for a length: that rate is how weight is talked about.
     assert "al día" not in reading.text
@@ -376,7 +429,7 @@ def test_a_head_circumference_reads_against_its_own_table():
     assert "**Perímetro craneal**" in reading.text
     assert "Desde el 10/07: +7 cm en 134 días." in reading.text
     # 41 cm of LENGTH at four months would be "<3": the head table says 51.
-    assert "Percentil OMS: 53 el 10/07, 51 hoy." in reading.text
+    assert "Percentil OMS: 54 el 10/07, 51 hoy." in reading.text
     assert reading.card["payload"]["unit"] == "cm"
 
 
@@ -391,14 +444,14 @@ def test_the_growth_summary_speaks_her_language(locale, title):
 def test_a_preterm_baby_is_read_at_her_corrected_age_and_the_answer_says_so():
     """Born at 32 weeks, 1,7 kg; 5,2 kg at 134 days. At her calendar age both
     read "<3", for a baby growing as she should. At her corrected age (78 days)
-    she is on the 34th line, and the line says which age that is."""
+    she is at P30, and the line says which age that is."""
     weights = [Note("weight", 1.7, "kg", BIRTH, "al nacer", timed=False),
                Note("weight", 5.2, "kg", _at(0, 10), "x")]
     preterm = ProfileFacts(None, "Lucía", date(2026, 7, 10), "F", 4, gestational_weeks=32)
 
     corrected = summarize("weight", weights, days=None, now=NOW, locale="es", facts=preterm)
     assert corrected.text.splitlines()[-1] == (
-        "Percentil OMS, a su edad corregida (nació en la semana 32): 34 hoy.")
+        "Percentil OMS: 30 hoy (edad corregida). Nació en la semana 32.")
     # Her birth weight has no WHO percentile: the standards start at term.
     assert "<3" not in corrected.text and "10/07," not in corrected.text.splitlines()[-1]
 
@@ -408,7 +461,25 @@ def test_a_preterm_baby_is_read_at_her_corrected_age_and_the_answer_says_so():
 
     english = summarize("weight", weights, days=None, now=NOW, locale="en", facts=preterm)
     assert english.text.splitlines()[-1] == (
-        "WHO percentile, at the corrected age (born at 32 weeks): 34 today.")
+        "WHO percentile: 30 today (corrected age). Born at 32 weeks.")
+
+
+@pytest.mark.parametrize("locale, mark, born_at", [
+    ("es", " (edad corregida)", "Nació en la semana 32."),
+    ("en", " (corrected age)", "Born at 32 weeks."),
+    ("fr", " (âge corrigé)", "Naissance à 32 semaines d’aménorrhée.")])
+def test_the_corrected_age_is_said_of_each_percentile_and_not_of_the_line(locale, mark, born_at):
+    """She turned two in between: the first weight is read at her corrected age and
+    the last one by her calendar, and one opening said "corrected" of both."""
+    born = NOW.date() - timedelta(days=740)
+    preterm = ProfileFacts(None, "Lucía", born, "F", 24, gestational_weeks=32)
+    weights = [Note("weight", 10.4, "kg", NOW - timedelta(days=60), "x", timed=False),
+               Note("weight", 11.2, "kg", NOW, "x", timed=False)]
+    reading = summarize("weight", weights, days=None, now=NOW, locale=locale, facts=preterm)
+    line = reading.text.splitlines()[-1]
+    then, now = line.split(", ")
+    assert then.endswith(mark) and mark not in now
+    assert line.count(mark) == 1 and line.endswith(born_at)
 
 
 def test_born_at_term_the_weeks_change_nothing():
@@ -610,6 +681,40 @@ async def test_a_report_filed_under_no_child_is_on_no_childs_curve():
 
 
 @pg
+async def test_an_only_childs_reports_filed_under_nobody_stay_on_her_curve():
+    """With one child there is nobody else they can be about. The rule above took
+    them from her too, and the Apple Health import of a mother of one lost its
+    curve. "Mi perfil", her own row, is not a child. A sibling since deleted is:
+    the rows of nobody can be his."""
+    from adelia.db import AsyncSessionLocal
+    from adelia.models import Profile
+    from adelia.services.scope import Scope
+    from tests.db_helpers import make_user
+
+    user_id = await make_user()
+    nora = await _child(user_id, "Nora")
+    async with AsyncSessionLocal() as session:
+        session.add(Profile(user_id=user_id, display_name="Mi perfil", relationship="self"))
+        await session.commit()
+    await _report_weight(user_id, None, "Peso", 5.1, "kg", date(2026, 10, 1))
+    await _note(user_id, nora.id, "weight", 6.2, "kg", _at(3, 10))
+    facts = ProfileFacts(nora.id, "Nora", nora.date_of_birth, "F", None)
+
+    async def points():
+        (reading,) = await diary.read_notes(Scope(user_id, nora.id), NotesAsk(("weight",)),
+                                            now=NOW, locale="es", facts=facts)
+        return [p["value"] for p in reading.card["payload"]["points"]] if reading.card else None
+
+    assert await points() == [5.1, 6.2]
+    adel = await _child(user_id, "Adel", dob=date(2025, 1, 15), default=False)
+    assert await points() is None
+    async with AsyncSessionLocal() as session:
+        (await session.get(Profile, adel.id)).deleted_at = NOW
+        await session.commit()
+    assert await points() is None
+
+
+@pg
 async def test_the_same_weight_in_three_reports_is_one_point():
     """The discharge report, the first check-up and the health booklet all say
     3,2 kg at birth. Reports were deduplicated against her notes and not against
@@ -650,6 +755,25 @@ async def test_a_report_weight_from_before_she_was_born_is_left_out():
                                         now=NOW, locale="es", facts=facts)
     assert "2,9 kg" not in reading.text and "Desde el 10/07" in reading.text
     assert [p["value"] for p in reading.card["payload"]["points"]] == [3.2, 6.2]
+
+
+@pg
+async def test_a_report_weight_under_a_kilo_and_a_half_is_hers_only_near_birth():
+    """«Peso: 0,9 kg» in a report of a three-month-old is a placenta, a lump or a
+    bad read of the page; in the neonatal unit it is her (review of 2026-12-15)."""
+    from adelia.services.scope import Scope
+    from tests.db_helpers import make_user
+
+    user_id = await make_user()
+    lucia = await _child(user_id, "Lucía")
+    facts = ProfileFacts(lucia.id, "Lucía", lucia.date_of_birth, "F", 4)
+    await _report_weight(user_id, lucia.id, "Peso al nacer", 1200, "g", date(2026, 10, 1))
+    await _report_weight(user_id, lucia.id, "Peso", 1.35, "kg", date(2026, 7, 25))
+    await _report_weight(user_id, lucia.id, "Peso", 0.9, "kg", date(2026, 10, 1))
+
+    (reading,) = await diary.read_notes(Scope(user_id, lucia.id), NotesAsk(("weight",)),
+                                        now=NOW, locale="es", facts=facts)
+    assert [p["value"] for p in reading.card["payload"]["points"]] == [1.2, 1.35]
 
 
 @pg
