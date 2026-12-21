@@ -2,7 +2,7 @@
 
 import { Link, usePathname } from "@/lib/navigation";
 import { useTranslations } from "next-intl";
-import { FolderOpen, MessageCircleQuestion, PencilLine } from "lucide-react";
+import { FolderOpen, MessageCircleQuestion, PencilLine, Sprout } from "lucide-react";
 
 // The menu in the top bar, from md up; the phone has the same three as tabs
 // (MobileBottomNav), since this bar has no room there.
@@ -15,7 +15,8 @@ import { FolderOpen, MessageCircleQuestion, PencilLine } from "lucide-react";
 // (components/agent/panel-more.tsx); the reference lookups (genomics, trials,
 // drugs, codes) are switched off: their pages are intact and nothing links to
 // them. With three there is room for the words at every width, so no entry is
-// a guess any more.
+// a guess any more. A fourth since 2026-12-21, "Día a día"
+// (docs/specs/DIA_A_DIA.md), and the words still fit from md up.
 export function DashboardSectionNav() {
   const pathname = usePathname();
   const t = useTranslations("dashboard");
@@ -23,6 +24,7 @@ export function DashboardSectionNav() {
     { href: "/dashboard", icon: PencilLine, label: t("navSave"), exact: true },
     { href: "/dashboard/overview", icon: FolderOpen, label: t("navHistory") },
     { href: "/dashboard/preguntar", icon: MessageCircleQuestion, label: t("navAsk") },
+    { href: "/dashboard/dia-a-dia", icon: Sprout, label: t("navDaily") },
   ];
 
   return (
@@ -46,7 +48,10 @@ export function DashboardSectionNav() {
                   : "flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-ink-soft transition-colors group-hover/sec:bg-primary-tint group-hover/sec:text-primary-text-hover"
               }
             >
-              <it.icon className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+              {/* With four entries the icons do not fit a 768 px tablet beside
+                  the words (34 px over, e2e/usability-findings, 2026-12-21):
+                  below lg the word alone, which is what says where it goes. */}
+              <it.icon className="hidden h-4 w-4 shrink-0 lg:block" strokeWidth={2} aria-hidden />
               <span className="text-sm font-medium">{it.label}</span>
             </span>
           </Link>

@@ -42,6 +42,7 @@ export const analyticsSummary = api.analyticsSummary;
 export const onboarding = api.onboarding;
 export const today = api.today;
 export const history = api.history;
+export const daily = api.daily;
 export const agentThread = api.agentThread;
 export const claimGuest = api.claimGuest;
 export const adoptGuest = api.adoptGuest;

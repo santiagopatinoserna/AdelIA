@@ -16,6 +16,7 @@ import {
   FolderOpen,
   MessageCircleQuestion,
   PencilLine,
+  Sprout,
   CornerDownLeft,
   type LucideIcon,
 } from "lucide-react";
@@ -55,6 +56,7 @@ export function CommandPalette() {
       { id: "briefings", label: "Briefings", desc: tc("descBriefings"), group: "visit", icon: ClipboardList, href: "/dashboard/briefings" },
       { id: "save", label: t("dashboard.navSave"), desc: tc("descSave"), group: "manage", icon: PencilLine, href: "/dashboard" },
       { id: "history", label: t("dashboard.navHistory"), desc: tc("descHistory"), group: "manage", icon: FolderOpen, href: "/dashboard/overview" },
+      { id: "daily", label: t("dashboard.navDaily"), desc: tc("descDaily"), group: "manage", icon: Sprout, href: "/dashboard/dia-a-dia" },
       { id: "ingestion", label: t("dashboard.navImport"), desc: tc("descIngestion"), group: "manage", icon: Download, href: "/dashboard/ingestion" },
       { id: "settings", label: t("settings.title"), desc: tc("descSettings"), group: "manage", icon: Settings, href: "/dashboard/settings" },
     ],

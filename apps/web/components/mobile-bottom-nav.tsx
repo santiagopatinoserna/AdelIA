@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
-import { FolderOpen, MessageCircleQuestion, PencilLine } from "lucide-react";
+import { FolderOpen, MessageCircleQuestion, PencilLine, Sprout } from "lucide-react";
 
 import { Link, usePathname } from "@/lib/navigation";
 import { useRecordingGuard } from "@/lib/recording-guard";
@@ -31,6 +31,10 @@ function isTextField(el: Element | null): boolean {
 // "Subir" is the clip, "Consulta" is the record button above the greeting.
 // "Ajustes" is the gear of the top bar. Everything else is under the "Más"
 // of the Guardar screen (components/agent/panel-more.tsx).
+//
+// A fourth since 2026-12-21, "Día a día" (docs/specs/DIA_A_DIA.md): it is not
+// another door to one of the three but a fourth thing AdelIA does, and a page
+// she is meant to open every day needs to be under her thumb.
 export function MobileBottomNav() {
   const pathname = usePathname();
   const t = useTranslations("dashboard");
@@ -87,6 +91,7 @@ export function MobileBottomNav() {
     { href: "/dashboard", icon: PencilLine, label: t("navSave"), exact: true },
     { href: "/dashboard/overview", icon: FolderOpen, label: t("navHistory") },
     { href: "/dashboard/preguntar", icon: MessageCircleQuestion, label: t("navAsk") },
+    { href: "/dashboard/dia-a-dia", icon: Sprout, label: t("navDaily") },
   ];
 
   return (

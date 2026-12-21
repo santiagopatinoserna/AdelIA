@@ -15,16 +15,21 @@ import type { Profile } from "@/lib/enrichment-types";
 // is dropped by the navigation; in the address, so the page shows that child
 // even if storing failed. A page load, not a soft navigation: see the months
 // row below it.
+//
+// `path` is the page the pills reload: Historial unless said, and Día a día
+// (2026-12-21), which is drawn for one child the same way.
 export function HistoryChildren({
   profiles,
   current,
   locale,
   label,
+  path = "overview",
 }: {
   profiles: Pick<Profile, "id" | "display_name">[];
   current: string | null;
   locale: string;
   label: string;
+  path?: "overview" | "dia-a-dia";
 }) {
   return (
     <nav
@@ -32,7 +37,7 @@ export function HistoryChildren({
       className="-mx-5 mt-4 flex gap-2 overflow-x-auto px-5 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 [&::-webkit-scrollbar]:hidden"
     >
       {profiles.map((p) => {
-        const href = `/${locale}/dashboard/overview?profile=${p.id}`;
+        const href = `/${locale}/dashboard/${path}?profile=${p.id}`;
         return (
           <a
             key={p.id}

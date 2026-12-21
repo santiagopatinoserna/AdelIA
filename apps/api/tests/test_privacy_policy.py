@@ -137,12 +137,13 @@ def test_the_policy_date_moves_with_the_policy(locale):
     # screen started to ask what she measured at birth and the weeks of the
     # pregnancy (services/birth.py), and the panel's microphone to send her
     # voice to the transcriber (POST /agent/dictation). On 2026-12-15 the policy
-    # named the one microphone that is still the browser's, the public demo's. A
-    # policy that changes under an older "last updated" date is itself a
-    # misstatement.
+    # named the one microphone that is still the browser's, the public demo's.
+    # On 2026-12-21 the notes of her days gained what her child does now, ticked
+    # on Día a día (services/daily). A policy that changes under an older "last
+    # updated" date is itself a misstatement.
     updated = _catalog(locale)["privacy"]["updated"]
-    assert re.search(r"\b15\b", updated) and "2026" in updated and UPDATED_MONTH[locale] in updated, (
-        f"privacy.updated ({locale}) does not carry the 2026-12-15 change: {updated}"
+    assert re.search(r"\b21\b", updated) and "2026" in updated and UPDATED_MONTH[locale] in updated, (
+        f"privacy.updated ({locale}) does not carry the 2026-12-21 change: {updated}"
     )
 
 
@@ -161,6 +162,10 @@ DAILY_NOTES = {
     "fr": "ce que tu notes de ses journées",
 }
 
+#: What she ticks on Día a día, as the policy names it among those notes.
+MILESTONES_TICKED = {"es": "lo que ya hace", "en": "what they do now",
+                     "fr": "ce qu’il sait faire"}
+
 #: Where the profile's own list starts in `privacy.whatBody`.
 PROFILE_OPENING = {"es": "los perfiles de tus bebés", "en": "your baby's profiles",
                    "fr": "les profils de tes bébés"}
@@ -177,6 +182,10 @@ def test_the_policy_lists_what_is_asked_at_birth_and_the_notes_of_her_days(local
     for phrase in AT_BIRTH[locale]:
         assert phrase in profile, (locale, phrase)
     assert DAILY_NOTES[locale] in what, locale
+    # And, since Día a día (2026-12-21), what she ticks that her child does:
+    # named with the other notes, inside their parenthesis.
+    notes = what[what.index("(", what.index(DAILY_NOTES[locale])):]
+    assert MILESTONES_TICKED[locale] in notes[: notes.index(")")], locale
 
 
 @pytest.mark.parametrize("locale", LOCALES)

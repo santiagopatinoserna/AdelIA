@@ -103,6 +103,29 @@ export type HistoryDTO = {
   has_documents: boolean;
 };
 
+/** One line of a list on Día a día: something most children do by an age. */
+export type DailyMilestone = {
+  id: string;
+  area: "social" | "language" | "cognitive" | "movement";
+  text: string;
+  done: boolean;
+};
+/** A list: `at` is "a los 4 meses"; `note` comes with the one she has reached. */
+export type DailyStage = { months: number; at: string; items: DailyMilestone[]; note: string | null };
+/** Día a día for one child today (GET /daily). `reason` says why there is no
+ * list: no birth date, or a child past the ages the lists cover. */
+export type DailyDTO = {
+  profile_id: string;
+  name: string | null;
+  age: { text: string; months: number; corrected: string | null } | null;
+  reason: "no_birth_date" | "beyond" | null;
+  idea: { id: string; text: string } | null;
+  reached: DailyStage | null;
+  coming: DailyStage | null;
+  disclaimer: string | null;
+  source: { name: string; url: string } | null;
+};
+
 export type Fetcher = (path: string, init?: RequestInit) => Promise<Response>;
 
 /** Whether the baby screen still has to be shown (audit 4.3). */
@@ -226,6 +249,27 @@ export function makeApi(fetcher: Fetcher) {
       const res = await fetcher(`/history?${q}`);
       if (!res.ok) throw new Error(`history: ${res.status}`);
       return res.json();
+    },
+
+    /** Día a día for one child; null when the id is not a child of hers (404),
+     * or the account has no child yet. */
+    async daily(locale: string, profileId?: string): Promise<DailyDTO | null> {
+      const q = new URLSearchParams({ locale });
+      if (profileId) q.set("profile_id", profileId);
+      const res = await fetcher(`/daily?${q}`);
+      if (res.status === 404) return null;
+      if (!res.ok) throw new Error(`daily: ${res.status}`);
+      return res.json();
+    },
+
+    /** Tick or untick one line of a list for one child (POST /daily/milestones). */
+    async tickMilestone(profileId: string, id: string, done: boolean, locale: string): Promise<void> {
+      const res = await fetcher("/daily/milestones", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ profile_id: profileId, id, done, locale }),
+      });
+      if (!res.ok) throw new Error(`tickMilestone: ${res.status}`);
     },
 
     /** The agent conversation she is in, or null (GET /agent/thread). */

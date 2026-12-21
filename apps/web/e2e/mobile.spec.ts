@@ -85,9 +85,10 @@ test("mobile: dashboard fits and core nav is reachable", async ({ browser }) => 
   expect(w.scrollWidth, "page overflows horizontally on 375px").toBe(w.clientWidth);
 
   // The tab bar is the menu on the phone: three tabs, and each one arrives
-  // (2026-12-15; it had five, "Consulta" among them).
+  // (2026-12-15; it had five, "Consulta" among them). Four since Día a día
+  // (2026-12-21, docs/specs/DIA_A_DIA.md).
   const tabs = page.getByRole("navigation", { name: "Secciones" });
-  await expect(tabs.getByRole("link")).toHaveText(["Guardar", "Historial", "Preguntar"]);
+  await expect(tabs.getByRole("link")).toHaveText(["Guardar", "Historial", "Preguntar", "Día a día"]);
   await tabs.getByRole("link", { name: "Preguntar" }).click();
   await expect(page).toHaveURL(/\/dashboard\/preguntar$/);
   await expect(tabs.getByRole("link", { name: "Preguntar" })).toHaveAttribute("aria-current", "page");
