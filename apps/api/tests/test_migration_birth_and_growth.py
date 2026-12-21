@@ -24,6 +24,12 @@ from tests.test_migration_usage_counters import _alembic_words
 
 REVISION = "0030_birth_and_growth"
 PREVIOUS = "0029_observation_timed"
+#: What this revision allows. The model's lists were read here until 0032 added
+#: `milestone` and `daily` to them: those are refused at this revision, and
+#: tests/test_migration_milestones.py is where they are let in.
+LATER_KINDS, LATER_SOURCES = {"milestone"}, {"daily"}
+KINDS = tuple(k for k in OBSERVATION_KINDS if k not in LATER_KINDS)
+SOURCES = tuple(s for s in OBSERVATION_SOURCES if s not in LATER_SOURCES)
 
 
 def test_this_revision_is_on_the_single_chain_and_follows_the_timed_notes():
@@ -81,10 +87,13 @@ async def test_upgrade_downgrade_upgrade_round_trip():
         conn = await _connect(database)
         try:
             # Every kind and source the model lists, and nothing outside them.
-            for kind in OBSERVATION_KINDS:
+            for kind in KINDS:
                 await _note(conn, user_id, kind, "agent")
-            for source in OBSERVATION_SOURCES:
+            for source in SOURCES:
                 await _note(conn, user_id, "weight", source)
+            for kind, source in (("milestone", "agent"), ("weight", "daily")):
+                with pytest.raises(asyncpg.CheckViolationError):
+                    await _note(conn, user_id, kind, source)
             with pytest.raises(asyncpg.CheckViolationError):
                 await _note(conn, user_id, "height", "agent")
             with pytest.raises(asyncpg.CheckViolationError):

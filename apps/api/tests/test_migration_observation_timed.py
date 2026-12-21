@@ -19,6 +19,9 @@ from tests.test_migration_usage_counters import _alembic_words
 
 REVISION = "0029_observation_timed"
 PREVIOUS = "0028_ui_dismissals"
+#: Columns the model gained after this revision: `code` came with 0032, and
+#: tests/test_migration_milestones.py is where the table is compared whole.
+LATER_COLUMNS = {"code"}
 
 
 def test_this_revision_is_on_the_single_chain_and_follows_the_dismissals():
@@ -72,7 +75,8 @@ async def test_upgrade_downgrade_upgrade_round_trip():
         _alembic(database, "upgrade", REVISION)
         up = await _shape(database)
         assert up["version"] == REVISION
-        assert set(up["columns"]) == {c.name for c in Observation.__table__.columns}
+        assert set(up["columns"]) == (
+            {c.name for c in Observation.__table__.columns} - LATER_COLUMNS)
         assert up["columns"]["timed"] == ("NO", "true")
         conn = await _connect(database)
         try:

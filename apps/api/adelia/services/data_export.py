@@ -328,6 +328,9 @@ async def build_export(db: AsyncSession, user_id: uuid.UUID) -> dict[str, Any]:
                     # False: she named the day, not the hour (stored at midday).
                     "timed": o.timed,
                     "source": o.source,
+                    # A line ticked on Día a día: the milestone's id in CDC's
+                    # lists (services/daily). None for what she wrote herself.
+                    "code": o.code,
                     "created_at": _iso(o.created_at),
                 }
                 for o in observations

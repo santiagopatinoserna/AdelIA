@@ -54,6 +54,12 @@ logger = logging.getLogger(__name__)
 #: The write tool the confirmation card carries (agent canvas -> card_action).
 RECORD_TOOL = "registrar_observacion"
 
+#: The kinds a line she writes can become. `milestone` is not one: it is ticked
+#: on the Día a día page against a list (services/daily), with the line's id.
+#: Offering it to the model would change a prompt nobody has measured since,
+#: and «ya gatea» written here stays the note it was before.
+WRITTEN_KINDS = tuple(kind for kind in OBSERVATION_KINDS if kind != "milestone")
+
 #: (kind, unit) -> plausible range. A value outside it is not stored as that
 #: kind: a typo, a misread unit or a model that invented a number.
 RANGES: dict[tuple[str, str], tuple[float, float]] = {
@@ -790,13 +796,13 @@ async def extract_by_model(
     provider: str | None = None, born: date | None = None, weeks: int | None = None,
 ) -> RecordDraft | None:
     units = sorted({u for (_, u) in RANGES})
-    system = _MODEL_PROMPT.format(kinds=", ".join(OBSERVATION_KINDS), units=", ".join(units))
+    system = _MODEL_PROMPT.format(kinds=", ".join(WRITTEN_KINDS), units=", ".join(units))
     raw = await complete_json(system, f"[{locale}] {message.strip()}", provider=provider)
     try:
         data = _ModelRecord.model_validate(json.loads(raw.strip().strip("`")))
     except (ValueError, ValidationError, TypeError):
         return None
-    if data.kind not in OBSERVATION_KINDS:
+    if data.kind not in WRITTEN_KINDS:
         return None
     n = normalize(message)
     if data.kind == "weight" and _CHANGED_ANYWHERE.search(n):
@@ -872,16 +878,17 @@ _KIND_LABEL = {
            "stool": "Deposiciones", "nappy": "Pañales mojados", "weight": "Peso",
            "length": "Talla", "head": "Perímetro craneal",
            "symptom": "Síntoma", "medication": "Medicación", "vaccine": "Vacuna",
-           "note": "Nota"},
+           "note": "Nota", "milestone": "Ya lo hace"},
     "en": {"temperature": "Temperature", "feed": "Feed", "sleep": "Sleep", "stool": "Stools",
            "nappy": "Wet nappies", "weight": "Weight", "length": "Length",
            "head": "Head circumference", "symptom": "Symptom",
-           "medication": "Medicine", "vaccine": "Vaccine", "note": "Note"},
+           "medication": "Medicine", "vaccine": "Vaccine", "note": "Note",
+           "milestone": "Does it now"},
     "fr": {"temperature": "Température", "feed": "Repas", "sleep": "Sommeil",
            "stool": "Selles", "nappy": "Couches mouillées", "weight": "Poids",
            "length": "Taille", "head": "Périmètre crânien",
            "symptom": "Symptôme", "medication": "Médicament", "vaccine": "Vaccin",
-           "note": "Note"},
+           "note": "Note", "milestone": "Sait le faire"},
 }
 _UNIT_WORD = {
     "es": {"count": "", "spoon": "cucharadas", "h_awake": "h despierto"},
@@ -1100,7 +1107,7 @@ def validate_args(args: dict, *, now: datetime, born: date | None = None,
         return None
     kind, value, unit = args.get("kind"), args.get("value"), args.get("unit")
     text, at_raw, timed = args.get("text"), args.get("observed_at"), args.get("timed", True)
-    if kind not in OBSERVATION_KINDS or not isinstance(timed, bool):
+    if kind not in WRITTEN_KINDS or not isinstance(timed, bool):
         return None
     if not isinstance(text, str) or not text.strip() or len(text) > MAX_TEXT:
         return None

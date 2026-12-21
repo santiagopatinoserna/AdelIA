@@ -468,16 +468,18 @@ class Profile(Base):
 
 
 
-#: Kinds and sources of `observations` (migrations 0023 and 0030). The CHECK
+#: Kinds and sources of `observations` (migrations 0023, 0030 and 0032). The CHECK
 #: constraints there and these tuples must match; services/observations
 #: re-exports them. `length` and `head` (cm) came with 0030, and so did the
 #: source `profile`: what she filled in on her child's sign-up form (the
-#: measurements at birth), stored as notes of the day she was born.
+#: measurements at birth), stored as notes of the day she was born. `milestone`
+#: and the source `daily` came with 0032: something the child does now, ticked
+#: on the Día a día page (services/daily).
 OBSERVATION_KINDS = (
     "temperature", "feed", "sleep", "stool", "nappy", "weight", "length", "head",
-    "symptom", "medication", "vaccine", "note",
+    "symptom", "medication", "vaccine", "note", "milestone",
 )
-OBSERVATION_SOURCES = ("agent", "chat", "telegram", "profile")
+OBSERVATION_SOURCES = ("agent", "chat", "telegram", "profile", "daily")
 
 
 class Observation(Base):
@@ -500,6 +502,10 @@ class Observation(Base):
     #: day alone). Migration 0029. (`text` here is the column above, hence true().)
     timed = Column(Boolean, nullable=False, server_default=expression.true())
     source = Column(String(16), nullable=False)
+    #: Which entry of a list this note ticks: the id of a milestone in
+    #: agent/data/milestones_cdc.json («4.smiles_attention»). NULL for
+    #: everything she writes in her own words. One per child (0032).
+    code = Column(String(48))
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
     __table_args__ = (
@@ -512,6 +518,9 @@ class Observation(Base):
             name="ck_observations_source",
         ),
         Index("ix_observations_profile_kind_time", "profile_id", "kind", "observed_at"),
+        Index("uq_observations_profile_code", "profile_id", "code", unique=True,
+              # `text` here is the column above, as with `timed`.
+              postgresql_where=expression.text("code IS NOT NULL")),
     )
 
 # M6 ShareLink already defined at line 145 — uses existing schema from migration 0001:

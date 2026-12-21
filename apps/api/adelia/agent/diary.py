@@ -67,7 +67,7 @@ KINDS = (*OBSERVATION_KINDS, ALL)
 DEFAULT_DAYS: dict[str, int | None] = {
     "temperature": 3, "feed": 7, "sleep": 7, "stool": 7, "nappy": 7, "medication": 7,
     "symptom": 14, "note": 14, "vaccine": None, "weight": None, "length": None,
-    "head": None, ALL: 1,
+    "head": None, "milestone": None, ALL: 1,
 }
 MAX_DAYS = 366
 #: Lines of one list: a week, short enough to read with a baby in one arm.
@@ -481,16 +481,17 @@ _TITLE = {
            "stool": "Deposiciones", "nappy": "Pañales mojados", "weight": "Peso",
            "length": "Talla", "head": "Perímetro craneal",
            "medication": "Medicación", "symptom": "Síntomas", "vaccine": "Vacunas",
-           "note": "Notas", ALL: "Lo anotado"},
+           "note": "Notas", "milestone": "Lo que ya hace", ALL: "Lo anotado"},
     "en": {"feed": "Feeds", "sleep": "Sleep", "temperature": "Temperature", "stool": "Stools",
            "nappy": "Wet nappies", "weight": "Weight", "length": "Length",
            "head": "Head circumference", "medication": "Medicines",
-           "symptom": "Symptoms", "vaccine": "Vaccines", "note": "Notes", ALL: "What you noted"},
+           "symptom": "Symptoms", "vaccine": "Vaccines", "note": "Notes",
+           "milestone": "What they do now", ALL: "What you noted"},
     "fr": {"feed": "Repas", "sleep": "Sommeil", "temperature": "Température", "stool": "Selles",
            "nappy": "Couches mouillées", "weight": "Poids", "length": "Taille",
            "head": "Périmètre crânien", "medication": "Médicaments",
            "symptom": "Symptômes", "vaccine": "Vaccins", "note": "Notes",
-           ALL: "Ce que tu as noté"},
+           "milestone": "Ce qu’il sait faire", ALL: "Ce que tu as noté"},
 }
 _TODAY_WORD = {"es": "hoy", "en": "today", "fr": "aujourd’hui"}
 _YESTERDAY_WORD = {"es": "ayer", "en": "yesterday", "fr": "hier"}
@@ -523,7 +524,7 @@ _QUOTES = {"es": ("«", "»"), "en": ("“", "”"), "fr": ("«\u00a0", "\u00a0�
 #: Characters that would turn her own words into Markdown (a link, an image).
 _MARKDOWN = re.compile(r"([\\`*_\[\]()#<>!|~])")
 #: Kinds whose meaning is in her words, not in the number.
-_TOLD_IN_WORDS = {"medication", "symptom", "vaccine", "note"}
+_TOLD_IN_WORDS = {"medication", "symptom", "vaccine", "note", "milestone"}
 
 
 def _lang(locale: str) -> str:
