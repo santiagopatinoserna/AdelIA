@@ -20,6 +20,7 @@ from adelia.routers import (
     briefings,
     chat,
     consent,
+    daily,
     demo,
     documents,
     enrichment,
@@ -392,6 +393,7 @@ app.include_router(billing.router)
 app.include_router(agent.router)
 app.include_router(today.router)
 app.include_router(history.router)
+app.include_router(daily.router)
 # Public, unauthenticated, and deliberately last so the list reads as
 # "everything above needs a session; these do not" (audit 4.6, 4.8). The
 # analytics reads are admin-only, but its writes are public like the funnel's.

@@ -114,6 +114,9 @@ FREE_ROUTES = [
     ("documents-original", "GET", "/documents/00000000-0000-0000-0000-000000000000/file"),
     # Historial: what she noted and filed, month by month (2026-11-25).
     ("history", "GET", "/history"),
+    # Día a día: public lists and her own ticks, no model (2026-12-21). Without
+    # a child it answers 404, which is not the paywall's 402.
+    ("daily", "GET", "/daily"),
 ]
 
 
