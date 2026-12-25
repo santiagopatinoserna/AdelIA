@@ -1208,7 +1208,9 @@
     "titleWithName": "Day by day with {name}",
     "childrenLabel": "Whose it is",
     "ideaTitle": "For today",
-    "tickHint": "Tick what they already do and I will note it in their history.",
+    "tickHint": "What you tick is noted in their history.",
+    "newsLabel": "Today",
+    "left": "{count, plural, =0 {All ticked} =1 {1 to look at} other {# to look at}}",
     "reachedTitle": "What most children do {at}",
     "comingTitle": "Coming next: {at}",
     "areas": {

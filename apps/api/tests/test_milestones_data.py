@@ -46,22 +46,40 @@ def test_every_line_has_its_three_languages_and_a_unique_id():
     assert len(set(ids)) == len(ids) == 260
     for entry in entries:
         assert len(entry["id"]) <= 48, entry["id"]  # observations.code
-        for lang in ("es", "en", "fr"):
+        for lang in ("es", "es_cdc", "en", "fr"):
             assert entry[lang].strip() and "<" not in entry[lang], (entry["id"], lang)
     assert {m["area"] for a in daily.catalogue() for m in a["milestones"]} == AREAS
 
 
-def test_the_sentences_are_cdcs_own_words():
+def test_english_is_cdcs_own_words_and_spanish_is_written_for_parents_here():
     assert daily.milestone_text("4.smiles_attention", "en") == (
         "Smiles on his own to get your attention")
+    # What the page shows in Spanish is AdelIA's adaptation; CDC's own sentence
+    # is kept beside it, so the two can be read against each other.
     assert daily.milestone_text("4.smiles_attention", "es") == (
-        "Sonríe solito para llamar su atención")
-    assert daily.milestone_text("18.walks_without", "es") == (
-        "Camina sin agarrarse de alguien o a algo")
+        "Sonríe él solo para llamar tu atención")
+    assert daily.milestone_text("18.walks_without", "es") == "Anda sin agarrarse a nadie ni a nada"
+    cdc = {m["id"]: m["es_cdc"] for a in daily.catalogue() for m in a["milestones"]}
+    assert cdc["4.smiles_attention"] == "Sonríe solito para llamar su atención"
+    assert cdc["18.walks_without"] == "Camina sin agarrarse de alguien o a algo"
     # An unknown locale reads Spanish, as everywhere else; an unknown id, nothing.
     assert daily.milestone_text("4.smiles_attention", "de") == (
-        "Sonríe solito para llamar su atención")
+        "Sonríe él solo para llamar tu atención")
     assert daily.milestone_text("4.no_such_line", "es") is None
+
+
+def test_spanish_speaks_to_a_parent_in_spain_as_tu():
+    """«Usted», «su bebé» and the words of the Americas are CDC's Spanish, right
+    there and odd here (Santiago, 2026-12-21: written for parents)."""
+    spanish = {e["id"]: e["es"] for a in daily.catalogue() for e in (*a["milestones"], *a["tips"])}
+
+    for entry_id, text in spanish.items():
+        assert not re.search(
+            r"\busted(es)?\b|\bsu (bebé|hijo|niño)\b|\b[Vv]oltea|\bpiso\b|\bjala|\balzan?\b|"
+            r"\bcarrito de juguete\b|—", text), (entry_id, text)
+    # Same lines as CDC's Spanish, one for one.
+    assert set(spanish) == {e["id"] for a in daily.catalogue()
+                            for e in (*a["milestones"], *a["tips"])}
 
 
 def test_french_is_addressed_as_tu_and_typeset():
@@ -79,7 +97,7 @@ def test_no_idea_shown_carries_a_us_phone_number_or_ounces():
 
     assert daily.SKIPPED_IDEAS <= {t["id"] for a in daily.catalogue() for t in a["tips"]}
     for idea in shown:
-        both = f"{idea['en']} {idea['es']}"
+        both = f"{idea['en']} {idea['es_cdc']} {idea['es']}"
         assert not re.search(r"\d{3}-\d{3}-\d{4}|\bounces?\b|\bonzas?\b", both), idea["id"]
     # Every age still has plenty to rotate through.
     for age in daily.catalogue():

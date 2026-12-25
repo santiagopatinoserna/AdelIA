@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Lightbulb, PencilLine } from "lucide-react";
+import { CalendarDays, Lightbulb, PencilLine } from "lucide-react";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 
@@ -28,9 +28,13 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // children do by the age she has reached, to tick, and what comes next.
 //
 // The API picks every line in code from CDC's lists (GET /daily); nothing on
-// this page is written by a model, and nothing on it says whether her child is
+// this page is written by a model, and nothing on it says whether the child is
 // doing well. The child is the one in the address or the account's default,
 // as in Historial, and the pills are Historial's.
+//
+// Written for a mother or a father alike (Santiago, 2026-12-21): no word on
+// it says who is reading. Its door is under "Más" on Guardar and in the
+// palette; the menu stays Guardar, Historial and Preguntar.
 export default async function DailyPage({
   params,
   searchParams,
@@ -59,11 +63,14 @@ export default async function DailyPage({
   const byAge = [...profiles].sort((a, b) => a.created_at.localeCompare(b.created_at));
   return (
     <main className="mx-auto max-w-2xl px-5 py-8 sm:px-6 sm:py-10">
-      <h1 className="min-w-0 text-title text-ink">
-        {day.name ? t("titleWithName", { name: day.name }) : t("title")}
+      {/* Whose day it is, large: the first thing a parent looks for. The age
+          right under it is the only number on the page. */}
+      <p className="text-sm font-medium text-ink-soft">{t("title")}</p>
+      <h1 className="mt-0.5 min-w-0 text-balance font-display text-3xl leading-tight text-ink">
+        {day.name ?? t("title")}
       </h1>
       {day.age && (
-        <p data-testid="daily-age" className="mt-1 text-base text-ink-soft">
+        <p data-testid="daily-age" className="mt-1 text-lg text-ink">
           {day.age.text}
         </p>
       )}
@@ -89,31 +96,46 @@ export default async function DailyPage({
       )}
       {day.reason === "beyond" && <p className="mt-6 text-base text-ink">{t("beyond")}</p>}
 
+      {/* What is new today, in dates: a month turned, a list reached, how far
+          the next one is. Nothing when nothing is. */}
+      {day.news.length > 0 && (
+        <ul data-testid="daily-news" aria-label={t("newsLabel")} className="mt-4 flex flex-col gap-1">
+          {day.news.map((line) => (
+            <li key={line} className="flex items-start gap-2 text-base text-ink-soft">
+              <CalendarDays className="mt-0.5 h-5 w-5 shrink-0" strokeWidth={1.9} aria-hidden />
+              {line}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {/* Today's one thing to do, and the one thing above the fold that asks
+          for nothing: read it, try it, close the app. */}
       {day.idea && (
         <section
           aria-labelledby="daily-idea-title"
           data-testid="daily-idea"
           data-idea={day.idea.id}
-          className="ad-card mt-6 p-4"
+          className="ad-card mt-6 p-5"
         >
-          <h2 id="daily-idea-title" className="flex items-center gap-2 font-sans text-base font-semibold text-ink">
-            <Lightbulb className="h-5 w-5 shrink-0 text-primary-text" strokeWidth={1.9} aria-hidden />
+          <h2 id="daily-idea-title" className="flex items-center gap-2 font-sans text-sm font-semibold uppercase tracking-wide text-primary-text">
+            <Lightbulb className="h-5 w-5 shrink-0" strokeWidth={1.9} aria-hidden />
             {t("ideaTitle")}
           </h2>
-          <p className="mt-2 text-base leading-relaxed text-ink">{day.idea.text}</p>
+          <p className="mt-2 text-lg leading-relaxed text-ink">{day.idea.text}</p>
         </section>
       )}
 
       {(day.reached || day.coming) && (
         <>
-          <p className="mt-6 text-sm text-ink-soft">{t("tickHint")}</p>
           <DailyChecklist
             profileId={day.profile_id}
             locale={locale}
             reached={day.reached}
             coming={day.coming}
           />
-          <p className="mt-8 text-base text-ink">
+          <p className="mt-3 text-sm text-ink-soft">{t("tickHint")}</p>
+          <p className="mt-6 text-base text-ink">
             {t("tellMore")}{" "}
             <Link href="/dashboard" className="inline-flex items-center gap-1 font-medium text-primary-text underline">
               <PencilLine className="h-4 w-4" strokeWidth={2} aria-hidden />

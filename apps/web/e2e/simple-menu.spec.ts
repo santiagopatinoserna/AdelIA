@@ -11,13 +11,11 @@ import { seedUserAndSessionCookie } from "./utils/session";
 
 // "Quitar antes de añadir" (docs/specs/ADELIA_SIMPLE.md, item 4 of the order
 // of work, 2026-12-15). The menu is the three things AdelIA does: Guardar,
-// Historial, Preguntar; and since 2026-12-21 a fourth, Día a día
-// (docs/specs/DIA_A_DIA.md), which is a fourth thing it does and not another
-// door to one of the three. The phone's tab bar had five tabs and the desktop
+// Historial, Preguntar. The phone's tab bar had five tabs and the desktop
 // header six sections, and the same destinations were repeated in a row of
 // pills on Historial, a link in the corner of the home, a button in the top
 // bar and the command palette. What this spec holds:
-//   * four entries, in this order, in the three languages, on the phone and
+//   * three entries, in this order, in the three languages, on the phone and
 //     on a wide screen, each one arriving and marked as the current one;
 //   * "Preguntar" answers from what she noted, with the trend, in one tap, and
 //     the conversation is still there when she goes back to "Guardar";
@@ -84,24 +82,23 @@ async function feed(userId: string, profileId: string, ml: number, daysAgo: numb
 
 for (const locale of ["es", "en", "fr"] as const) {
   const m = CATALOGS[locale];
-  const NAMES = [m.dashboard.navSave, m.dashboard.navHistory, m.dashboard.navAsk, m.dashboard.navDaily];
-  const PATHS = [`/${locale}/dashboard`, `/${locale}/dashboard/overview`, `/${locale}/dashboard/preguntar`,
-    `/${locale}/dashboard/dia-a-dia`];
+  const NAMES = [m.dashboard.navSave, m.dashboard.navHistory, m.dashboard.navAsk];
+  const PATHS = [`/${locale}/dashboard`, `/${locale}/dashboard/overview`, `/${locale}/dashboard/preguntar`];
 
   test(`${locale} phone: the tab bar is ${NAMES.join(", ")}, and each arrives`, async ({ browser }) => {
     const { context, page } = await openAs(browser, `tabs-${locale}`, PHONE);
     await page.goto(PATHS[0]);
     const tabs = page.getByRole("navigation", { name: m.dashboard.sectionsLabel }).getByRole("link");
     await expect(tabs).toHaveText(NAMES);
-    // An equal share of the bar each, 44 px tall or more, the words whole.
+    // A third of the bar each, 44 px tall or more, the words whole.
     for (const tab of await tabs.all()) {
       const box = (await tab.boundingBox())!;
-      expect(box.width).toBeGreaterThanOrEqual(390 / NAMES.length - 1);
+      expect(box.width).toBeGreaterThanOrEqual(390 / 3 - 1);
       expect(box.height).toBeGreaterThanOrEqual(44);
       const label = tab.locator("span");
       expect(await label.evaluate((el) => el.scrollWidth <= el.clientWidth), await tab.innerText()).toBe(true);
     }
-    for (const i of [3, 2, 1, 0]) {
+    for (const i of [2, 1, 0]) {
       await tabs.nth(i).click();
       await expect(page).toHaveURL(new RegExp(`${PATHS[i]}$`));
       await expect(tabs.nth(i)).toHaveAttribute("aria-current", "page");
@@ -120,7 +117,7 @@ for (const locale of ["es", "en", "fr"] as const) {
     await context.close();
   });
 
-  // The installed app's long press: the same entries, under the same names, and
+  // The installed app's long press: the same three, under the same names, and
   // each opens the screen its name says.
   test(`${locale} installed: the shortcuts are ${NAMES.join(", ")}`, async ({ browser }) => {
     const { context, page } = await openAs(browser, `shortcuts-${locale}`, PHONE);
@@ -148,12 +145,11 @@ test("fr: the first entry is Noter", () => {
   expect(fr.dashboard.navSave).toBe("Noter");
 });
 
-test("wide: the header is the same four, and the palette lists what the app links to", async ({ browser }) => {
+test("wide: the header is the same three, and the palette lists what the app links to", async ({ browser }) => {
   const { context, page } = await openAs(browser, "wide", WIDE);
   await page.goto("/es/dashboard");
   const menu = page.getByRole("navigation", { name: es.dashboard.sectionsLabel }).getByRole("link");
-  await expect(menu).toHaveText(
-    [es.dashboard.navSave, es.dashboard.navHistory, es.dashboard.navAsk, es.dashboard.navDaily]);
+  await expect(menu).toHaveText([es.dashboard.navSave, es.dashboard.navHistory, es.dashboard.navAsk]);
   await expect(menu.nth(0)).toHaveAttribute("aria-current", "page");
   await menu.nth(2).click();
   await expect(page).toHaveURL(/\/es\/dashboard\/preguntar$/);
@@ -164,12 +160,11 @@ test("wide: the header is the same four, and the palette lists what the app link
   await expect(page.getByRole("banner").locator('a[href$="/dashboard/upload"]')).toHaveCount(0);
   await expect(page.getByRole("link", { name: es.agent.seeAll })).toHaveCount(0);
 
-  // ⌘K: the entries of the menu are there; a page nothing links to is not.
+  // ⌘K: the three of the menu are there; a page nothing links to is not.
   await page.keyboard.press("ControlOrMeta+k");
   const palette = page.getByRole("dialog");
   await expect(palette).toBeVisible();
-  for (const name of [es.dashboard.navSave, es.dashboard.navHistory, es.dashboard.navAsk,
-    es.dashboard.navDaily]) {
+  for (const name of [es.dashboard.navSave, es.dashboard.navHistory, es.dashboard.navAsk]) {
     await expect(palette.getByText(name, { exact: true }).first(), name).toBeVisible();
   }
   for (const gone of [es.dashboard.navInsights, es.dashboard.uploadCta]) {
@@ -233,7 +228,7 @@ test("hidden, not deleted: every page that left the menu still answers", async (
     // The menu is on every one of them, so none is a dead end.
     await expect(
       page.getByRole("navigation", { name: es.dashboard.sectionsLabel }).getByRole("link"), path,
-    ).toHaveCount(4);
+    ).toHaveCount(3);
   }
   await context.close();
 });

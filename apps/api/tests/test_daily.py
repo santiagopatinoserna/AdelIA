@@ -76,6 +76,32 @@ def test_no_day_of_her_first_thirty_months_shows_a_skipped_idea():
         assert daily.idea_for(months, day, "en")["id"] not in daily.SKIPPED_IDEAS
 
 
+@pytest.mark.parametrize("since,lang,lines", [
+    # The day she turns 4 months: the month, the list it brings, and the next.
+    (date(2026, 8, 21), "es", ["Hoy cumple 4 meses.",
+                               "Desde hoy tiene lista nueva: la de los 4 meses.",
+                               "Faltan 62 días para la lista de los 6 meses."]),
+    # 5 months today: a month with no list of its own.
+    (date(2026, 7, 21), "es", ["Hoy cumple 5 meses.",
+                               "Faltan 31 días para la lista de los 6 meses."]),
+    (date(2026, 6, 22), "es", ["Mañana llega la lista de los 6 meses."]),
+    # A newborn, and a child past the last list.
+    (date(2026, 12, 9), "es", ["Faltan 50 días para la lista de los 2 meses."]),
+    (date(2024, 11, 3), "es", []),
+    (date(2026, 7, 21), "en", ["5 months old today.", "31 days until the list for 6 months."]),
+    (date(2026, 7, 21), "fr", ["5 mois aujourd’hui.",
+                               "Encore 31 jours avant la liste des 6 mois."]),
+])
+def test_what_is_new_today_is_a_matter_of_dates(since, lang, lines):
+    assert daily.news_for(since, TODAY, lang) == lines
+
+
+def test_a_month_turns_on_the_last_day_of_a_shorter_month():
+    assert daily.turns(date(2026, 8, 31), 1) == date(2026, 9, 30)
+    assert daily.turns(date(2026, 8, 31), 6) == date(2027, 2, 28)
+    assert daily.turns(date(2026, 8, 9), 4) == date(2026, 12, 9)
+
+
 def test_a_line_she_writes_never_becomes_a_milestone():
     """`milestone` is a kind of note and not one the field can produce: the
     prompt the model reads is the one it was measured with."""
@@ -144,14 +170,18 @@ async def test_a_child_of_four_months_and_twelve_days():
     assert len(page["reached"]["items"]) == 13 and len(page["coming"]["items"]) == 12
     first = page["reached"]["items"][0]
     assert first == {"id": "4.smiles_attention", "area": "social", "done": False,
-                     "text": "Sonríe solito para llamar su atención"}
+                     "text": "Sonríe él solo para llamar tu atención"}
     assert page["idea"]["id"].startswith("4.tip")
+    # 4 months and 12 days: nothing turned today, and the list of 6 is 50 days off.
+    assert page["news"] == ["Faltan 50 días para la lista de los 6 meses."]
     # CDC's own sentence under the list she has reached, and never under the
     # one that is still ahead of her.
     assert "pediatra" in page["reached"]["note"] and "sin esperar" in page["reached"]["note"]
     assert page["coming"]["note"] is None
     assert "No son una prueba" in page["disclaimer"]
     assert page["source"]["url"] == "https://www.cdc.gov/act-early/es/milestones/4-months.html"
+    # The Spanish is AdelIA's adaptation of CDC's, and the page says so.
+    assert page["source"]["name"].endswith("adaptado por AdelIA")
 
 
 @db
@@ -164,7 +194,7 @@ async def test_a_tick_is_a_note_of_today_and_two_taps_leave_one():
 
     (note,) = await _notes(nora.id)
     assert (note.kind, note.source, note.code) == ("milestone", "daily", "4.smiles_attention")
-    assert note.text == "Sonríe solito para llamar su atención"
+    assert note.text == "Sonríe él solo para llamar tu atención"
     assert (note.value, note.unit, note.timed) == (None, None, False)
     assert note.observed_at.astimezone(LOCAL_TZ).date() == TODAY
     page = await _page(user_id)
@@ -328,7 +358,7 @@ async def test_what_she_ticked_leaves_with_her_export_under_its_id(client):
     (note,) = payload["adelia"]["observations"]
     assert (note["kind"], note["code"], note["source"], note["profile_id"]) == (
         "milestone", "4.holds_toy", "daily", str(nora.id))
-    assert note["text"] == "Sujeta un juguete cuando usted se lo pone en la mano"
+    assert note["text"] == "Sujeta un juguete cuando se lo pones en la mano"
 
 
 @db

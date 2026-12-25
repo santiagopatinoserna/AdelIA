@@ -14,9 +14,10 @@ del bebé desde que nace y contestar desde ahí.
 Lo demás (corpus de evidencia, plan, banderas rojas) sigue igual por debajo: las banderas rojas
 van siempre antes que todo y «¿es normal?» sigue pasando por fuentes.
 
-Desde el 2026-12-21 hay una cuarta, que no es de salud sino de crianza: **Día a día**. Una
-pantalla al día por niño, con lo que hace la mayoría a su edad, una idea para hoy y lo que ella
-marca. Tiene su propia especificación: `docs/specs/DIA_A_DIA.md`.
+Desde el 2026-12-21 hay además una zona aparte, que no es de salud sino de crianza: **Día a
+día**. Una pantalla al día por niño, escrita para madres y padres, con lo que hace la mayoría a
+su edad, una idea para hoy y lo que se marca. No está en el menú, que sigue siendo estos tres: su
+puerta es la primera fila de «Más». Tiene su propia especificación: `docs/specs/DIA_A_DIA.md`.
 
 ## Lugar seguro (2026-11-24)
 

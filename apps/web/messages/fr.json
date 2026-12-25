@@ -1208,7 +1208,9 @@
     "titleWithName": "Au quotidien avec {name}",
     "childrenLabel": "À qui",
     "ideaTitle": "Pour aujourd’hui",
-    "tickHint": "Coche ce qu’il fait déjà et je le note dans son historique.",
+    "tickHint": "Ce que tu coches est noté dans son historique.",
+    "newsLabel": "Aujourd’hui",
+    "left": "{count, plural, =0 {Tout est coché} =1 {1 à regarder} other {# à regarder}}",
     "reachedTitle": "Ce que font la plupart des enfants {at}",
     "comingTitle": "Ce qui arrive : {at}",
     "areas": {

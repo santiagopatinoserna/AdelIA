@@ -187,14 +187,14 @@ test("Historial opens on the documents, with no row of tools above them", async 
   const head = await title.boundingBox();
   expect(card!.y + 40).toBeLessThanOrEqual(await tabBarTop(page));
   expect(card!.y - (head!.y + head!.height), "room for a row of pills above the record").toBeLessThan(90);
-  // The tab bar is the whole menu: four tabs since Día a día (2026-12-21), this one current.
+  // The tab bar is the whole menu: three tabs, this one current.
   const tabs = page.getByRole("navigation", { name: es.dashboard.sectionsLabel }).getByRole("link");
-  await expect(tabs).toHaveText([es.dashboard.navSave, es.dashboard.navHistory, es.dashboard.navAsk, es.dashboard.navDaily]);
+  await expect(tabs).toHaveText([es.dashboard.navSave, es.dashboard.navHistory, es.dashboard.navAsk]);
   await expect(tabs.nth(1)).toHaveAttribute("aria-current", "page");
   await context.close();
 });
 
-test("on a wide screen the header is the same four, with their words, and nothing lost its door", async ({ browser }) => {
+test("on a wide screen the header is the same three, with their words, and nothing lost its door", async ({ browser }) => {
   const { context, page, userId } = await openAs(browser, "historial-wide", WIDE);
   await insertDocument(userId);
   await page.goto("/es/dashboard/overview");
@@ -202,15 +202,15 @@ test("on a wide screen the header is the same four, with their words, and nothin
   await expect(page.locator(`nav[aria-label="${es.dashboard.toolsLabel}"]`)).toHaveCount(0);
   const header = page.getByRole("navigation", { name: es.dashboard.sectionsLabel });
   await expect(header.getByRole("link")).toHaveText(
-    [es.dashboard.navSave, es.dashboard.navHistory, es.dashboard.navAsk, es.dashboard.navDaily]);
+    [es.dashboard.navSave, es.dashboard.navHistory, es.dashboard.navAsk]);
   await expect(header.locator('a[href="/es/dashboard/overview"]')).toHaveAttribute("aria-current", "page");
   for (const path of OLD_TOOLS) {
     await expect(page.locator(`a[href="/es/dashboard/${path}"]`), path).toHaveCount(0);
   }
-  // Below lg the header used to show bare icons. The four fit with their words.
+  // Below lg the header used to show bare icons. Three fit with their words.
   await page.setViewportSize({ width: 900, height: 800 });
   await expect(header.getByRole("link")).toHaveText(
-    [es.dashboard.navSave, es.dashboard.navHistory, es.dashboard.navAsk, es.dashboard.navDaily]);
+    [es.dashboard.navSave, es.dashboard.navHistory, es.dashboard.navAsk]);
   for (const link of await header.getByRole("link").all()) {
     await expect(link.locator("span > span")).toBeVisible();
   }

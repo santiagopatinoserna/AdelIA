@@ -119,6 +119,8 @@ export type DailyDTO = {
   name: string | null;
   age: { text: string; months: number; corrected: string | null } | null;
   reason: "no_birth_date" | "beyond" | null;
+  /** What is new today, one line each: a month turned, a list reached, the next one. */
+  news: string[];
   idea: { id: string; text: string } | null;
   reached: DailyStage | null;
   coming: DailyStage | null;

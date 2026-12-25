@@ -1208,7 +1208,9 @@
     "titleWithName": "Día a día con {name}",
     "childrenLabel": "De quién es",
     "ideaTitle": "Para hoy",
-    "tickHint": "Marca lo que ya hace y lo anoto en su historial.",
+    "tickHint": "Lo que marcas queda anotado en su historial.",
+    "newsLabel": "Hoy",
+    "left": "{count, plural, =0 {Todo marcado} =1 {1 por mirar} other {# por mirar}}",
     "reachedTitle": "Lo que hace la mayoría {at}",
     "comingTitle": "Lo que viene: {at}",
     "areas": {

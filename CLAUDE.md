@@ -13,7 +13,8 @@ AGPL-3.0 medical vault plus AI analysis for parents of babies (0-24 months). It 
   (buttons, cards, writes, the tool loop). All wording follows `services/answer_contract.py`.
 - Día a día (`services/daily.py`, docs/specs/DIA_A_DIA.md) is the part about upbringing, not health:
   CDC's milestone lists and one idea a day, picked in code with no model, and what she ticks stored
-  as `observations` of kind `milestone`. It gives no verdict about the child.
+  as `observations` of kind `milestone`. It gives no verdict about the child. Written for mothers
+  and fathers alike; its door is under "Más", the menu stays Guardar, Historial and Preguntar.
 - Red flags are code, not model: `clinical/red_flags.py` runs before the RAG and short-circuits to a
   referral. Empty retrieval returns `no_evidence_reply()` and never reaches the generative model.
 - Every read path takes `Scope(user_id, profile_id)` (`services/scope.py`) so siblings never share a

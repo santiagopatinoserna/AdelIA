@@ -75,14 +75,21 @@ def _lang(locale: str) -> str:
 def catalogue() -> list[dict]:
     """Every age with its milestones and ideas, each with es, en and fr.
 
-    English and Spanish are CDC's (scripts/build_milestones.py); French is
-    AdelIA's translation, kept in its own file so nobody takes it for CDC's.
+    English is CDC's, word for word (scripts/build_milestones.py). French is
+    AdelIA's translation and Spanish AdelIA's adaptation of CDC's own Spanish
+    (Santiago, 2026-12-21: written for parents here, who are spoken to as «tú»
+    and do not say «voltea» or «piso»). Both are kept in their own files so
+    nobody takes them for CDC's, and the page says which is which.
     """
     ages = json.loads((_DATA / "milestones_cdc.json").read_text(encoding="utf-8"))["ages"]
     french = json.loads((_DATA / "milestones_cdc_fr.json").read_text(encoding="utf-8"))["text"]
+    spanish = json.loads((_DATA / "milestones_cdc_es.json").read_text(encoding="utf-8"))["text"]
     for age in ages:
         for entry in (*age["milestones"], *age["tips"]):
             entry["fr"] = french[entry["id"]]
+            # What a parent in Spain reads is AdelIA's adaptation («tú», «gira la
+            # cabeza»); CDC's own sentence («usted», «voltea») stays beside it.
+            entry["es_cdc"], entry["es"] = entry["es"], spanish[entry["id"]]
     return ages
 
 
@@ -111,18 +118,21 @@ def reference_date(born: date, today: date, gestational_weeks: int | None) -> tu
     return born + timedelta(days=(TERM_WEEKS - gestational_weeks) * 7), True
 
 
-def _months_and_days(since: date, today: date) -> tuple[int, int]:
-    """Whole months since `since` and the days after the last of them."""
-    months = age_in_months(since, today=today) or 0
+def turns(since: date, months: int) -> date:
+    """The day a child counted from `since` turns `months` months."""
     year, month = since.year + (since.month - 1 + months) // 12, (since.month - 1 + months) % 12 + 1
     day = since.day
     while True:  # the 31st in a month of 30: her month turns on its last day
         try:
-            turned = date(year, month, day)
-            break
+            return date(year, month, day)
         except ValueError:
             day -= 1
-    return months, (today - turned).days
+
+
+def _months_and_days(since: date, today: date) -> tuple[int, int]:
+    """Whole months since `since` and the days after the last of them."""
+    months = age_in_months(since, today=today) or 0
+    return months, (today - turns(since, months)).days
 
 
 _UNITS = {
@@ -185,10 +195,46 @@ _CORRECTED = {
 }
 _NOTE = {"es": "Ya lo hace", "en": "Does it now", "fr": "Sait le faire"}
 _SOURCE = {
-    "es": "CDC, «Aprenda los signos. Reaccione pronto.»",
+    "es": "CDC, «Aprenda los signos. Reaccione pronto.», adaptado por AdelIA",
     "en": "CDC, “Learn the Signs. Act Early.”",
     "fr": "CDC, « Learn the Signs. Act Early. », traduit par AdelIA",
 }
+
+
+#: What is new today, one line each. A parent who opens the page every day
+#: should see that the day counts: a month turned, a list reached, how far the
+#: next one is. Dates only: nothing here is about how the child is doing.
+_TURNS = {"es": "Hoy cumple {age}.", "en": "{age} old today.", "fr": "{age} aujourd’hui."}
+_NEW_LIST = {
+    "es": "Desde hoy tiene lista nueva: la de los {m} meses.",
+    "en": "A new list from today: the one for {m} months.",
+    "fr": "Une nouvelle liste à partir d’aujourd’hui : celle des {m} mois.",
+}
+_NEXT_LIST = {
+    "es": ("Mañana llega la lista de los {m} meses.",
+           "Faltan {d} días para la lista de los {m} meses."),
+    "en": ("The list for {m} months comes tomorrow.",
+           "{d} days until the list for {m} months."),
+    "fr": ("La liste des {m} mois arrive demain.",
+           "Encore {d} jours avant la liste des {m} mois."),
+}
+
+
+def news_for(since: date, today: date, lang: str) -> list[str]:
+    """Today's lines for a child whose months are counted from `since`."""
+    months, days = _months_and_days(since, today)
+    reached, coming = stages(months)
+    lines = []
+    if days == 0 and months >= 1:
+        lines.append(_TURNS[lang].format(age=age_text(months, 0, lang)))
+        if reached is not None and reached["months"] == months:
+            lines.append(_NEW_LIST[lang].format(m=months))
+    if coming is not None:
+        left = (turns(since, coming["months"]) - today).days
+        one, several = _NEXT_LIST[lang]
+        lines.append(one.format(m=coming["months"]) if left == 1
+                     else several.format(d=left, m=coming["months"]))
+    return lines
 
 
 # --- the page -----------------------------------------------------------------------
@@ -235,7 +281,7 @@ async def _ticked(session, profile_id: UUID) -> set[str]:
 
 def _empty(facts, *, reason: str) -> dict:
     return {"profile_id": str(facts.profile_id) if facts.profile_id else None,
-            "name": facts.display_name, "age": None, "reason": reason, "idea": None,
+            "name": facts.display_name, "age": None, "reason": reason, "news": [], "idea": None,
             "reached": None, "coming": None, "disclaimer": None, "source": None}
 
 
@@ -273,6 +319,7 @@ async def build_daily(*, user_id: UUID, profile_id: UUID | None, locale: str,
         "name": facts.display_name,
         "age": age,
         "reason": None,
+        "news": news_for(since, today, lang) if since <= today else [],
         "idea": idea_for(months, (today - born).days, lang),
         "reached": _stage(reached, done, lang, act_early=True) if reached else None,
         "coming": _stage(coming, done, lang, act_early=False) if coming else None,
@@ -318,4 +365,5 @@ async def set_milestone(*, user_id: UUID, profile_id: UUID, milestone_id: str, d
 
 
 __all__ = ["BEYOND_MONTHS", "KIND", "SKIPPED_IDEAS", "SOURCE", "age_text", "build_daily",
-           "catalogue", "idea_for", "milestone_text", "reference_date", "set_milestone", "stages"]
+           "catalogue", "idea_for", "milestone_text", "news_for", "reference_date",
+           "set_milestone", "stages", "turns"]

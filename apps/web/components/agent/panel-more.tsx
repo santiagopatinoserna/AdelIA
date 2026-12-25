@@ -48,13 +48,21 @@ export function PanelMore({
   const tg = useTranslations("guestSpace");
   const tc = useTranslations("consulta");
   const te = useTranslations("enrichment.tabs");
+  const td = useTranslations("dashboard");
+  // Día a día (docs/specs/DIA_A_DIA.md, 2026-12-21) has its door here and not
+  // in the menu, which stays Guardar, Historial and Preguntar. First, because
+  // it is the one of these she is meant to open every day; a guest has it too,
+  // since Lucía has a date of birth and so a list.
+  const daily: Door = { href: "/dashboard/dia-a-dia", label: td("navDaily"), testId: "daily-door" };
   const offers = cards.filter((c) => c.type === "action" || c.type === "question");
   const doors: Door[] = isGuest
     ? [
         { href: "/dashboard/guardar", label: tg("saveLink"), testId: "save-account" },
+        daily,
         { href: "/dashboard/briefings/new", label: t("briefing") },
       ]
     : [
+        daily,
         { href: "/dashboard/briefings/new", label: t("briefing") },
         { href: "/dashboard/consulta", label: tc("navLabel") },
         { href: "/dashboard/questionnaire", label: t("questionnaire") },

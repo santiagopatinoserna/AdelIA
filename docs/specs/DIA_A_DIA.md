@@ -3,8 +3,30 @@
 «Más que la salud quiero una rama de AdelIA dedicada a educación, donde vamos día a día, hecha
 para papás, orientada en mi bebé: me va diciendo las novedades y yo le voy diciendo.»
 
-Es la cuarta cosa que hace AdelIA, junto a Guardar, Historial y Preguntar
-(`docs/specs/ADELIA_SIMPLE.md`). No es salud: es crianza. Una pantalla al día por cada niño.
+Y después, el mismo día: «Quiero que todo el diseño y todo lo pienses para papás. Crea una rama
+aparte, no rompas lo que ya estaba.»
+
+Es una zona propia de AdelIA, aparte de Guardar, Historial y Preguntar
+(`docs/specs/ADELIA_SIMPLE.md`), que quedan como estaban. No es salud: es crianza. Una pantalla
+al día por cada niño, escrita para una madre o un padre por igual.
+
+## Para quién y cómo se ve
+
+Quien la abre tiene un bebé en un brazo y medio minuto. Por eso:
+
+- **La primera pantalla no pide nada.** Su nombre en grande, su edad, lo nuevo de hoy y una idea.
+  Cabe entera en un móvil de 390x844 sin desplazar, y `e2e/dia-a-dia.spec.ts` lo mide.
+- **Las listas van plegadas** tras una fila que dice cuántas líneas quedan por mirar («4 por
+  mirar», «Todo marcado»). Trece líneas a un toque, no trece líneas que pasar cada día. La lista
+  cumplida se abre sola mientras no haya nada marcado, que es la primera visita.
+- **Lo nuevo de hoy son fechas**: «Hoy cumple 5 meses», «Desde hoy tiene lista nueva», «Faltan 21
+  días para la lista de los 6 meses». Nada sobre cómo va el niño.
+- **Le habla de tú y en el español de aquí.** Los CDC escriben de usted y en español de América
+  («voltea la cabeza», «en el piso», «jala»). Lo que se enseña es una adaptación de AdelIA, frase
+  a frase y con el mismo sentido (`milestones_cdc_es.json`); la frase original de los CDC se
+  guarda al lado y la página dice «adaptado por AdelIA» junto a la fuente.
+- **Ninguna palabra dice quién lee.** Ni «bienvenida» ni «mamá»: la lee igual un padre.
+- **No toca el menú.** Su puerta es la primera fila de «Más» en Guardar, y el buscador (⌘K).
 
 ## Qué hace
 
@@ -23,12 +45,12 @@ el único campo de texto de la app («un campo para todo»).
 De las páginas «Learn the Signs. Act Early.» de los CDC: 8 edades (2, 4, 6, 9, 12, 15, 18 y 24
 meses), 100 hitos y 160 ideas. Cada hito es algo que hace el 75 % o más de los niños a esa edad.
 
-- **Palabra por palabra.** En inglés y en el español de los propios CDC, que revisaron dos
-  pediatras. No se escribe a mano: `apps/api/scripts/build_milestones.py` lo copia de las páginas
-  guardadas y se para si las dos lenguas no cuadran. Es obra del gobierno de EE. UU., de dominio
-  público.
-- **El francés es traducción de AdelIA** (`milestones_cdc_fr.json`, de tú). Va en un archivo
-  aparte y la página lo dice junto a la fuente. Nadie más lo ha revisado.
+- **Copiado, no tecleado.** El inglés y el español de los propios CDC salen de las páginas
+  guardadas con `apps/api/scripts/build_milestones.py`, que se para si las dos lenguas no cuadran.
+  Es obra del gobierno de EE. UU., de dominio público. El inglés se enseña tal cual.
+- **El español que se enseña es adaptación de AdelIA** (`milestones_cdc_es.json`) y **el francés,
+  traducción de AdelIA** (`milestones_cdc_fr.json`), los dos de tú. Van en archivos aparte y la
+  página lo dice junto a la fuente. Nadie más los ha revisado.
 - **cdc.gov responde 403 a todo lo que no sea un navegador.** Las páginas se bajaron de las
   copias sin modificar de Wayback Machine (noviembre y diciembre de 2026). El script explica cómo.
 - **Cinco ideas no se enseñan** (`SKIPPED_IDEAS`): tres dan el teléfono de toxicología de EE. UU.
@@ -71,19 +93,18 @@ Tomadas sin preguntar, cada una con su porqué.
   Ofrecer el tipo nuevo al modelo cambiaría un prompt que no se puede medir aquí (sin claves).
 - **Es gratis en la API**, como `GET /today` y `GET /history`: no llama a ningún modelo, las
   listas son públicas y lo marcado es su expediente.
-- **Cuarta pestaña.** El 15 de diciembre el menú se quedó en tres porque las otras dos eran
-  puertas repetidas a Guardar. Esta no repite ninguna, y una pantalla que se abre cada día tiene
-  que estar bajo el pulgar. En francés se llama «Au quotidien»: «Jour après jour» no cabe en un
-  cuarto de la barra a 390 px.
-- **Se cita la frase de los CDC tal cual**, de usted y con sus palabras («voltea», «piso»),
-  aunque la app hable de tú. Una traducción oficial revisada por pediatras vale más que una
-  adaptación nuestra.
+- **El menú sigue siendo de tres.** La primera versión (rama `claude/educacion`) añadía una cuarta
+  pestaña y cambiaba los tests que fijaban tres. Esta (rama `claude/papas`) los deja como estaban:
+  la puerta es una fila de «Más». El precio es que una pantalla de cada día queda a dos toques.
+- **La adaptación al español cambia las palabras, no lo que dicen.** Se quita el usted y lo que
+  aquí suena de fuera; no se añade ni se quita ninguna frase. La nota que se guarda al marcar
+  lleva la frase adaptada, que es la que leyó.
 
 ## Dónde está
 
 | Pieza | Archivo |
 |---|---|
-| Listas e ideas | `apps/api/adelia/agent/data/milestones_cdc.json`, `milestones_cdc_fr.json` |
+| Listas e ideas | `apps/api/adelia/agent/data/milestones_cdc.json`, `milestones_cdc_es.json`, `milestones_cdc_fr.json` |
 | Qué toca hoy y qué se guarda | `apps/api/adelia/services/daily.py` |
 | `GET /daily`, `POST /daily/milestones` | `apps/api/adelia/routers/daily.py` |
 | Migración | `apps/api/alembic/versions/0032_milestones.py` |
@@ -104,9 +125,14 @@ Tomadas sin preguntar, cada una con su porqué.
 
 ## Preguntas para Santiago
 
-1. ¿El aviso diario va por Telegram, que ya existe, o por notificación de la app instalada?
-2. ¿La cuarta pestaña se queda, o Día a día pasa a ser lo primero que se ve al entrar?
-3. ¿Las ideas de usted de los CDC se dejan así o se pasan a tú? Pasarlas es reescribir la fuente.
-4. ¿Quién revisa el francés?
-5. Para un pediatra: ¿la frase bajo la lista cumplida está bien para España, o prefiere remitir a
+Las tres primeras se preguntaron el 21 de diciembre y no hubo respuesta; se eligió lo que va
+marcado, y cambiar cualquiera es poco trabajo.
+
+1. ¿A quién le habla? **A madres y padres por igual**, o sobre todo a los padres.
+2. ¿Dónde vive? **Zona propia con la puerta en «Más»**, cuarta pestaña (está hecha en
+   `claude/educacion`), o una app aparte con su portada.
+3. ¿Los textos? **Adaptados a tú y al español de España**, o literales de los CDC.
+4. ¿El aviso diario va por Telegram, que ya existe, o por notificación de la app instalada?
+5. ¿Quién revisa el español adaptado y el francés?
+6. Para un pediatra: ¿la frase bajo la lista cumplida está bien para España, o prefiere remitir a
    la revisión del niño sano que toque?
