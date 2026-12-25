@@ -10,17 +10,30 @@ Es una zona propia de AdelIA, aparte de Guardar, Historial y Preguntar
 (`docs/specs/ADELIA_SIMPLE.md`), que quedan como estaban. No es salud: es crianza. Una pantalla
 al día por cada niño, escrita para una madre o un padre por igual.
 
+Y dos cosas más, después: «Hazlo completo, moderno, fácil de utilizar, para los papás saber qué
+jugar hoy, qué ya sabe, qué le falta por aprender», y un asistente con recordatorios («tomar agua,
+etc.») para padres «algo perdidos con los bebés», porque «la mamá dice que todo es su carga
+mental».
+
 ## Para quién y cómo se ve
 
-Quien la abre tiene un bebé en un brazo y medio minuto. Por eso:
+Quien la abre tiene un bebé en un brazo y medio minuto. Arriba, su nombre en grande, su edad y lo
+nuevo de hoy en fechas («Hoy cumple 5 meses», «Faltan 21 días para la lista de los 6 meses»).
+Debajo, tres pestañas, una por cada cosa que un padre quiere saber:
 
-- **La primera pantalla no pide nada.** Su nombre en grande, su edad, lo nuevo de hoy y una idea.
-  Cabe entera en un móvil de 390x844 sin desplazar, y `e2e/dia-a-dia.spec.ts` lo mide.
-- **Las listas van plegadas** tras una fila que dice cuántas líneas quedan por mirar («4 por
-  mirar», «Todo marcado»). Trece líneas a un toque, no trece líneas que pasar cada día. La lista
-  cumplida se abre sola mientras no haya nada marcado, que es la primera visita.
-- **Lo nuevo de hoy son fechas**: «Hoy cumple 5 meses», «Desde hoy tiene lista nueva», «Faltan 21
-  días para la lista de los 6 meses». Nada sobre cómo va el niño.
+| Pestaña | Qué enseña |
+|---|---|
+| **Hoy** | Un juego para ahora («Hoy jugamos», con «Otro juego»), lo que hay que hacer hoy y un consejo |
+| **Ya sabe** | Todo lo que se ha marcado de este niño, también de listas que ya dejó atrás |
+| **Por aprender** | Lo de su edad que nadie ha marcado, y plegada la lista de la edad siguiente |
+
+- **La primera pantalla no pide nada.** Nombre, edad, pestañas y el juego caben en un móvil de
+  390x844 sin desplazar, y `e2e/dia-a-dia.spec.ts` lo mide.
+- **Los números de las pestañas se mueven al marcar; las líneas no.** Una línea se queda donde
+  está mientras se mira la pestaña y cambia de lista en la visita siguiente: si se fuera bajo el
+  pulgar no se podría desmarcar tras un desliz.
+- **«Por aprender» no es un veredicto**, y la pestaña lo dice: «Lo que aún no has marcado. No
+  quiere decir que no lo haga.»
 - **Le habla de tú y en el español de aquí.** Los CDC escriben de usted y en español de América
   («voltea la cabeza», «en el piso», «jala»). Lo que se enseña es una adaptación de AdelIA, frase
   a frase y con el mismo sentido (`milestones_cdc_es.json`); la frase original de los CDC se
@@ -31,14 +44,27 @@ Quien la abre tiene un bebé en un brazo y medio minuto. Por eso:
 ## Qué hace
 
 1. **Dice qué edad tiene hoy** («4 meses y 12 días») y, cuando toca, qué lista le corresponde.
-2. **Da una idea para hoy.** Una, de su edad. Mañana es otra.
-3. **Enseña lo que hace la mayoría a la edad que ya cumplió**, para marcar lo que ya hace.
-4. **Enseña lo que viene**: la lista de la edad siguiente.
-5. **Guarda lo que ella marca** como una anotación más: sale en Historial («Ya lo hace: se lleva
-   las manos a la boca») y se va con su exportación.
+2. **Propone a qué jugar hoy.** Las ideas de los CDC para su edad se separan en dos
+   (`CARE_IDEAS`, leídas una a una): las que son algo que hacer con el niño (cucú, boca abajo, un
+   libro, una pelota) son juegos; las de comer, dormir, calmar, pantallas o cuidarse son consejos.
+   El día de vida elige el primero; «Otro juego» recorre los demás.
+3. **Lleva la lista de lo que hay que hacer hoy** (`services/reminders`). Cualquiera de los dos
+   apunta «baño», «vitamina D a las 9:00» o «cita con la pediatra», de un día o de todos los
+   días, y quien abre la pantalla lo ve y lo marca. Lo de un día sigue ahí hasta que alguien lo
+   marca. Con hora y Telegram conectado llega al móvil a esa hora, una vez; sin Telegram está en
+   la pantalla y la pantalla lo dice. En la misma lista salen las vacunas sin anotar, contadas
+   como las cuenta Guardar.
+4. **Enseña lo que ya sabe y lo que le queda**, con las listas de los CDC, para marcar.
+5. **Guarda lo que se marca** como una anotación más: sale en Historial («Ya lo hace: se lleva
+   las manos a la boca») y se va con la exportación, igual que los recordatorios.
 
-Ella le cuenta de dos maneras: marcando una línea, o escribiendo en el campo de Guardar, que es
-el único campo de texto de la app («un campo para todo»).
+Dos reglas de los recordatorios, las dos en código:
+
+- **Una señal de alarma no se apunta.** El texto pasa por `clinical/red_flags` antes de guardarse:
+  «no respira bien» se rechaza y la pantalla manda a Preguntar.
+- **Agua antes de los 6 meses.** Un recordatorio que dice «agua» para un bebé de menos de 6 meses
+  se guarda (puede ser el vaso de quien lo escribe) y lleva debajo la frase de los CDC: antes de
+  los 6 meses, más o menos, solo leche materna o de fórmula. Es el único consejo que da.
 
 ## De dónde sale el contenido
 
@@ -106,22 +132,27 @@ Tomadas sin preguntar, cada una con su porqué.
 |---|---|
 | Listas e ideas | `apps/api/adelia/agent/data/milestones_cdc.json`, `milestones_cdc_es.json`, `milestones_cdc_fr.json` |
 | Qué toca hoy y qué se guarda | `apps/api/adelia/services/daily.py` |
-| `GET /daily`, `POST /daily/milestones` | `apps/api/adelia/routers/daily.py` |
-| Migración | `apps/api/alembic/versions/0032_milestones.py` |
-| Pantalla | `apps/web/app/[locale]/dashboard/(paid)/dia-a-dia/page.tsx`, `components/daily-checklist.tsx` |
-| Pruebas | `tests/test_daily.py`, `tests/test_milestones_data.py`, `tests/test_migration_milestones.py`, `e2e/dia-a-dia.spec.ts` |
+| Recordatorios | `apps/api/adelia/services/reminders.py`, bucle `_reminders_by_telegram` en `main.py` |
+| `GET /daily`, `POST /daily/milestones`, `/daily/reminders` | `apps/api/adelia/routers/daily.py` |
+| Migraciones | `apps/api/alembic/versions/0032_milestones.py`, `0033_reminders.py` |
+| Pantalla | `apps/web/app/[locale]/dashboard/(paid)/dia-a-dia/page.tsx`, `components/daily-board.tsx` |
+| Pruebas | `tests/test_daily.py`, `tests/test_milestones_data.py`, `tests/test_migration_milestones.py`, `tests/test_reminders.py`, `tests/test_migration_reminders.py`, `e2e/dia-a-dia.spec.ts` |
 
 ## Lo que no hace todavía
 
-- **No avisa.** «Me va diciendo» hoy es abrir la pestaña. Un mensaje diario (Telegram o push) pide
-  un planificador que AdelIA no tiene y enviar algo sin que ella lo abra, que es otra decisión.
-- **No lee lo que escribe.** «Ya se sienta sola» en Guardar no marca la línea. Se puede hacer por
-  regla, línea a línea, con las frases que no disparen con «no se sienta».
-- **Preguntar no sabe de hitos.** «¿Qué hace ya?» no devuelve la lista de lo marcado. El tipo está
-  en `agent/diary`, falta la regla que lleve la pregunta hasta allí.
+- **No hay dos cuentas sobre un mismo niño.** La carga se reparte hoy porque la lista está escrita
+  y la ve quien entra, pero entra una sola cuenta: no se sabe quién marcó qué ni se asigna una
+  tarea a uno de los dos. Hace falta invitar a la otra persona al perfil, que toca `Scope`.
+- **El aviso solo va por Telegram**, y solo si el recordatorio tiene hora. No hay notificación de
+  la app instalada (push), ni un mensaje diario con el juego del día.
+- **No hay voz.** Ni lee en voz alta ni escucha. Tampoco analiza la voz o el llanto del bebé, que
+  sería un juicio sobre el niño que nada aquí respalda.
+- **No recuerda cosas por su cuenta.** Solo las vacunas sin anotar. Lo demás lo escribe un padre.
+- **No lee lo que escribe.** «Ya se sienta sola» en Guardar no marca la línea.
+- **Preguntar no sabe de hitos ni de recordatorios.**
 - **No va más allá de los CDC.** Sueño, alimentación, límites o juego por edad saldrían del corpus
   (AEP, AEPap, UNICEF), que hoy solo se usa para contestar preguntas.
-- **La demo de Lucía no la enseña.** La invitada tiene la pestaña; la landing no la nombra.
+- **La demo de Lucía no la enseña.** La invitada tiene la pantalla; la landing no la nombra.
 
 ## Preguntas para Santiago
 
@@ -132,7 +163,10 @@ marcado, y cambiar cualquiera es poco trabajo.
 2. ¿Dónde vive? **Zona propia con la puerta en «Más»**, cuarta pestaña (está hecha en
    `claude/educacion`), o una app aparte con su portada.
 3. ¿Los textos? **Adaptados a tú y al español de España**, o literales de los CDC.
-4. ¿El aviso diario va por Telegram, que ya existe, o por notificación de la app instalada?
+4. Los avisos van por Telegram, que ya existía. ¿Hace falta además la notificación de la app
+   instalada?
+7. «Voz y entonaciones»: ¿que la app lea en voz alta y escuche, o el tono con que habla?
+8. ¿Cada uno con su cuenta sobre el mismo niño, para ver quién hizo qué?
 5. ¿Quién revisa el español adaptado y el francés?
 6. Para un pediatra: ¿la frase bajo la lista cumplida está bien para España, o prefiere remitir a
    la revisión del niño sano que toque?

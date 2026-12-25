@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
-import { CalendarDays, Lightbulb, PencilLine } from "lucide-react";
+import { CalendarDays } from "lucide-react";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 
-import { DailyChecklist } from "@/components/daily-checklist";
+import { DailyBoard } from "@/components/daily-board";
 import { HistoryChildren } from "@/components/history-children";
 import { daily, enrichment } from "@/lib/api-client";
 import { auth } from "@/lib/auth";
@@ -23,9 +23,10 @@ export async function generateMetadata({
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // Día a día (docs/specs/DIA_A_DIA.md; Santiago, 2026-12-21): the part of
-// AdelIA that is about bringing her up and not about her health. One screen a
-// day for one child: how old she is today, one idea to try, what most
-// children do by the age she has reached, to tick, and what comes next.
+// AdelIA that is about bringing a child up and not about health. One screen a
+// day for one child: the age today, what is new, and three tabs for what a
+// parent wants to know (components/daily-board): what to play and what has to
+// be done today, what the child already does, and what is left to learn.
 //
 // The API picks every line in code from CDC's lists (GET /daily); nothing on
 // this page is written by a model, and nothing on it says whether the child is
@@ -109,41 +110,7 @@ export default async function DailyPage({
         </ul>
       )}
 
-      {/* Today's one thing to do, and the one thing above the fold that asks
-          for nothing: read it, try it, close the app. */}
-      {day.idea && (
-        <section
-          aria-labelledby="daily-idea-title"
-          data-testid="daily-idea"
-          data-idea={day.idea.id}
-          className="ad-card mt-6 p-5"
-        >
-          <h2 id="daily-idea-title" className="flex items-center gap-2 font-sans text-sm font-semibold uppercase tracking-wide text-primary-text">
-            <Lightbulb className="h-5 w-5 shrink-0" strokeWidth={1.9} aria-hidden />
-            {t("ideaTitle")}
-          </h2>
-          <p className="mt-2 text-lg leading-relaxed text-ink">{day.idea.text}</p>
-        </section>
-      )}
-
-      {(day.reached || day.coming) && (
-        <>
-          <DailyChecklist
-            profileId={day.profile_id}
-            locale={locale}
-            reached={day.reached}
-            coming={day.coming}
-          />
-          <p className="mt-3 text-sm text-ink-soft">{t("tickHint")}</p>
-          <p className="mt-6 text-base text-ink">
-            {t("tellMore")}{" "}
-            <Link href="/dashboard" className="inline-flex items-center gap-1 font-medium text-primary-text underline">
-              <PencilLine className="h-4 w-4" strokeWidth={2} aria-hidden />
-              {t("tellMoreCta")}
-            </Link>
-          </p>
-        </>
-      )}
+      {day.reason !== "no_birth_date" && <DailyBoard day={day} locale={locale} />}
 
       {day.disclaimer && day.source && (
         <div data-testid="daily-source" className="mt-8 border-t border-line pt-4 text-sm leading-relaxed text-ink-soft">

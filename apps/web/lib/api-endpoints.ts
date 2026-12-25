@@ -110,6 +110,15 @@ export type DailyMilestone = {
   text: string;
   done: boolean;
 };
+/** One line of today's list. `note` is CDC's line about water under 6 months. */
+export type DailyReminder = {
+  id: string;
+  text: string;
+  repeat: "daily" | "once";
+  time: string | null;
+  done: boolean;
+  note: string | null;
+};
 /** A list: `at` is "a los 4 meses"; `note` comes with the one she has reached. */
 export type DailyStage = { months: number; at: string; items: DailyMilestone[]; note: string | null };
 /** Día a día for one child today (GET /daily). `reason` says why there is no
@@ -121,9 +130,19 @@ export type DailyDTO = {
   reason: "no_birth_date" | "beyond" | null;
   /** What is new today, one line each: a month turned, a list reached, the next one. */
   news: string[];
-  idea: { id: string; text: string } | null;
+  /** What has to be done today, written by either parent (services/reminders). */
+  todo: DailyReminder[];
+  /** Whether a reminder with an hour reaches a phone: a Telegram chat is linked. */
+  telegram: boolean;
+  /** The doses not noted, in the words of Guardar's card. */
+  vaccines: string | null;
+  /** Every game of the age, today's first. */
+  play: { id: string; text: string }[];
+  tip: { id: string; text: string } | null;
   reached: DailyStage | null;
   coming: DailyStage | null;
+  /** Ticked on lists the child has left behind. */
+  known_before: DailyMilestone[];
   disclaimer: string | null;
   source: { name: string; url: string } | null;
 };
@@ -272,6 +291,42 @@ export function makeApi(fetcher: Fetcher) {
         body: JSON.stringify({ profile_id: profileId, id, done, locale }),
       });
       if (!res.ok) throw new Error(`tickMilestone: ${res.status}`);
+    },
+
+    /** Write a reminder (POST /daily/reminders). Throws "red_flag" when the
+     *  words are a warning sign: nothing is kept and the page says where to ask. */
+    async addReminder(body: {
+      profile_id: string;
+      text: string;
+      time: string | null;
+      repeat: "daily" | "once";
+      locale: string;
+    }): Promise<DailyReminder> {
+      const res = await fetcher("/daily/reminders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (res.status === 422) {
+        const detail = ((await res.json().catch(() => ({}))) as { detail?: unknown }).detail;
+        if (detail === "red_flag") throw new Error("red_flag");
+      }
+      if (!res.ok) throw new Error(`addReminder: ${res.status}`);
+      return (await res.json()) as DailyReminder;
+    },
+
+    async tickReminder(id: string, done: boolean): Promise<void> {
+      const res = await fetcher(`/daily/reminders/${id}/done`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ done }),
+      });
+      if (!res.ok) throw new Error(`tickReminder: ${res.status}`);
+    },
+
+    async deleteReminder(id: string): Promise<void> {
+      const res = await fetcher(`/daily/reminders/${id}`, { method: "DELETE" });
+      if (!res.ok) throw new Error(`deleteReminder: ${res.status}`);
     },
 
     /** The agent conversation she is in, or null (GET /agent/thread). */
