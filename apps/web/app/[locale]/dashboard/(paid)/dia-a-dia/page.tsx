@@ -24,9 +24,10 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // Día a día (docs/specs/DIA_A_DIA.md; Santiago, 2026-12-21): the part of
 // AdelIA that is about bringing a child up and not about health. One screen a
-// day for one child: the age today, what is new, and three tabs for what a
-// parent wants to know (components/daily-board): what to play and what has to
-// be done today, what the child already does, and what is left to learn.
+// day for one child, read from top to bottom (components/daily-board): the
+// age today, a game to play, what has to be done today, and one list where
+// what the child already does and what is left to learn are told apart at a
+// glance.
 //
 // The API picks every line in code from CDC's lists (GET /daily); nothing on
 // this page is written by a model, and nothing on it says whether the child is
@@ -64,14 +65,13 @@ export default async function DailyPage({
   const byAge = [...profiles].sort((a, b) => a.created_at.localeCompare(b.created_at));
   return (
     <main className="mx-auto max-w-2xl px-5 py-8 sm:px-6 sm:py-10">
-      {/* Whose day it is, large: the first thing a parent looks for. The age
-          right under it is the only number on the page. */}
-      <p className="text-sm font-medium text-ink-soft">{t("title")}</p>
-      <h1 className="mt-0.5 min-w-0 text-balance font-display text-3xl leading-tight text-ink">
+      {/* Whose day it is and how old: one line of name, large, and the age
+          beside it. No label over it: the page is the child's. */}
+      <h1 className="min-w-0 text-balance font-display text-4xl leading-none text-ink">
         {day.name ?? t("title")}
       </h1>
       {day.age && (
-        <p data-testid="daily-age" className="mt-1 text-lg text-ink">
+        <p data-testid="daily-age" className="mt-2 text-lg text-ink-soft">
           {day.age.text}
         </p>
       )}
@@ -100,10 +100,10 @@ export default async function DailyPage({
       {/* What is new today, in dates: a month turned, a list reached, how far
           the next one is. Nothing when nothing is. */}
       {day.news.length > 0 && (
-        <ul data-testid="daily-news" aria-label={t("newsLabel")} className="mt-4 flex flex-col gap-1">
+        <ul data-testid="daily-news" aria-label={t("newsLabel")} className="mt-3 flex flex-col gap-1">
           {day.news.map((line) => (
-            <li key={line} className="flex items-start gap-2 text-base text-ink-soft">
-              <CalendarDays className="mt-0.5 h-5 w-5 shrink-0" strokeWidth={1.9} aria-hidden />
+            <li key={line} className="flex items-start gap-2 text-sm text-ink-soft">
+              <CalendarDays className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.9} aria-hidden />
               {line}
             </li>
           ))}

@@ -17,23 +17,30 @@ mental».
 
 ## Para quién y cómo se ve
 
-Quien la abre tiene un bebé en un brazo y medio minuto. Arriba, su nombre en grande, su edad y lo
-nuevo de hoy en fechas («Hoy cumple 5 meses», «Faltan 21 días para la lista de los 6 meses»).
-Debajo, tres pestañas, una por cada cosa que un padre quiere saber:
+Quien la abre tiene un bebé en un brazo y medio minuto. Es una sola página que se lee de arriba
+abajo, sin pestañas:
 
-| Pestaña | Qué enseña |
-|---|---|
-| **Hoy** | Un juego para ahora («Hoy jugamos», con «Otro juego»), lo que hay que hacer hoy y un consejo |
-| **Ya sabe** | Todo lo que se ha marcado de este niño, también de listas que ya dejó atrás |
-| **Por aprender** | Lo de su edad que nadie ha marcado, y plegada la lista de la edad siguiente |
+1. **Su nombre en grande y su edad**, y lo nuevo de hoy en fechas («Faltan 21 días para la lista
+   de los 6 meses»).
+2. **Dos cifras**: cuántas cosas ya sabe y cuántas quedan por aprender. Llevan a la lista.
+3. **«¿A qué jugamos hoy?»**: un juego, con «Otro juego».
+4. **«Para hoy»**: los recordatorios en una caja, las vacunas sin anotar en una línea, y un solo
+   campo para añadir otro. La hora y «todos los días» salen al empezar a escribir.
+5. **Una sola lista de su edad**, por áreas. Lo que ya hace va relleno, con un círculo marcado; lo
+   demás es un círculo vacío. Tres botones encima (Todo, Ya sabe, Por aprender) la estrechan.
+6. Plegada, la lista de la edad siguiente. Al final, un consejo.
 
-- **La primera pantalla no pide nada.** Nombre, edad, pestañas y el juego caben en un móvil de
-  390x844 sin desplazar, y `e2e/dia-a-dia.spec.ts` lo mide.
-- **Los números de las pestañas se mueven al marcar; las líneas no.** Una línea se queda donde
-  está mientras se mira la pestaña y cambia de lista en la visita siguiente: si se fuera bajo el
-  pulgar no se podría desmarcar tras un desliz.
-- **«Por aprender» no es un veredicto**, y la pestaña lo dice: «Lo que aún no has marcado. No
+- **La primera versión iba en tres pestañas y no se entendía** (Santiago, 2026-12-25): dos de sus
+  tres preguntas quedaban a un toque, tras una etiqueta y un número. Ahora nada está escondido
+  salvo la lista de la edad siguiente.
+- **La primera pantalla no pide nada.** Nombre, edad, las dos cifras y el juego caben en un móvil
+  de 390x844 sin desplazar, y `e2e/dia-a-dia.spec.ts` lo mide.
+- **Las cifras se mueven al marcar; las líneas no.** Una línea se queda donde está y cambia de
+  lista al volver a estrecharla: si se fuera bajo el pulgar no se podría desmarcar tras un desliz.
+- **«Por aprender» no es un veredicto**, y la lista lo dice: «Toca lo que ya hace. Sin marcar no
   quiere decir que no lo haga.»
+- **Se ha mirado.** Dos revisiones sobre capturas (claro, oscuro, móvil y escritorio) con la guía
+  de diseño `impeccable`; lo que encontraron está corregido o anotado abajo.
 - **Le habla de tú y en el español de aquí.** Los CDC escriben de usted y en español de América
   («voltea la cabeza», «en el piso», «jala»). Lo que se enseña es una adaptación de AdelIA, frase
   a frase y con el mismo sentido (`milestones_cdc_es.json`); la frase original de los CDC se

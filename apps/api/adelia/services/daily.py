@@ -382,7 +382,10 @@ async def build_daily(*, user_id: UUID, profile_id: UUID | None, locale: str,
     # so the two screens never count them differently. Its own session.
     today_card = await build_today(user_id=user_id, profile_id=facts.profile_id, locale=locale,
                                    now=now)
-    doses = next((i["text"] for i in today_card["items"] if i["kind"] == "vaccine"), None)
+    # The count («2 vacunas pendientes»), not the names: the names are on
+    # Guardar, where they are noted, and five lines of them hid today's list.
+    line = today_card["line"]
+    doses = line["text"] if line and line["kind"] == "vaccine" else None
     return {
         "profile_id": str(facts.profile_id),
         "name": facts.display_name,
