@@ -11,12 +11,17 @@ Three things on one page, all picked by code and none written by a model:
    what most children, 75% or more, do by 2, 4, 6, 9, 12, 15, 18 and 24 months.
    A child of 4 months and 12 days sees the list of 4 months to tick and the
    list of 6 as what is coming.
-2. **One idea for today**, from the same pages («what you can do for your
-   4-month-old»). The day of her life picks it, so it is the same all day,
-   another one tomorrow, and nothing is stored to remember which.
+2. **What to play today and one piece of advice**, from the same pages («what
+   you can do for your 4-month-old»). The day of her life picks them, so they
+   are the same all day, others tomorrow, and nothing is stored to remember
+   which. «Otro juego» shows the next game of her age.
 3. **What she says back.** «Ya lo hace» on a line is a note (`observations`,
    kind `milestone`, the line's id in `code`), so it shows in Historial under
    its day and leaves with her export, like everything else she noted.
+
+4. **What has to be done today** (services/reminders): the list either
+   parent wrote, to tick, and the doses not noted, counted as Guardar counts
+   them.
 
 What it does not do, on purpose:
 
@@ -49,7 +54,9 @@ from adelia.agent.pediatrics import CORRECT_UNTIL_MONTHS, PRETERM_BEFORE_WEEKS, 
 from adelia.agent.record import MIDDAY
 from adelia.db import AsyncSessionLocal
 from adelia.enrichment.profile_service import age_in_months, get_profile_facts
-from adelia.models import Observation
+from adelia.models import Observation, TelegramLink
+from adelia.services import reminders
+from adelia.services.today import build_today
 
 _DATA = Path(__file__).resolve().parents[1] / "agent" / "data"
 _LANG = ("es", "en", "fr")
@@ -65,6 +72,23 @@ BEYOND_MONTHS = 30
 #: is her pediatrician's to give, not this page's. CDC's words are not edited:
 #: the idea is left out whole.
 SKIPPED_IDEAS = frozenset({"9.tip21", "12.tip05", "15.tip14", "12.tip09", "15.tip13"})
+
+
+#: The ideas that are not a game: how to feed, put to sleep, calm, keep safe or
+#: look after oneself. Read one by one on 2026-12-21. The rest are things to do
+#: WITH the child today (peekaboo, tummy time, a book, a ball), and those are
+#: what «Hoy jugamos» offers; these come one a day as «Un consejo». The five
+#: of SKIPPED_IDEAS are here too and are shown nowhere.
+CARE_IDEAS = frozenset({
+    *(f"2.tip{n:02d}" for n in (4, 5, 6, 8, 9, 10, 11, 12, 14, 15, 17)),
+    *(f"4.tip{n:02d}" for n in (5, 6, 8, 9, 14)),
+    *(f"6.tip{n:02d}" for n in (5, 8, 9, 10, 11)),
+    *(f"9.tip{n:02d}" for n in (8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 21, 22)),
+    *(f"12.tip{n:02d}" for n in (1, 4, 5, 8, 9, 10, 11, 13, 14, 17)),
+    *(f"15.tip{n:02d}" for n in (4, 7, 8, 9, 10, 12, 13, 14)),
+    *(f"18.tip{n:02d}" for n in (1, 3, 5, 6, 7, 8, 9, 10, 11, 13, 18)),
+    *(f"24.tip{n:02d}" for n in (2, 7, 8, 9, 13, 18)),
+})
 
 
 def _lang(locale: str) -> str:
@@ -247,17 +271,34 @@ def stages(months: int) -> tuple[dict | None, dict | None]:
     return (reached[-1] if reached else None), (coming[0] if coming else None)
 
 
-def idea_for(months: int, day_of_life: int, lang: str) -> dict | None:
-    """Today's idea: the ideas of the list she has reached, one a day in turn.
+def _ideas(months: int) -> tuple[list[dict], list[dict]]:
+    """The games and the pieces of advice of the list reached, in CDC's order.
 
-    Before two months they are the ideas of two months, the first page CDC
-    has: talking to her, tummy time while she is awake, holding her.
+    Before two months they are those of two months, the first page CDC has:
+    talking to her, tummy time while she is awake, holding her.
     """
     reached, coming = stages(months)
-    age = reached or coming
-    ideas = [t for t in age["tips"] if t["id"] not in SKIPPED_IDEAS]
-    idea = ideas[day_of_life % len(ideas)]
-    return {"id": idea["id"], "text": idea[lang]}
+    shown = [t for t in (reached or coming)["tips"] if t["id"] not in SKIPPED_IDEAS]
+    return ([t for t in shown if t["id"] not in CARE_IDEAS],
+            [t for t in shown if t["id"] in CARE_IDEAS])
+
+
+def play_for(months: int, day_of_life: int, lang: str) -> list[dict]:
+    """Every game of her age, today's first: «Otro juego» shows the next one.
+
+    The day of her life picks the first, so it is the same all day, another
+    one tomorrow, and nothing is stored to remember which.
+    """
+    games, _ = _ideas(months)
+    start = day_of_life % len(games)
+    return [{"id": t["id"], "text": t[lang]} for t in (*games[start:], *games[:start])]
+
+
+def tip_for(months: int, day_of_life: int, lang: str) -> dict:
+    """Today's piece of advice, one a day in turn like the game."""
+    _, care = _ideas(months)
+    tip = care[day_of_life % len(care)]
+    return {"id": tip["id"], "text": tip[lang]}
 
 
 def _stage(age: dict, done: set[str], lang: str, *, act_early: bool) -> dict:
@@ -268,6 +309,17 @@ def _stage(age: dict, done: set[str], lang: str, *, act_early: bool) -> dict:
     # line is unticked, and she can untick one without asking again.
     return {"months": age["months"], "at": at, "items": items,
             "note": _ACT_EARLY[lang].format(at=at) if act_early else None}
+
+
+def known_before(done: set[str], shown: set[str], lang: str) -> list[dict]:
+    """What is ticked from lists the page no longer shows, oldest list first.
+
+    «Ya sabe» is everything a parent has ticked for this child, and a child
+    of nine months had the list of four ticked five months ago.
+    """
+    return [{"id": m["id"], "area": m["area"], "text": m[lang], "done": True}
+            for age in catalogue() for m in age["milestones"]
+            if m["id"] in done and m["id"] not in shown]
 
 
 async def _ticked(session, profile_id: UUID) -> set[str]:
@@ -281,8 +333,9 @@ async def _ticked(session, profile_id: UUID) -> set[str]:
 
 def _empty(facts, *, reason: str) -> dict:
     return {"profile_id": str(facts.profile_id) if facts.profile_id else None,
-            "name": facts.display_name, "age": None, "reason": reason, "news": [], "idea": None,
-            "reached": None, "coming": None, "disclaimer": None, "source": None}
+            "name": facts.display_name, "age": None, "reason": reason, "news": [], "todo": [], "telegram": False,
+            "vaccines": None, "play": [], "tip": None, "reached": None, "coming": None,
+            "known_before": [], "disclaimer": None, "source": None}
 
 
 async def build_daily(*, user_id: UUID, profile_id: UUID | None, locale: str,
@@ -299,6 +352,14 @@ async def build_daily(*, user_id: UUID, profile_id: UUID | None, locale: str,
         if born is None or born > today:
             return _empty(facts, reason="no_birth_date")
         done = await _ticked(session, facts.profile_id)
+        # Whether a reminder with an hour will reach a phone, so the page
+        # never promises a message nobody will get.
+        telegram = await session.scalar(
+            sa.select(sa.literal(True)).select_from(TelegramLink)
+            .where(TelegramLink.user_id == user_id)) is True
+        todo = await reminders.list_today(
+            session, profile_id=facts.profile_id, today=today,
+            age_months=age_in_months(born, today=today), lang=lang)
 
     since, corrected = reference_date(born, today, facts.gestational_weeks)
     # Before the day she was due a preterm baby has no corrected age yet: she is
@@ -310,19 +371,32 @@ async def build_daily(*, user_id: UUID, profile_id: UUID | None, locale: str,
                                                  age=age_text(months, days, lang))
                          if corrected else None)}
     if months >= BEYOND_MONTHS:
-        return {**_empty(facts, reason="beyond"), "age": age}
+        # No lists past the ones CDC has here, but what has to be done today
+        # does not end at thirty months.
+        return {**_empty(facts, reason="beyond"), "age": age, "todo": todo, "telegram": telegram}
 
     reached, coming = stages(months)
     url_lang = "es" if lang == "es" else "en"
+    shown = {m["id"] for stage in (reached, coming) if stage for m in stage["milestones"]}
+    # The doses not noted, in the words of Guardar's own card (services/today),
+    # so the two screens never count them differently. Its own session.
+    today_card = await build_today(user_id=user_id, profile_id=facts.profile_id, locale=locale,
+                                   now=now)
+    doses = next((i["text"] for i in today_card["items"] if i["kind"] == "vaccine"), None)
     return {
         "profile_id": str(facts.profile_id),
         "name": facts.display_name,
         "age": age,
         "reason": None,
         "news": news_for(since, today, lang) if since <= today else [],
-        "idea": idea_for(months, (today - born).days, lang),
+        "todo": todo,
+        "telegram": telegram,
+        "vaccines": doses,
+        "play": play_for(months, (today - born).days, lang),
+        "tip": tip_for(months, (today - born).days, lang),
         "reached": _stage(reached, done, lang, act_early=True) if reached else None,
         "coming": _stage(coming, done, lang, act_early=False) if coming else None,
+        "known_before": known_before(done, shown, lang),
         "disclaimer": _NOT_A_TEST[lang],
         "source": {"name": _SOURCE[lang], "url": (reached or coming)["url"][url_lang]},
     }
@@ -365,5 +439,5 @@ async def set_milestone(*, user_id: UUID, profile_id: UUID, milestone_id: str, d
 
 
 __all__ = ["BEYOND_MONTHS", "KIND", "SKIPPED_IDEAS", "SOURCE", "age_text", "build_daily",
-           "catalogue", "idea_for", "milestone_text", "news_for", "reference_date",
-           "set_milestone", "stages", "turns"]
+           "CARE_IDEAS", "catalogue", "known_before", "milestone_text", "news_for", "play_for",
+           "reference_date", "set_milestone", "stages", "tip_for", "turns"]

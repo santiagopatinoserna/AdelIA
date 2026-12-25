@@ -166,6 +166,9 @@ DAILY_NOTES = {
 MILESTONES_TICKED = {"es": "lo que ya hace", "en": "what they do now",
                      "fr": "ce qu’il sait faire"}
 
+REMINDERS = {"es": "los recordatorios que apuntas", "en": "the reminders you write",
+             "fr": "les rappels que tu notes"}
+
 #: Where the profile's own list starts in `privacy.whatBody`.
 PROFILE_OPENING = {"es": "los perfiles de tus bebés", "en": "your baby's profiles",
                    "fr": "les profils de tes bébés"}
@@ -186,6 +189,8 @@ def test_the_policy_lists_what_is_asked_at_birth_and_the_notes_of_her_days(local
     # named with the other notes, inside their parenthesis.
     notes = what[what.index("(", what.index(DAILY_NOTES[locale])):]
     assert MILESTONES_TICKED[locale] in notes[: notes.index(")")], locale
+    # And the reminders either parent writes there (services/reminders).
+    assert REMINDERS[locale] in notes[: notes.index(")")], locale
 
 
 @pytest.mark.parametrize("locale", LOCALES)

@@ -60,20 +60,49 @@ def test_a_preterm_baby_is_read_from_the_day_she_was_due_until_she_is_two():
     assert daily.reference_date(date(2024, 12, 1), TODAY, 30) == (date(2024, 12, 1), False)
 
 
-def test_the_idea_is_the_same_all_day_and_another_one_tomorrow():
-    first = daily.idea_for(4, 133, "es")
+def test_the_game_is_the_same_all_day_and_another_one_tomorrow():
+    today, tomorrow = daily.play_for(4, 133, "es"), daily.play_for(4, 134, "es")
 
-    assert first == daily.idea_for(4, 133, "es")
-    assert first["id"] != daily.idea_for(4, 134, "es")["id"]
-    assert first["id"].startswith("4.tip") and first["text"]
-    # Before two months: the ideas of the first page CDC has.
-    assert daily.idea_for(0, 10, "es")["id"].startswith("2.tip")
+    assert today == daily.play_for(4, 133, "es")
+    assert today[0]["id"] != tomorrow[0]["id"]
+    # «Otro juego» goes through every game of the age once, today's first.
+    assert today[1:] + today[:1] == tomorrow
+    assert len({g["id"] for g in today}) == len(today) == 14
+    assert all(g["id"].startswith("4.tip") and g["text"] for g in today)
+    # Before two months: the games of the first page CDC has.
+    assert daily.play_for(0, 10, "es")[0]["id"].startswith("2.tip")
+
+
+def test_a_game_is_something_to_do_with_the_child_and_advice_is_the_rest():
+    games = {g["id"] for g in daily.play_for(4, 0, "en")}
+    # Peekaboo and a toy to follow are games; what to feed and screens are not.
+    assert {"4.tip13", "4.tip10"} <= games
+    assert not games & {"4.tip06", "4.tip05", "4.tip09"}
+    assert daily.tip_for(4, 0, "en")["id"] in daily.CARE_IDEAS
+    assert daily.tip_for(4, 0, "en") != daily.tip_for(4, 1, "en")
+    # Every age has both, and every idea CDC gives is one or the other.
+    for age in daily.catalogue():
+        ids = {t["id"] for t in age["tips"]}
+        assert len(ids - daily.CARE_IDEAS) >= 8 and len(ids & daily.CARE_IDEAS) >= 5
+    assert daily.CARE_IDEAS <= {t["id"] for a in daily.catalogue() for t in a["tips"]}
+    assert daily.SKIPPED_IDEAS <= daily.CARE_IDEAS
 
 
 def test_no_day_of_her_first_thirty_months_shows_a_skipped_idea():
     for day in range(0, 915):
         months = int(day / 30.4375)
-        assert daily.idea_for(months, day, "en")["id"] not in daily.SKIPPED_IDEAS
+        shown = {daily.tip_for(months, day, "en")["id"],
+                 *(g["id"] for g in daily.play_for(months, day, "en"))}
+        assert not shown & daily.SKIPPED_IDEAS
+
+
+def test_what_was_ticked_on_a_list_now_behind_is_still_what_the_child_knows():
+    done = {"4.holds_toy", "2.looksface", "9.is_shy"}
+
+    before = daily.known_before(done, shown={"9.is_shy"}, lang="es")
+
+    assert [m["id"] for m in before] == ["2.looksface", "4.holds_toy"]
+    assert before[0]["text"] == "Te mira a la cara" and before[0]["done"] is True
 
 
 @pytest.mark.parametrize("since,lang,lines", [
@@ -171,7 +200,8 @@ async def test_a_child_of_four_months_and_twelve_days():
     first = page["reached"]["items"][0]
     assert first == {"id": "4.smiles_attention", "area": "social", "done": False,
                      "text": "Sonríe él solo para llamar tu atención"}
-    assert page["idea"]["id"].startswith("4.tip")
+    assert page["play"][0]["id"].startswith("4.tip") and page["tip"]["id"] in daily.CARE_IDEAS
+    assert page["todo"] == [] and page["known_before"] == []
     # 4 months and 12 days: nothing turned today, and the list of 6 is 50 days off.
     assert page["news"] == ["Faltan 50 días para la lista de los 6 meses."]
     # CDC's own sentence under the list she has reached, and never under the
@@ -272,8 +302,8 @@ async def test_without_a_birth_date_the_page_says_so_and_shows_no_list():
 
     page = await _page(user_id)
 
-    assert (page["reason"], page["age"], page["reached"], page["coming"], page["idea"]) == (
-        "no_birth_date", None, None, None, None)
+    assert (page["reason"], page["age"], page["reached"], page["coming"], page["play"]) == (
+        "no_birth_date", None, None, None, [])
 
 
 @db
@@ -284,7 +314,7 @@ async def test_past_the_lists_it_holds_it_shows_none():
     page = await _page(user_id)
 
     assert page["reason"] == "beyond" and page["age"]["text"] == "3 años y 9 meses"
-    assert (page["reached"], page["coming"], page["idea"]) == (None, None, None)
+    assert (page["reached"], page["coming"], page["play"], page["tip"]) == (None, None, [], None)
 
 
 @db
@@ -296,7 +326,7 @@ async def test_a_newborn_sees_what_comes_at_two_months_and_nothing_to_tick_behin
 
     assert page["age"]["text"] == "12 días"
     assert page["reached"] is None and page["coming"]["months"] == 2
-    assert page["idea"]["id"].startswith("2.tip")
+    assert page["play"][0]["id"].startswith("2.tip")
 
 
 @db

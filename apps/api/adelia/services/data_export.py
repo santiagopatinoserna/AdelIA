@@ -34,6 +34,7 @@ from adelia.models import (
     Entity,
     Observation,
     Profile,
+    Reminder,
 )
 
 EXPORT_FORMAT = "adelia-export-v1"
@@ -199,6 +200,13 @@ async def build_export(db: AsyncSession, user_id: uuid.UUID) -> dict[str, Any]:
         .all()
     )
 
+    reminders = (
+        (await db.execute(
+            sa.select(Reminder).where(Reminder.user_id == user_id).order_by(Reminder.created_at)))
+        .scalars()
+        .all()
+    )
+
     # The conversations she can still see in the chat, like the documents:
     # one she deleted is not offered back to her here either.
     chat_sessions = (
@@ -334,6 +342,20 @@ async def build_export(db: AsyncSession, user_id: uuid.UUID) -> dict[str, Any]:
                     "created_at": _iso(o.created_at),
                 }
                 for o in observations
+            ],
+            # What either parent asked to be reminded of (services/reminders).
+            "reminders": [
+                {
+                    "id": str(r.id),
+                    "profile_id": str(r.profile_id),
+                    "text": r.what,
+                    "time": r.at.strftime("%H:%M") if r.at else None,
+                    "repeat": r.repeat,
+                    "day": _iso(r.day),
+                    "done_on": _iso(r.done_on),
+                    "created_at": _iso(r.created_at),
+                }
+                for r in reminders
             ],
             "chat_sessions": [
                 {

@@ -23,11 +23,10 @@ REVISION = "0032_milestones"
 PREVIOUS = "0031_old_consultation_audio"
 
 
-def test_this_revision_is_the_only_head_and_follows_the_old_recordings():
-    heads = _alembic_words("heads")
+def test_this_revision_follows_the_old_recordings():
+    # The single head is asserted by the newest migration's test (0033).
     chain = _alembic_words("history", "-r", f"{PREVIOUS}:{REVISION}")
 
-    assert heads == [REVISION]
     assert [w.rstrip(",") for w in chain[:2]] == [PREVIOUS, REVISION]
 
 

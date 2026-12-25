@@ -5,7 +5,7 @@ from uuid import UUID as PyUUID
 
 from sqlalchemy import (
     BigInteger, Boolean, Column, CheckConstraint, Computed, Date, DateTime, Float, ForeignKey,
-    Index, Integer, LargeBinary, SmallInteger, String, Text, text
+    Index, Integer, LargeBinary, SmallInteger, String, Text, Time, text
 )
 from sqlalchemy.dialects.postgresql import UUID, JSONB, TSVECTOR
 from sqlalchemy.orm import Mapped, deferred, mapped_column, relationship
@@ -522,6 +522,50 @@ class Observation(Base):
               # `text` here is the column above, as with `timed`.
               postgresql_where=expression.text("code IS NOT NULL")),
     )
+
+#: How often a reminder comes back (migration 0033): every day, or the one day.
+REMINDER_REPEATS = ("daily", "once")
+#: Longest reminder: a title to read on a lock screen, not a note.
+REMINDER_MAX_CHARS = 80
+
+
+class Reminder(Base):
+    """Something a parent wants to be reminded of for one child (migration 0033).
+
+    Día a día, 2026-12-21: «la mamá dice que todo es su carga mental». The
+    list of what has to be done today lives here instead of in one parent's
+    head: either of them writes it once, and whoever opens the page sees it
+    and ticks it. `done_on` and `sent_on` are days, not flags: a daily
+    reminder is done today and due again tomorrow with nothing to reset.
+    """
+
+    __tablename__ = "reminders"
+    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()"))
+    user_id = Column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    profile_id = Column(
+        UUID(as_uuid=True), ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False
+    )
+    what = Column(String(REMINDER_MAX_CHARS), nullable=False)
+    #: The hour it is for, in Madrid. NULL: any time today.
+    at = Column(Time)
+    repeat = Column(String(8), nullable=False)
+    #: The day it starts: the only day of a `once`, the first of a `daily`.
+    day = Column(Date, nullable=False)
+    done_on = Column(Date)
+    #: The last day it went out by Telegram, so it goes out once a day.
+    sent_on = Column(Date)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        CheckConstraint(
+            "repeat IN (" + ", ".join(f"'{r}'" for r in REMINDER_REPEATS) + ")",
+            name="ck_reminders_repeat",
+        ),
+        Index("ix_reminders_profile", "profile_id"),
+    )
+
 
 # M6 ShareLink already defined at line 145 — uses existing schema from migration 0001:
 # fields: revoked (bool), access_count, last_accessed_at, expires_at, token.
