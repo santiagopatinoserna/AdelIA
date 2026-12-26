@@ -5,6 +5,9 @@
 .header a, .record summary { display:flex; align-items:center; min-height:48px; }
 .ask :global(button) { min-height:48px; }
 .home :global(.home-language) { display:inline-flex; align-items:center; gap:4px; color:var(--color-ink-soft); }
+/* Kept here although globals.css styles the picker too (the dashboard's bar
+   uses it since the December redesign): e2e/mother-first-page loads this file
+   alone into fixed markup and measures the select at 48 px. */
 .home :global(.home-language select) { min-height:48px; min-width:52px; padding:8px 4px; background:transparent; color:var(--color-ink); font-size:13px; border:0; }
 .home :global(.home-language option) { background:var(--color-surface); }
 .main { padding-top:16px; padding-bottom:16px; }
@@ -55,3 +58,26 @@
 .footerInner nav a { display:inline-flex; align-items:center; min-height:48px; font-size:12px; }
 .license { padding-bottom:20px; font-size:11px; color:var(--color-ink-soft); }
 @media(min-width:700px) { .main { padding-top:52px; } .ask { margin-top:32px; } }
+.daily { margin-top:16px; padding-top:28px; border-top:1px solid var(--color-line); }
+/* A desktop gets two columns, not the phone stretched (December redesign): the
+   question and its answer keep a reading column of about 66 characters on the
+   left; Lucía's story and Día a día sit beside it. The grid is .main's, with
+   .workspace dissolved into it, because Día a día follows the cookie banner in
+   the page (the banner stays right under a phone's first screen). The question
+   spans the first three rows; the third is the flexible one, so its height
+   goes there and not between Lucía and Día a día. */
+@media(min-width:1080px) {
+  .header, .main, .footerInner, .license { max-width:1180px; padding-inline:40px; }
+  .main { padding-top:64px; display:grid; grid-template-columns:minmax(0,1fr) 360px;
+    grid-template-rows:auto auto 1fr; column-gap:88px; align-items:start; }
+  .workspace { display:contents; }
+  .command { grid-column:1; grid-row:1 / span 3; max-width:620px; }
+  .record { grid-column:2; grid-row:1; margin-top:6px; }
+  .record > details { padding-top:0; border-top:0; }
+  .daily { grid-column:2; grid-row:2; margin-top:28px; }
+  .main > :not(.workspace, .daily) { grid-column:1; }
+  .headline { font-size:46px; line-height:1.1; }
+  .intro { margin-top:14px; font-size:17px; }
+  .support { max-width:620px; margin-top:40px; }
+  .footerInner { padding-top:28px; }
+}

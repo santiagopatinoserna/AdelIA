@@ -14,9 +14,12 @@ export default function SignInPage() {
   const [state, action, pending] = useActionState(sendMagicLink, initial);
 
   return (
-    <main className="flex min-h-screen items-center justify-center px-6 py-16">
+    // On a phone the form is the page: the card inside it took a fifth of the
+    // width and centred everything 440 px down (December redesign, problem
+    // 11). From sm it is the card in the middle of the canvas it was.
+    <main className="flex min-h-[100dvh] justify-center px-5 pb-16 pt-10 sm:items-center sm:px-6 sm:py-16">
       <div className="w-full max-w-md">
-        <div className="ad-card p-8 md:p-10">
+        <div className="sm:rounded-[1.25rem] sm:border sm:border-line sm:bg-surface sm:p-10 sm:shadow-soft">
           <span className="font-display text-2xl font-semibold tracking-tight text-ink">
             Adel<span className="text-accent-text">IA</span>
           </span>
@@ -31,8 +34,8 @@ export default function SignInPage() {
                 <span className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-primary-tint text-primary-text ring-1 ring-primary-tint-line">
                   <MailCheck className="h-6 w-6" strokeWidth={1.8} />
                 </span>
-                <h1 className="mt-4 text-2xl text-ink">{t("sentTitle")}</h1>
-                <p className="mt-2 text-sm leading-relaxed text-ink-soft">
+                <h1 className="mt-4 text-balance font-display text-page text-ink">{t("sentTitle")}</h1>
+                <p className="mt-3 text-base leading-relaxed text-ink-soft">
                   {t("sentBody", { email: state.email ?? "" })}
                 </p>
                 <form action={action} className="mt-6">
@@ -52,8 +55,8 @@ export default function SignInPage() {
               </div>
             ) : (
               <>
-                <h1 className="mt-6 text-2xl text-ink">{t("heading")}</h1>
-                <p className="mt-2 text-sm leading-relaxed text-ink-soft">{t("instr")}</p>
+                <h1 className="mt-10 text-balance font-display text-page text-ink sm:mt-8">{t("heading")}</h1>
+                <p className="mt-3 text-base leading-relaxed text-ink-soft">{t("instr")}</p>
 
                 <p className="mt-4 flex items-center gap-1.5 text-xs text-primary-text">
                   <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-primary-text" strokeWidth={2} />

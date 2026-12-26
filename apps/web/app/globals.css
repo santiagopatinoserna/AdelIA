@@ -179,6 +179,18 @@
   /* Reading scale of the answers (REDISENO.md). Tailwind turns each into a
      `text-*` utility with its own line height. answer: 17/27 px, inside the
      24-30 px band answer-reading.spec.ts measures. */
+  /* The title of a screen (December redesign, docs/specs/REDISENO_2026-12.md):
+     one size for every screen with an account, the only Fraunces on it, and
+     almost always the baby's name. It was 23 px on Guardar and Historial and
+     36 on Día a día, so no screen looked like the others. 30 px on a phone,
+     36 from a desktop's width. */
+  --text-page: clamp(1.875rem, 1.6rem + 1vw, 2.25rem);
+  --text-page--line-height: 1.12;
+  --text-page--letter-spacing: -0.02em;
+  /* A part of a screen («Para hoy», «Hoy», a day of Historial): Hanken, not
+     Fraunces, so one serif per screen stays the title. */
+  --text-section: 1.25rem;
+  --text-section--line-height: 1.3;
   --text-title: 1.4375rem;
   --text-title--line-height: 1.25;
   --text-lead: 1.1875rem;
@@ -554,6 +566,30 @@
   }
   .ad-btn-ghost:hover { background: var(--color-surface-2); border-color: var(--color-primary-text); }
 
+  /* An icon or a word that must not compete (the gear, the clip, the micro,
+     «Grabar la consulta» beside the greeting): no box until it is touched.
+     Every one of them had a 1 px outline, and with the same outline on
+     everything nothing stood out (REDISENO_2026-12.md, problem 3). The 44 px
+     target is the .ad-btn floor; the ring of :focus-visible still draws. */
+  .ad-btn-quiet {
+    background: transparent;
+    color: var(--color-ink-soft);
+    border-color: transparent;
+  }
+  .ad-btn-quiet:hover { background: var(--color-surface-2); color: var(--color-ink); }
+  .ad-btn-quiet:active { background: var(--color-primary-tint); }
+  .ad-btn-quiet:disabled { background: transparent; border-color: transparent; }
+
+  /* The main action with nothing to send yet (the landing's «Preguntar»
+     before three letters). The tonal grey of :disabled made it look like any
+     second button (problem 4); in a light pine it is still the green button,
+     waiting. Not when busy: that one keeps the full pine (rule above). */
+  .ad-btn-primary:disabled:not([aria-busy="true"]) {
+    background: var(--color-primary-tint);
+    border-color: var(--color-primary-tint-line);
+    color: color-mix(in srgb, var(--color-on-primary-tint) 62%, transparent);
+  }
+
   /* Accent: the button of DISCOVERING ("Preguntar"). Dark ink on amber, never
      white: white on honey-400 measured 2,30:1. The accent-line hairline is
      mandatory, it is what satisfies 1.4.11 over cream. */
@@ -585,6 +621,32 @@
 
   /* The one primary action of a phone screen: 52 px, a thumb's target. */
   .ad-btn-lg { min-height: var(--tap-lg); font-size: 1.0625rem; border-radius: 0.875rem; }
+
+  /* The compact language picker (LocaleSwitcher `compact`): a globe and the
+     browser's own select, so all three languages are one tap away without
+     the language weighing more than the page. The landing's top bar and,
+     since the December redesign, the dashboard's. 48 px tall for the thumb. */
+  .home-language {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding-left: 8px;
+    border-radius: 999px;
+    color: var(--color-ink-soft);
+    transition: background-color 0.15s var(--ease-out-soft);
+  }
+  .home-language:hover { background: var(--color-surface-2); }
+  .home-language select {
+    min-height: 48px;
+    min-width: 52px;
+    padding: 8px 4px;
+    background: transparent;
+    color: var(--color-ink);
+    font-size: 13px;
+    border: 0;
+    cursor: pointer;
+  }
+  .home-language option { background: var(--color-surface); }
 
   /* A short choice in a row (the plan map): a pill, 44 px tall. */
   .ad-pill {
@@ -710,6 +772,48 @@
     textarea[data-early-ask][aria-busy="true"] { animation: ad-early-wait 1.4s ease-in-out infinite alternate; }
   }
   @keyframes ad-early-wait { from { opacity: 0.85; } to { opacity: 0.55; } }
+
+  /* The one field of Guardar and Preguntar (components/agent/agent-input):
+     one capsule that holds the clip, the words and the micro or send, the
+     shape of every message field she already knows. They were three boxes
+     side by side, each with its outline, on a band of another colour and
+     another width than the column (December redesign, problem 2). The ring
+     of focus is the capsule's: the textarea inside draws none of its own. */
+  .ad-composer {
+    display: flex;
+    align-items: flex-end;
+    /* 2 px between the three, and a narrow gutter around the capsule: at
+       360 px the longest placeholder («Demande-en plus à ce sujet») has to
+       fit whole (e2e/usability-findings measures it). */
+    gap: 0.125rem;
+    padding: 0.3125rem;
+    background: var(--color-surface);
+    border: 1.5px solid var(--color-line-control);
+    border-radius: 1.625rem;
+    box-shadow: var(--shadow-lift);
+    transition: border-color 0.15s var(--ease-out-soft), box-shadow 0.15s var(--ease-out-soft);
+  }
+  .ad-composer:hover { border-color: var(--color-primary-text); }
+  .ad-composer:focus-within {
+    border-color: var(--color-primary-text);
+    box-shadow: 0 0 0 4px var(--color-focus-halo), var(--shadow-lift);
+  }
+  .ad-composer textarea {
+    flex: 1;
+    min-width: 0;
+    min-height: var(--tap-md);
+    max-height: 8rem;
+    resize: none;
+    background: transparent;
+    border: 0;
+    padding: 0.6875rem 0.375rem;
+    font-size: 1rem;
+    line-height: 1.375rem;
+    color: var(--color-ink);
+  }
+  .ad-composer textarea::placeholder { color: var(--color-ink-faint); }
+  .ad-composer textarea:focus-visible { outline: none; box-shadow: none; }
+  .ad-composer .ad-btn { border-radius: 999px; }
 
   /* Suggested question: a quiet full-width row, 48 px tall, no box. */
   .ad-chip {

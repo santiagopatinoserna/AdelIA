@@ -101,7 +101,7 @@ export function ChatInput({
       {/* Fixed clinical disclaimer (audit 3.8). It sits in the composer, not
           in the page footer, because the composer is the part of the column
           that never scrolls away. */}
-      <ClinicalDisclaimer className="mt-2" />
+      <ClinicalDisclaimer className="mt-2 px-1" />
     </form>
   );
 }
