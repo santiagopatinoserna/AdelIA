@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { CalendarDays } from "lucide-react";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 
@@ -63,13 +62,12 @@ export default async function DailyPage({
 
   const t = await getTranslations("daily");
   const byAge = [...profiles].sort((a, b) => a.created_at.localeCompare(b.created_at));
-  return (
-    <main className="mx-auto max-w-2xl px-5 py-8 sm:px-6 sm:py-10">
-      {/* Whose day it is and how old: one line of name, large, and the age
-          beside it. No label over it: the page is the child's. */}
-      <h1 className="min-w-0 text-balance font-display text-4xl leading-none text-ink">
-        {day.name ?? t("title")}
-      </h1>
+  // Whose day it is and how old: one line of name, large, and the age under
+  // it. No label over it: the page is the child's. The h1 is the first child
+  // of <main> (e2e/dia-a-dia); the rest of the head goes into the board's left
+  // column, so on a desktop the name stands over today and the list beside.
+  const head = (
+    <>
       {day.age && (
         <p data-testid="daily-age" className="mt-2 text-lg text-ink-soft">
           {day.age.text}
@@ -98,22 +96,38 @@ export default async function DailyPage({
       {day.reason === "beyond" && <p className="mt-6 text-base text-ink">{t("beyond")}</p>}
 
       {/* What is new today, in dates: a month turned, a list reached, how far
-          the next one is. Nothing when nothing is. */}
+          the next one is. Nothing when nothing is. Plain lines: a calendar
+          icon in front of each said «date» twice (December redesign). */}
       {day.news.length > 0 && (
-        <ul data-testid="daily-news" aria-label={t("newsLabel")} className="mt-3 flex flex-col gap-1">
+        <ul data-testid="daily-news" aria-label={t("newsLabel")} className="mt-3 flex flex-col gap-0.5">
           {day.news.map((line) => (
-            <li key={line} className="flex items-start gap-2 text-sm text-ink-soft">
-              <CalendarDays className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.9} aria-hidden />
+            <li key={line} className="text-[0.9375rem] leading-snug text-ink-soft">
               {line}
             </li>
           ))}
         </ul>
       )}
+    </>
+  );
 
-      {day.reason !== "no_birth_date" && <DailyBoard day={day} locale={locale} />}
+  // From lg the page is two columns, today on the left and the list of the
+  // age on the right (components/daily-board): on a desktop the list was a
+  // screen below the game (December redesign, problem 7), and nothing on the
+  // page is hidden either way. The grid is <main> itself; on a phone it is the
+  // one column it was, in the same order.
+  return (
+    <main className="mx-auto max-w-2xl px-5 py-7 sm:px-6 sm:py-10 lg:grid lg:max-w-6xl lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)] lg:grid-rows-[auto_1fr] lg:gap-x-16 lg:px-10 xl:gap-x-20">
+      <h1 className="min-w-0 text-balance font-display text-4xl leading-none text-ink lg:col-start-1 lg:row-start-1 lg:text-5xl">
+        {day.name ?? t("title")}
+      </h1>
+      {day.reason !== "no_birth_date" ? (
+        <DailyBoard day={day} locale={locale} head={head} />
+      ) : (
+        <div className="lg:col-start-1 lg:row-start-2">{head}</div>
+      )}
 
       {day.disclaimer && day.source && (
-        <div data-testid="daily-source" className="mt-8 border-t border-line pt-4 text-sm leading-relaxed text-ink-soft">
+        <div data-testid="daily-source" className="mt-10 border-t border-line pt-4 text-sm leading-relaxed text-ink-soft lg:col-span-2 lg:row-start-3">
           <p>{day.disclaimer}</p>
           <p className="mt-2">
             {t("source")}{" "}

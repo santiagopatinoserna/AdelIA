@@ -272,6 +272,11 @@ test("4. the probe sees what is on a control, not what is under its corners", as
   const mic = page.getByRole("button", { name: CATALOGS.fr.demo.dictate });
   await expect(mic).toBeVisible();
   await page.getByTestId("consent-banner").getByTestId("consent-reject").click();
+  // Reaching the banner scrolled the page; back to the top, where the mic is
+  // whole. The page used to shrink under 932 px once the banner went, which
+  // brought it back by itself; with Día a día under the banner (December
+  // redesign) it stays scrolled.
+  await page.evaluate(() => window.scrollTo(0, 0));
   for (const left of [null, 6]) {
     if (left !== null) {
       // Scrolled away but for its last 6 px, where only the rounded corners show.

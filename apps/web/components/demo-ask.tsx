@@ -2,7 +2,6 @@
 
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { signIn } from "next-auth/react";
 import { ArrowUpRight, Loader2, Mic, MicOff, Phone, ShieldAlert, Stethoscope } from "lucide-react";
 import { AnswerSources } from "@/components/answer-sources";
 import { AnswerContent, type AnswerCorpusStats } from "@/components/answer-content";
@@ -14,6 +13,7 @@ import { track } from "@/lib/analytics";
 import { emergencyNumber } from "@/lib/emergency";
 import { useEarlyAsk } from "@/lib/early-ask";
 import { keepLandingQuestion } from "@/lib/landing-question";
+import { openGuestSpace } from "@/lib/guest-space";
 
 const SPEECH_LANG: Record<string, string> = { es: "es-ES", en: "en-GB", fr: "fr-FR" };
 
@@ -34,27 +34,6 @@ type DemoAnswer = {
 };
 
 type Clarification = { field: DemoClarify["field"]; value: string };
-
-// "La demo es la app real" (2026-11-06). Her first question, a suggestion or
-// "Grabar la consulta" opens the real panel with Lucía: a guest session is
-// created without asking for anything (lib/auth.ts, provider "guest") and the
-// question is answered there by the agent, once. Only when the guest cannot
-// be created (the API's anti-bot brake, an outage) does this page answer
-// itself through the keyless /api/demo/ask, so the question is never lost.
-// `hasSession`: she already has a space (or an account) in this browser.
-async function openGuestSpace(locale: string, hasSession: boolean): Promise<boolean> {
-  if (hasSession) return true;
-  try {
-    const res = await signIn("guest", { redirect: false, locale });
-    const ok = Boolean(res?.ok && !res.error);
-    // A funnel step, sent before the navigation that follows (no-op without
-    // consent). Never the question: only that a space was opened.
-    if (ok) track("guest_created", { now: true });
-    return ok;
-  } catch {
-    return false;
-  }
-}
 
 export function DemoAsk({ suggested, corpusStats, hasSession = false, consentNote }: {
   suggested: string[];

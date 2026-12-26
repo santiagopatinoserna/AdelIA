@@ -5,7 +5,7 @@ import { streamAgent, getSuggestions, dismissSuggestion } from "@/lib/agent-clie
 import type { AgentCard, AgentThread } from "@/lib/agent-types";
 import type { Citation, EvidenceCitation } from "@/lib/chat-types";
 import { AnswerContent } from "@/components/answer-content";
-import { Mic, Phone, RotateCcw } from "lucide-react";
+import { ArrowUpRight, Mic, Phone, RotateCcw } from "lucide-react";
 import { CardRenderer, type CardActionHandler } from "./cards/card-renderer";
 import { AgentInput } from "./agent-input";
 import { AgentSources } from "./agent-sources";
@@ -150,7 +150,6 @@ export function AgentCanvas({
     { id: "ask-example-weight", text: tAsk("weight") },
     { id: "ask-example", text: tAsk(askExampleKey(months)) },
   ];
-  const [qOpen, qClose] = locale === "fr" ? ["« ", " »"] : ["“", "”"];
   const askMode = mode === "ask";
   // Only a thread about the child on screen can be resumed; one about a
   // sibling stays in the history.
@@ -428,8 +427,19 @@ export function AgentCanvas({
       data-testid="agent-canvas"
       className="ad-agent-canvas flex h-[calc(100dvh-7rem)] flex-col md:h-[calc(100dvh-3.5rem)]"
     >
-      {/* One reading column, the page's main landmark. */}
-      <main className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col">
+      {/* One reading column, the page's main landmark. On a desktop with no
+          conversation yet, the column is one group in the middle of the
+          screen: the greeting, "Hoy", "Más" and, right under them, the field
+          (December redesign, problem 1: the greeting floated in the middle,
+          «Grabar la consulta» alone in the corner and the field 800 px
+          below). Once she asks, the thread takes the height and the field
+          goes to the foot, as on a phone. A phone and a tablet read from the
+          top with the field under the thumb (usability run, 2026-11-11). */}
+      <main
+        className={`mx-auto flex min-h-0 w-full max-w-2xl flex-1 flex-col ${
+          messages.length === 0 ? "lg:justify-center lg:pb-[6vh]" : ""
+        }`}
+      >
         <ProfileSwitcher />
         {/* "Falta el botón para grabar la cita con el médico" (2026-11-06):
             the real recorder, consent first, one tap from the main screen,
@@ -445,15 +455,18 @@ export function AgentCanvas({
             name stays the full one): with the full label «Nueva conversación»
             wrapped to a second row at 360 px, and at 390 in French, and took
             52 px from the answer (usability run, 2026-11-11). */}
-        <header className="flex flex-wrap items-center gap-2 px-3 pt-2">
+        {/* Two quiet actions, no outlines (problem 3): they are doors, and the
+            field is the action. The record button keeps its pine words and
+            its micro, so it still reads as something to press. */}
+        <header className="flex flex-wrap items-center gap-1 px-2 pt-2 sm:px-3">
           {!askMode && (
             <Link
               href="/dashboard/consulta/grabar"
               data-testid="record-consult"
               aria-label={messages.length > 0 ? tg("recordConsult") : undefined}
-              className="ad-btn ad-btn-ghost min-h-[44px] px-3.5 text-sm"
+              className="ad-btn ad-btn-quiet px-3 text-[0.9375rem] text-primary-text hover:text-primary-text-hover"
             >
-              <Mic className="h-4 w-4" strokeWidth={2.2} aria-hidden />
+              <Mic className="h-[1.125rem] w-[1.125rem]" strokeWidth={2.2} aria-hidden />
               {messages.length > 0 ? tg("recordConsultShort") : tg("recordConsult")}
             </Link>
           )}
@@ -462,7 +475,7 @@ export function AgentCanvas({
               type="button"
               data-testid="continue-conversation"
               onClick={resume}
-              className="ad-btn ad-btn-ghost min-h-[44px] px-3.5 text-sm"
+              className="ad-btn ad-btn-quiet px-3 text-[0.9375rem] text-primary-text hover:text-primary-text-hover"
             >
               {tg("continueConversation")}
             </button>
@@ -475,34 +488,31 @@ export function AgentCanvas({
               data-testid="new-conversation"
               disabled={busy}
               onClick={() => { threadRef.current = null; setMessages([]); dropTrends(); }}
-              className="ad-btn ad-btn-ghost min-h-[44px] px-3.5 text-sm"
+              className="ad-btn ad-btn-quiet px-3 text-[0.9375rem] text-ink"
             >
               {tg("newConversation")}
             </button>
           )}
         </header>
-        {/* Empty state on lg+: the greeting, the age, "Hoy" and "Más" (or the
-            example questions) are the only children, so `justify-content` centres the block instead
-            of leaving 44 % of the column blank under it with nothing to
-            scroll. `safe center` and not `center`: once the content DOES
-            overflow (a short viewport), plain centring pushes the top of the
-            block out of reach, while `safe` falls back to flex-start.
-            From lg only: on a tablet held upright (768x1024) the centring
+        {/* Empty state on lg+: this area takes only its content's height
+            (`flex: 0 1 auto`), so main centres it together with the header
+            above and the field below, instead of centring the greeting alone
+            and leaving the field at the foot. It still shrinks and scrolls
+            when a short viewport cannot hold it, so nothing is pushed out of
+            reach. From lg only: on a tablet held upright (768x1024) centring
             opened the panel on about 250 px of blank above the greeting
             (usability run, 2026-11-11). The tablet and the phone read from
             the top. */}
         <div
-          className={`min-h-0 flex-1 overflow-y-auto p-3 ${
-            messages.length === 0
-              ? "lg:flex lg:flex-col lg:[justify-content:safe_center]"
-              : ""
+          className={`min-h-0 overflow-y-auto px-5 pb-3 pt-3 sm:px-6 md:px-3 ${
+            messages.length === 0 ? "flex-1 lg:flex-[0_1_auto] lg:pb-6" : "flex-1"
           }`}
         >
           {/* The one headline of this screen, the only serif on it. */}
           {/* Always the page's h1; once the thread has started it stays for
               screen readers only (axe page-has-heading-one), and the answers
               below start their headings at h2. */}
-          <h1 className={messages.length === 0 ? "ad-rise font-display text-title text-ink" : "sr-only"}>
+          <h1 className={messages.length === 0 ? "ad-rise text-balance font-display text-page text-ink" : "sr-only"}>
             {askMode
               ? activeName ? t("askGreetingWithName", { name: activeName }) : t("askGreeting")
               : activeName ? t("greetingWithName", { name: activeName }) : t("greeting")}
@@ -517,19 +527,23 @@ export function AgentCanvas({
               are what the screen is for. Three, not a showcase: two that her
               own notes answer and one for the sources. */}
           {messages.length === 0 && askMode && (
-            <div className="mt-6">
-              <p className="text-sm text-ink-soft">{tp("example")}</p>
-              <ul data-testid="ask-examples" className="mt-1 flex flex-col">
+            <div className="mt-7">
+              <p className="text-[0.9375rem] text-ink-soft">{tp("example")}</p>
+              {/* Rows, as the landing's suggestions: one tap sends, the arrow
+                  says so. They were underlined italic quotes, read as
+                  citations rather than as something to press (problem 6). */}
+              <ul data-testid="ask-examples" className="mt-2 flex flex-col">
                 {askExamples.map((q) => (
-                  <li key={q.id}>
+                  <li key={q.id} className="border-t border-line first:border-t-0">
                     <button
                       type="button"
                       data-testid={q.id}
                       disabled={busy}
                       onClick={() => void drive({ message: q.text })}
-                      className="min-h-[44px] py-2 text-left text-base italic leading-snug text-ink underline decoration-line-strong underline-offset-4 hover:decoration-ink"
+                      className="flex min-h-[52px] w-full items-center gap-3 rounded-lg py-3 text-left text-base leading-snug text-ink hover:bg-surface-2 disabled:cursor-wait disabled:text-ink-soft"
                     >
-                      {qOpen}{q.text}{qClose}
+                      <span className="min-w-0 flex-1">{q.text}</span>
+                      <ArrowUpRight className="h-[1.125rem] w-[1.125rem] shrink-0 text-primary-text" aria-hidden />
                     </button>
                   </li>
                 ))}
