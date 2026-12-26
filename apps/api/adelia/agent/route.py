@@ -421,6 +421,31 @@ def _age_is_known(message_n: str, facts: ProfileFacts | None) -> bool:
     return age_months_in(message_n) is not None
 
 
+def still_missing(fields: list[str], message: str, facts: ProfileFacts | None) -> list[str]:
+    """The classifier's missing facts that her message and the profile do not give.
+
+    AGENT_GRAPH asks before answering only for the age nobody knows, the reading
+    of a fever and the symptom of «le pasa algo». The battery with the real model
+    of 2026-12-26 had the classifier ask «¿Desde cuándo?» and «¿Come, duerme y
+    juega?» of «tiene 38,5 y esta muy llorona», of a colic and of «granitos rojos
+    en la cara», before any search: three first turns with no answer. A symptom
+    she names (or a reading) takes the how and since when off the list; `decide`
+    still asks them when the library has nothing (ask_when_nothing_found).
+    `fields` are the graph's names (age, temperature, since_when, general_state).
+    """
+    n = read_shorthand(normalize(message))
+    reading = _has_reading(message, n)
+    named = reading or bool(_SYMPTOM.search(n))
+    kept = []
+    for f in fields:
+        if (f == "age" and _age_is_known(n, facts)) or (f == "temperature" and reading) or (
+            f in ("since_when", "general_state") and named
+        ):
+            continue
+        kept.append(f)
+    return kept
+
+
 def _fact_ask(n: str) -> bool:
     return bool(_FACT_ASK.search(n) or _WHY_ASK.search(n) or _NORMAL_AT_END.search(n)
                 or _HOW_MUCH_SHOULD.search(n))

@@ -202,12 +202,12 @@
           "expect": {
             "turn": "follow_up",
             "kind": "answer",
-            "shape": "plan",
-            "doctor": true
+            "shape": "plan"
           },
           "classifier": {
             "intent": "plan"
-          }
+          },
+          "corrected": "2026-12-26, batería con modelo: «y si no le baja» sigue a un plan que ya dio «Cuándo ir al médico» con la señal de 48 a 72 horas. El contrato de un seguimiento (FOLLOW_UP_RULE, en producción con follow_up_brevity desde el 2026-11-11) pide no repetir las señales ya dadas y escribir ese apartado solo si lo nuevo lo cambia; el modelo respondió con esa señal y su cita en la primera frase en las tres pasadas (2026-11-11, 2026-12-26 dos veces). La expectativa doctor, escrita el 2026-11-10, era de antes de ese contrato"
         }
       ]
     },
@@ -602,7 +602,9 @@
           },
           "classifier": {
             "intent": "plan"
-          }
+          },
+          "model_answer": "No tengo evidencia clínica sobre esto en mi biblioteca, así que prefiero no responder antes que inventar. Coméntalo con tu pediatra, que conoce a tu bebé y puede valorarlo.",
+          "gap": "corpus: unos granitos rojos en la cara que no pican, a los 4 meses. El corpus trae la piel del recién nacido (milia, miliaria, eritema tóxico), el acné de las 4 a 5 semanas y la dermatitis atópica, que pica; nada del acné del lactante pasado el primer mes. Con el modelo real (2026-11-11 y 2026-12-26) la búsqueda trajo esas guías, el hemangioma o la dentición, y el modelo se abstuvo. Grabado como lo escribió el modelo (`model_answer`); la marca y la respuesta grabada se van juntas cuando una fuente lo cubra"
         },
         {
           "say": "no le pican y esta bien",
@@ -612,7 +614,9 @@
           },
           "classifier": {
             "intent": "plan"
-          }
+          },
+          "model_answer": "No tengo evidencia clínica sobre esto en mi biblioteca, así que prefiero no responder antes que inventar. Coméntalo con tu pediatra, que conoce a tu bebé y puede valorarlo.",
+          "gap": "corpus: unos granitos rojos en la cara que no pican, a los 4 meses. El corpus trae la piel del recién nacido (milia, miliaria, eritema tóxico), el acné de las 4 a 5 semanas y la dermatitis atópica, que pica; nada del acné del lactante pasado el primer mes. Con el modelo real (2026-11-11 y 2026-12-26) la búsqueda trajo esas guías, el hemangioma o la dentición, y el modelo se abstuvo. Grabado como lo escribió el modelo (`model_answer`); la marca y la respuesta grabada se van juntas cuando una fuente lo cubra"
         },
         {
           "say": "le pongo crema",
@@ -622,7 +626,9 @@
           },
           "classifier": {
             "intent": "question"
-          }
+          },
+          "model_answer": "**Ponerle crema en los granitos de la cara:** Sigo sin fuentes sobre esto. Coméntalo con tu pediatra, que conoce a tu bebé.",
+          "gap": "corpus: unos granitos rojos en la cara que no pican, a los 4 meses, y qué crema ponerles. El corpus trae la piel del recién nacido (milia, miliaria, eritema tóxico), el acné de las 4 a 5 semanas y la dermatitis atópica, que pica; nada del acné del lactante pasado el primer mes ni de qué crema ponerle. Con el modelo real (2026-11-11 y 2026-12-26) la búsqueda trajo esas guías, el hemangioma o la dentición, y el modelo se abstuvo. Grabado como lo escribió el modelo (`model_answer`); la marca y la respuesta grabada se van juntas cuando una fuente lo cubra"
         }
       ]
     },

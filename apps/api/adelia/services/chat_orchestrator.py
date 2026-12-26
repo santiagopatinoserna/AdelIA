@@ -18,7 +18,7 @@ from adelia.llm import (
     reasoning_effort_kwargs,
     uses_anthropic,
 )
-from adelia.agent import development_signs, implicit_subject, lay_terms
+from adelia.agent import development_signs, follow_up_search, implicit_subject, lay_terms
 from adelia.agent.corpus_query import corpus_query
 from adelia.agent.graph import GraphDeps, Retrieved, stream_graph
 from adelia.agent.route import log_route
@@ -429,6 +429,10 @@ async def retrieve_for_account(
     on, the topic plus the corpus's development words is one more text in the
     same embedding call and one more evidence search, run beside the others;
     its new fragments go after the main ones, only when those found something.
+
+    With settings.follow_up_own_search on, a follow-up searched with her words in
+    the topic also searches her current message alone, the same way, rendered for
+    the corpus in parallel with the topic (agent/follow_up_search.py).
     """
     citations: list[ChatCitation] = []
     evidence_embedding: list[float] | None = None
@@ -443,7 +447,16 @@ async def retrieve_for_account(
     elif history:
         tail = " ".join(m["content"] for m in history[-2:] if isinstance(m.get("content"), str))
         retrieval_query = f"{tail[-1000:]}\n{question}"
-    corpus_text = await corpus_query(retrieval_query, locale)
+    temporal = detect_temporal_intent(question)
+    # The temporal path searches her own lab curve: her words alone add nothing there.
+    own = (follow_up_search.own_words(search_text, question)
+           if settings.follow_up_own_search and temporal is None else None)
+    if own is None:
+        corpus_text = await corpus_query(retrieval_query, locale)
+        own_text = None
+    else:
+        corpus_text, own_text = await asyncio.gather(
+            corpus_query(retrieval_query, locale), corpus_query(own, locale))
     # Her words rendered in the corpus's terms, a second evidence search in the
     # same embedding call (agent/lay_terms.py), and the development warning signs
     # (agent/development_signs.py). Each off by default, and then not read. The
@@ -466,8 +479,8 @@ async def retrieve_for_account(
     )
     subject_embedding: list[float] | None = None
     signs_embedding: list[float] | None = None
+    own_embedding: list[float] | None = None
 
-    temporal = detect_temporal_intent(question)
     if temporal is not None:
         rows = await query_observations_by_name_and_date_range(
             scope=scope,
@@ -508,6 +521,9 @@ async def retrieve_for_account(
         if signs is not None:
             texts.append(signs)
         signs_index = len(texts) - 1
+        if own_text is not None:
+            texts.append(own_text)
+        own_index = len(texts) - 1
         query_embeds = await embed_texts(texts)
         if not query_embeds:
             raise RuntimeError("embed_texts returned empty — cannot retrieve chunks")
@@ -519,6 +535,8 @@ async def retrieve_for_account(
             subject_embedding = query_embeds[subject_index]
         if signs is not None and len(query_embeds) > signs_index:
             signs_embedding = query_embeds[signs_index]
+        if own_text is not None and len(query_embeds) > own_index:
+            own_embedding = query_embeds[own_index]
         # Her record is searched while the guidelines are (below): two
         # queries on two sessions that never needed each other ran one after
         # the other until the battery with the real model (2026-11-11).
@@ -556,6 +574,11 @@ async def retrieve_for_account(
         searches.append(_retrieve_evidence_for_query(
             signs_embedding, query_text=question, locale=locale
         ))
+    if own_embedding is not None:
+        # Her words alone, under the same cut-offs, beside the other searches.
+        searches.append(_retrieve_evidence_for_query(
+            own_embedding, query_text=question, locale=locale
+        ))
     try:
         evidence_matches, *also = await asyncio.gather(*searches)
     except BaseException:
@@ -575,6 +598,7 @@ async def retrieve_for_account(
                     page=c.page,
                 )
             )
+    found_own = also.pop() if own_embedding is not None else []
     found_signs = also.pop() if signs_embedding is not None else []
     if also:
         evidence_matches = merge_by_best_distance(
@@ -582,6 +606,8 @@ async def retrieve_for_account(
         )
     if signs_embedding is not None:
         evidence_matches = development_signs.add_signs_fragments(evidence_matches, found_signs)
+    if own_embedding is not None:
+        evidence_matches = follow_up_search.add_own_fragments(evidence_matches, found_own)
     return Retrieved(
         evidence=evidence_matches, patient_context=patient_context or None, citations=citations
     )

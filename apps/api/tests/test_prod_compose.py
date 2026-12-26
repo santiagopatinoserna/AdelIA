@@ -37,6 +37,10 @@ NOT_AN_OFF_LINE = {
     # Fused retrieval order. Never passed to production; adding its line is the step that
     # makes it reachable, once the eval harness shows the fused order is better.
     "retrieval_hybrid_enabled": "not reachable in production yet",
+    # Her follow-up searched alone as well (follow_up_search.py, battery of 2026-12-26).
+    # Born in a session that may not touch infra/; its line is added once
+    # conversation_regressions_5.json has been run with it off and on.
+    "follow_up_own_search": "not reachable in production until measured off and on",
 }
 
 #: Named in the 2026-11-11 report: each must be found by the rule above.
