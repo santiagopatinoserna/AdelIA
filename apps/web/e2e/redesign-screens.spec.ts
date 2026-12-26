@@ -169,6 +169,9 @@ async function tabBarTop(page: Page) {
 // (The upload page is not in the list: the check-in card above the title may
 // still offer «Subir», which opens it.)
 const OLD_TOOLS = ["chat", "questionnaire", "briefings", "enrichment", "ingestion", "consulta"];
+// Four since 2026-12-26: Día a día left «Más» for the tab bar
+// (docs/specs/MENOS_LEER_2026-12.md).
+const MENU = [es.dashboard.navSave, es.dashboard.navHistory, es.dashboard.navAsk, es.dashboard.navDaily];
 
 test("Historial opens on the documents, with no row of tools above them", async ({ browser }) => {
   const { context, page, userId } = await openAs(browser, "historial");
@@ -187,14 +190,14 @@ test("Historial opens on the documents, with no row of tools above them", async 
   const head = await title.boundingBox();
   expect(card!.y + 40).toBeLessThanOrEqual(await tabBarTop(page));
   expect(card!.y - (head!.y + head!.height), "room for a row of pills above the record").toBeLessThan(90);
-  // The tab bar is the whole menu: three tabs, this one current.
+  // The tab bar is the whole menu: four tabs, this one current.
   const tabs = page.getByRole("navigation", { name: es.dashboard.sectionsLabel }).getByRole("link");
-  await expect(tabs).toHaveText([es.dashboard.navSave, es.dashboard.navHistory, es.dashboard.navAsk]);
+  await expect(tabs).toHaveText(MENU);
   await expect(tabs.nth(1)).toHaveAttribute("aria-current", "page");
   await context.close();
 });
 
-test("on a wide screen the header is the same three, with their words, and nothing lost its door", async ({ browser }) => {
+test("on a wide screen the header is the same four, with their words, and nothing lost its door", async ({ browser }) => {
   const { context, page, userId } = await openAs(browser, "historial-wide", WIDE);
   await insertDocument(userId);
   await page.goto("/es/dashboard/overview");
@@ -202,17 +205,43 @@ test("on a wide screen the header is the same three, with their words, and nothi
   await expect(page.locator(`nav[aria-label="${es.dashboard.toolsLabel}"]`)).toHaveCount(0);
   const header = page.getByRole("navigation", { name: es.dashboard.sectionsLabel });
   await expect(header.getByRole("link")).toHaveText(
-    [es.dashboard.navSave, es.dashboard.navHistory, es.dashboard.navAsk]);
+    MENU);
   await expect(header.locator('a[href="/es/dashboard/overview"]')).toHaveAttribute("aria-current", "page");
   for (const path of OLD_TOOLS) {
     await expect(page.locator(`a[href="/es/dashboard/${path}"]`), path).toHaveCount(0);
   }
-  // Below lg the header used to show bare icons. Three fit with their words.
+  // Below lg the header used to show bare icons. Four fit with their words.
   await page.setViewportSize({ width: 900, height: 800 });
   await expect(header.getByRole("link")).toHaveText(
-    [es.dashboard.navSave, es.dashboard.navHistory, es.dashboard.navAsk]);
+    MENU);
   for (const link of await header.getByRole("link").all()) {
     await expect(link.locator("span > span")).toBeVisible();
+  }
+  // From md (768) up the header holds the four with their words, the search,
+  // the language and Ajustes. A fourth tab must not push any of them off the
+  // screen nor cut a word.
+  for (const width of [900, 768]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(header.getByRole("link")).toHaveText(MENU);
+    const offenders = await page.evaluate(() => {
+      const bar = document.querySelector("header")!;
+      const out: string[] = [];
+      for (const el of bar.querySelectorAll<HTMLElement>("a, button, nav span")) {
+        if (!el.offsetParent) continue;
+        const r = el.getBoundingClientRect();
+        const name = el.innerText || el.getAttribute("aria-label") || el.tagName;
+        if (r.left < 0 || r.right > window.innerWidth) out.push(`${name} off screen`);
+        if (el.tagName === "SPAN" && el.scrollWidth > el.clientWidth) out.push(`${name} cut`);
+      }
+      if (document.documentElement.scrollWidth > window.innerWidth) out.push("page scrolls sideways");
+      const [left, right] = bar.querySelectorAll<HTMLElement>(":scope > [data-nav-lock]");
+      const tabs = left.querySelectorAll("nav a");
+      const lastTab = tabs[tabs.length - 1].getBoundingClientRect();
+      const firstTool = [...right.querySelectorAll<HTMLElement>("a, button")].find((el) => el.offsetParent);
+      if (firstTool && lastTab.right > firstTool.getBoundingClientRect().left) out.push("tabs under the tools");
+      return out;
+    });
+    expect(offenders, `header at ${width}`).toEqual([]);
   }
   // Nothing that is hers lost its door: under "Más" on Guardar, each once.
   // The reference lookups (the old "Insights") are switched off: no door.

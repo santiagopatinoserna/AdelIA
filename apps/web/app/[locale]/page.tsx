@@ -46,7 +46,7 @@ export async function generateMetadata({
  *
  *   1. headline, the no-account promise, the question (DemoAsk);
  *   2. who the question is about, folded and labelled as invented (DemoRecord);
- *   3. Día a día in one line and a glimpse of it (LandingDaily);
+ *   3. Día a día: its name and a glimpse of it (LandingDaily);
  *   4. where the answers come from, in numbers counted by the API (#evidence);
  *   5. what it costs, with the trial terms (#pricing).
  *

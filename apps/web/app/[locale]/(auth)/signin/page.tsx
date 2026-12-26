@@ -55,8 +55,9 @@ export default function SignInPage() {
               </div>
             ) : (
               <>
+                {/* The title, the field and «Enviarme el enlace» say how this
+                    works; the sentence that told it again went (2026-12-26). */}
                 <h1 className="mt-10 text-balance font-display text-page text-ink sm:mt-8">{t("heading")}</h1>
-                <p className="mt-3 text-base leading-relaxed text-ink-soft">{t("instr")}</p>
 
                 <p className="mt-4 flex items-center gap-1.5 text-xs text-primary-text">
                   <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-primary-text" strokeWidth={2} />
@@ -65,7 +66,9 @@ export default function SignInPage() {
 
                 <form action={action} className="mt-5 space-y-3">
                   <input type="hidden" name="locale" value={locale} />
-                  <label htmlFor="email" className="block text-sm font-medium text-ink-soft">
+                  {/* The field's name, not shown: the title says «email» and
+                      the field shows an envelope and tu@email.com. */}
+                  <label htmlFor="email" className="sr-only">
                     {t("emailLabel")}
                   </label>
                   <div className="relative">

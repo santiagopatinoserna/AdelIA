@@ -6,7 +6,7 @@ para papás, orientada en mi bebé: me va diciendo las novedades y yo le voy dic
 Y después, el mismo día: «Quiero que todo el diseño y todo lo pienses para papás. Crea una rama
 aparte, no rompas lo que ya estaba.»
 
-Es una zona propia de AdelIA, aparte de Guardar, Historial y Preguntar
+Es una zona propia de AdelIA, aparte de Guardar (hoy «Anotar»), Historial y Preguntar
 (`docs/specs/ADELIA_SIMPLE.md`), que quedan como estaban. No es salud: es crianza. Una pantalla
 al día por cada niño, escrita para una madre o un padre por igual.
 
@@ -20,14 +20,18 @@ mental».
 Quien la abre tiene un bebé en un brazo y medio minuto. Es una sola página que se lee de arriba
 abajo, sin pestañas:
 
-1. **Su nombre en grande y su edad**, y lo nuevo de hoy en fechas («Faltan 21 días para la lista
-   de los 6 meses»).
-2. **Dos cifras**: cuántas cosas ya sabe y cuántas quedan por aprender. Llevan a la lista.
+1. **Su nombre en grande y su edad.** El día que cumple meses la edad lo dice («Hoy cumple 7
+   meses»), y el día que le toca una lista nueva, una línea. La cuenta atrás hasta la siguiente
+   lista ya no sale: la lleva el título de la lista plegada («Lo que viene: a los 9 meses»).
+2. **Dos cifras**: cuántas cosas ya sabe y cuántas quedan por aprender. Son botones: estrechan la
+   lista a lo suyo y llevan a ella; un chip («Por aprender ✕») la devuelve entera.
 3. **«¿A qué jugamos hoy?»**: un juego, con «Otro juego».
 4. **«Para hoy»**: los recordatorios en una caja, las vacunas sin anotar en una línea, y un solo
    campo para añadir otro. La hora y «todos los días» salen al empezar a escribir.
-5. **Una sola lista de su edad**, por áreas. Lo que ya hace va relleno, con un círculo marcado; lo
-   demás es un círculo vacío. Tres botones encima (Todo, Ya sabe, Por aprender) la estrechan.
+5. **Una sola lista de su edad**, por áreas plegadas. Cada área dice cuántas lleva («1 de 3»), con
+   un punto por línea, y se abre con un toque. Dentro, lo que ya hace va relleno, con un círculo
+   marcado; lo demás es un círculo vacío. Debajo, la frase de los CDC y «Anotar algo nuevo», que
+   lleva al panel.
 6. Plegada, la lista de la edad siguiente. Al final, un consejo.
 
 - **La primera versión iba en tres pestañas y no se entendía** (Santiago, 2026-12-25): dos de sus
@@ -37,8 +41,9 @@ abajo, sin pestañas:
   de 390x844 sin desplazar, y `e2e/dia-a-dia.spec.ts` lo mide.
 - **Las cifras se mueven al marcar; las líneas no.** Una línea se queda donde está y cambia de
   lista al volver a estrecharla: si se fuera bajo el pulgar no se podría desmarcar tras un desliz.
-- **«Por aprender» no es un veredicto**, y la lista lo dice: «Toca lo que ya hace. Sin marcar no
-  quiere decir que no lo haga.»
+- **«Por aprender» no es un veredicto**, y la lista lo dice bajo su título: «Sin marcar no quiere
+  decir que no lo haga.» (Hasta el 26 de diciembre empezaba por «Toca lo que ya hace», que
+  explicaba el control y se quitó.)
 - **Se ha mirado.** Dos revisiones sobre capturas (claro, oscuro, móvil y escritorio) con la guía
   de diseño `impeccable`; lo que encontraron está corregido o anotado abajo.
 - **Le habla de tú y en el español de aquí.** Los CDC escriben de usted y en español de América
@@ -46,7 +51,8 @@ abajo, sin pestañas:
   a frase y con el mismo sentido (`milestones_cdc_es.json`); la frase original de los CDC se
   guarda al lado y la página dice «adaptado por AdelIA» junto a la fuente.
 - **Ninguna palabra dice quién lee.** Ni «bienvenida» ni «mamá»: la lee igual un padre.
-- **No toca el menú.** Su puerta es la primera fila de «Más» en Guardar, y el buscador (⌘K).
+- **Es la cuarta pestaña** desde el 26 de diciembre (`MENOS_LEER_2026-12.md`): bajo «Más» había
+  que saber que estaba. También la abre el buscador (⌘K).
 
 ## Qué hace
 
@@ -62,8 +68,9 @@ abajo, sin pestañas:
    la pantalla y la pantalla lo dice. En la misma lista salen las vacunas sin anotar, contadas
    como las cuenta Guardar.
 4. **Enseña lo que ya sabe y lo que le queda**, con las listas de los CDC, para marcar.
-5. **Guarda lo que se marca** como una anotación más: sale en Historial («Ya lo hace: se lleva
-   las manos a la boca») y se va con la exportación, igual que los recordatorios.
+5. **Guarda lo que se marca** como una anotación más: sale en Historial con una marca en vez de la
+   hora (✓ se lleva las manos a la boca; «Ya lo hace:» queda para el lector de pantalla) y se va
+   con la exportación, igual que los recordatorios.
 
 Dos reglas de los recordatorios, las dos en código:
 
@@ -126,9 +133,11 @@ Tomadas sin preguntar, cada una con su porqué.
   Ofrecer el tipo nuevo al modelo cambiaría un prompt que no se puede medir aquí (sin claves).
 - **Es gratis en la API**, como `GET /today` y `GET /history`: no llama a ningún modelo, las
   listas son públicas y lo marcado es su expediente.
-- **El menú sigue siendo de tres.** La primera versión (rama `claude/educacion`) añadía una cuarta
-  pestaña y cambiaba los tests que fijaban tres. Esta (rama `claude/papas`) los deja como estaban:
-  la puerta es una fila de «Más». El precio es que una pantalla de cada día queda a dos toques.
+- **El menú es de cuatro desde el 26 de diciembre.** La primera versión (rama `claude/educacion`)
+  añadía una cuarta pestaña; la segunda (`claude/papas`) dejó el menú en tres y la puerta en una
+  fila de «Más», al precio de que una pantalla de cada día quedara a dos toques y escondida. Con
+  «se usa sin leer» (`MENOS_LEER_2026-12.md`) se paga el otro precio: la barra tiene cuatro
+  pestañas, la nueva al final para que las otras tres sigan donde el pulgar las conoce.
 - **La adaptación al español cambia las palabras, no lo que dicen.** Se quita el usted y lo que
   aquí suena de fuera; no se añade ni se quita ninguna frase. La nota que se guarda al marcar
   lleva la frase adaptada, que es la que leyó.
@@ -168,7 +177,8 @@ marcado, y cambiar cualquiera es poco trabajo.
 
 1. ¿A quién le habla? **A madres y padres por igual**, o sobre todo a los padres.
 2. ¿Dónde vive? **Zona propia con la puerta en «Más»**, cuarta pestaña (está hecha en
-   `claude/educacion`), o una app aparte con su portada.
+   `claude/educacion`), o una app aparte con su portada. Resuelta el 26 de diciembre: cuarta
+   pestaña.
 3. ¿Los textos? **Adaptados a tú y al español de España**, o literales de los CDC.
 4. Los avisos van por Telegram, que ya existía. ¿Hace falta además la notificación de la app
    instalada?

@@ -122,7 +122,6 @@ export function AgentCanvas({
 }) {
   const t = useTranslations("agent");
   const tg = useTranslations("guestSpace");
-  const tp = useTranslations("panel");
   const tAsk = useTranslations("showcaseAsk");
   const tDemo = useTranslations("demo");
   const router = useRouter();
@@ -528,11 +527,13 @@ export function AgentCanvas({
               own notes answer and one for the sources. */}
           {messages.length === 0 && askMode && (
             <div className="mt-7">
-              <p className="text-[0.9375rem] text-ink-soft">{tp("example")}</p>
               {/* Rows, as the landing's suggestions: one tap sends, the arrow
                   says so. They were underlined italic quotes, read as
-                  citations rather than as something to press (problem 6). */}
-              <ul data-testid="ask-examples" className="mt-2 flex flex-col">
+                  citations rather than as something to press (problem 6).
+                  No «Por ejemplo» over them (2026-12-26): the title already
+                  asks, and a row with an arrow is plainly something to send
+                  (UX_PRINCIPLES 2). */}
+              <ul data-testid="ask-examples" className="flex flex-col">
                 {askExamples.map((q) => (
                   <li key={q.id} className="border-t border-line first:border-t-0">
                     <button

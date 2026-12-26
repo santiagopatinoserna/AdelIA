@@ -1,7 +1,18 @@
 "use client";
 import { useState } from "react";
 import { useTranslations } from "next-intl";
-import { ChevronDown, X } from "lucide-react";
+import {
+  ChevronDown,
+  ClipboardList,
+  FileInput,
+  ListChecks,
+  MessagesSquare,
+  Stethoscope,
+  UserRound,
+  Users,
+  X,
+  type LucideIcon,
+} from "lucide-react";
 
 import type { AgentCard } from "@/lib/agent-types";
 import { Link } from "@/lib/navigation";
@@ -30,8 +41,13 @@ import type { CardActionHandler } from "./cards/card-renderer";
 // she did ("Guardar mi cuenta") and the visit summary, which works on Lucía's
 // record; never the diary bot, an import or a questionnaire about a sample
 // child. "Todo al día" is not shown: it repeats the greeting's invitation.
-// Plain rows, no icons and no boxes: separation by space and hairlines.
-type Door = { href: string; label: string; testId?: string };
+// No boxes: separation by space and hairlines.
+//
+// 2026-12-26 («"Más" no dice qué esconde», docs/specs/MENOS_LEER_2026-12.md):
+// the fold is named by what is in it («Visita, perfiles y más»; a guest's,
+// «Tu cuenta y la visita»), each row has an icon to find it without reading,
+// and Día a día is not here any more: it is a tab of the menu (lib/menu).
+type Door = { href: string; label: string; icon: LucideIcon; testId?: string };
 
 export function PanelMore({
   cards,
@@ -48,33 +64,26 @@ export function PanelMore({
   const tg = useTranslations("guestSpace");
   const tc = useTranslations("consulta");
   const te = useTranslations("enrichment.tabs");
-  const td = useTranslations("dashboard");
-  // Día a día (docs/specs/DIA_A_DIA.md, 2026-12-21) has its door here and not
-  // in the menu, which stays Guardar, Historial and Preguntar. First, because
-  // it is the one of these she is meant to open every day; a guest has it too,
-  // since Lucía has a date of birth and so a list.
-  const daily: Door = { href: "/dashboard/dia-a-dia", label: td("navDaily"), testId: "daily-door" };
   const offers = cards.filter((c) => c.type === "action" || c.type === "question");
+  const briefing: Door = { href: "/dashboard/briefings/new", label: t("briefing"), icon: ClipboardList };
   const doors: Door[] = isGuest
     ? [
-        { href: "/dashboard/guardar", label: tg("saveLink"), testId: "save-account" },
-        daily,
-        { href: "/dashboard/briefings/new", label: t("briefing") },
+        { href: "/dashboard/guardar", label: tg("saveLink"), icon: UserRound, testId: "save-account" },
+        briefing,
       ]
     : [
-        daily,
-        { href: "/dashboard/briefings/new", label: t("briefing") },
-        { href: "/dashboard/consulta", label: tc("navLabel") },
-        { href: "/dashboard/questionnaire", label: t("questionnaire") },
-        { href: "/dashboard/ingestion", label: t("import") },
-        { href: "/dashboard/enrichment/profiles", label: te("profiles") },
+        briefing,
+        { href: "/dashboard/consulta", label: tc("navLabel"), icon: Stethoscope },
+        { href: "/dashboard/questionnaire", label: t("questionnaire"), icon: ListChecks },
+        { href: "/dashboard/ingestion", label: t("import"), icon: FileInput },
+        { href: "/dashboard/enrichment/profiles", label: te("profiles"), icon: Users },
         // "Chat" in the three languages, as the menu named it.
-        { href: "/dashboard/chat", label: "Chat" },
+        { href: "/dashboard/chat", label: "Chat", icon: MessagesSquare },
       ];
   return (
     <details data-testid="panel-more" className="group/more mt-8 border-t border-line">
       <summary className="flex min-h-[48px] cursor-pointer list-none items-center justify-between gap-3 text-base font-medium text-ink-soft [&::-webkit-details-marker]:hidden">
-        {t("more")}
+        {isGuest ? t("moreGuest") : t("more")}
         <ChevronDown className="h-4 w-4 shrink-0 group-open/more:rotate-180" strokeWidth={2} aria-hidden />
       </summary>
       <ul className="divide-y divide-line border-t border-line">
@@ -100,8 +109,9 @@ export function PanelMore({
             <Link
               href={door.href}
               data-testid={door.testId}
-              className="flex min-h-[48px] items-center text-base text-ink underline-offset-4 hover:underline"
+              className="flex min-h-[48px] items-center gap-3 text-base text-ink underline-offset-4 hover:underline"
             >
+              <door.icon className="h-5 w-5 shrink-0 text-primary-text" strokeWidth={1.9} aria-hidden />
               {door.label}
             </Link>
           </li>

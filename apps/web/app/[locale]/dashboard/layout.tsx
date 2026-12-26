@@ -80,6 +80,7 @@ export default async function DashboardLayout({
           <Link
             href="/dashboard/settings"
             aria-label={t("settingsLink")}
+            data-testid="settings-link"
             className={buttonVariants({ variant: "quiet", size: "icon" })}
           >
             <Settings className="h-5 w-5" strokeWidth={1.9} aria-hidden />

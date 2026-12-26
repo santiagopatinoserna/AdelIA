@@ -59,10 +59,11 @@ export default async function OnboardingPage({
       {/* Only a new account is asked about the baby: this screen is the
           regular signup's funnel step (no-op without consent). */}
       <TrackStep step="signup" />
+      {/* No line under the question (2026-12-26, «hay que leer demasiado»):
+          the labels say what to fill in and «Ahora no» that it can wait. */}
       <h1 className="text-balance font-display text-page text-ink">
         {t("title")}
       </h1>
-      <p className="mt-3 text-base leading-relaxed text-ink-soft">{t("subtitle")}</p>
       <div className="mt-7">
         <BabyOnboardingForm locale={locale} />
       </div>

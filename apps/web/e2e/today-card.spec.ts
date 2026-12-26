@@ -183,7 +183,8 @@ for (const scheme of ["light", "dark"] as const) {
     await page.screenshot({ path: shot(`today-card-390-${scheme}.png`) });
 
     // "Si está puesta, dímelo y lo apunto": where she says it is one tap away.
-    await page.getByRole("link", { name: "Anotar", exact: true }).click();
+    // In the page: since 2026-12-26 the first tab is called «Anotar» too.
+    await page.getByRole("main").getByRole("link", { name: "Anotar", exact: true }).click();
     await expect(page).toHaveURL(/\/es\/dashboard$/);
     await expect(page.getByPlaceholder("Escribe, ej.: ha tenido 37,8")).toBeVisible();
     await context.close();
@@ -208,8 +209,8 @@ test("today: a long reminder is one line on Guardar and whole behind it", async 
   const item = page.getByTestId("today-card").getByRole("listitem");
   await expect(item).toHaveText(`${reminder}.`);
   expect(await item.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-  // No vaccine in it, so nothing to say back.
-  await expect(page.getByRole("link", { name: "Anotar", exact: true })).toHaveCount(0);
+  // No vaccine in it, so nothing to say back (in the page; the tab is «Anotar»).
+  await expect(page.getByRole("main").getByRole("link", { name: "Anotar", exact: true })).toHaveCount(0);
   await context.close();
 });
 

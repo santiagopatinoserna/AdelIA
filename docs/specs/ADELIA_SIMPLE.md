@@ -68,7 +68,8 @@ puede tocar, antes y después. La barra de arriba y el menú se cuentan aparte.
    fecha pasada («al nacer pesó 3,2»); talla y perímetro como tipos; tablas OMS completas. Hecho.
 3. Un campo para todo: clip para archivos y micro con Voxtral en el campo del panel. Hecho.
 4. Quitar antes de añadir: el menú se queda en Guardar, Historial y Preguntar; lo demás, bajo
-   «Más» o apagado. Hecho.
+   «Más» o apagado. Hecho. Desde el 26 de diciembre son cuatro: «Guardar» se llama «Anotar» y
+   Día a día es la cuarta pestaña (`MENOS_LEER_2026-12.md`).
 5. Demo: Lucía con una semana de anotaciones, para que «¿cuánto ha comido?» se vea en la landing.
    Hecho.
 

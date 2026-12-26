@@ -19,13 +19,20 @@ import { seedUserAndSessionCookie } from "./utils/session";
 //   * a reminder is typed and added, ticked, there after a reload, removed;
 //     water for a baby of four months comes with CDC's line; a warning sign
 //     is not kept and sends the parent to Preguntar;
-//   * the list of the age is on the page, every line a 44 px target; a tick
-//     fills its row at once, moves the three counts, survives a reload and is
-//     a note in Historial; the three buttons narrow the list;
+//   * the list of the age is on the page, one row per area that says how many
+//     of its lines are ticked and opens to tick them; the two counts at the top
+//     open every area, narrowed, and a chip folds it back; every line a 44 px
+//     target; a tick fills its row at once, moves the counts, survives a
+//     reload and is a note in Historial;
 //   * the sentence about the pediatrician is there while a line is unticked;
 //   * a tick that could not be saved is undone and said;
-//   * each child has their own; its door is under "Más" and the menu is still
-//     the three it was; it reads in the three languages.
+//   * each child has their own; its door is the fourth tab of the menu; it
+//     reads in the three languages.
+// Since 2026-12-26 («hay que leer demasiado», docs/specs/MENOS_LEER_2026-12.md)
+// nothing on the page explains how to use it: no line under the list's title,
+// no countdown to the next list, no «lo que marcas queda anotado», and the two
+// counts are written once, at the top (three buttons over the list repeated
+// them).
 
 const PHONE: BrowserContextOptions = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
 const NAVIGATION = { timeout: 30_000 };
@@ -72,15 +79,36 @@ const HANDS = "Se lleva las manos a la boca";
 const SAVED = (r: { url(): string }) => r.url().includes("/api/backend/daily/milestones");
 const REMINDER = (r: { url(): string }) => r.url().includes("/api/backend/daily/reminders");
 
-// The three counts over the list: all the lines of the age, ticked, left.
+// The two counts at the top: the lines ticked, and those of the age left.
 async function counts(page: Page) {
-  return Promise.all(["all", "knows", "learn"].map((id) => page.getByTestId(`daily-count-${id}`).innerText()));
+  return Promise.all(["knows", "learn"].map((id) => page.getByTestId(`daily-count-${id}`).innerText()));
 }
 
+// Every link and button of the page is a 44 px target: «Cuéntamelo», CDC's
+// link and «Anotar» were 18, 18 and 24 px tall (usability run, 2026-12-26).
+async function atLeast44(locator: ReturnType<Page["locator"]>, what: string) {
+  const box = (await locator.boundingBox())!;
+  expect(box.height, `${what} height`).toBeGreaterThanOrEqual(44);
+  expect(box.width, `${what} width`).toBeGreaterThanOrEqual(44);
+}
+
+// «knows» and «learn» press that count; «all» takes any narrowing away and
+// opens every area of the list, so each of its lines is on the page.
 async function show(page: Page, which: "all" | "knows" | "learn") {
+  if (which === "all") {
+    const chip = page.getByTestId("daily-filter-clear");
+    if (await chip.count()) await chip.click();
+    const areas = page.getByTestId("daily-reached").getByTestId("daily-area");
+    await waitHydrated(areas.first().locator("summary"));
+    for (const area of await areas.all()) {
+      if (!(await area.evaluate((el) => (el as HTMLDetailsElement).open))) await area.locator("summary").click();
+      await expect(area).toHaveJSProperty("open", true);
+    }
+    return;
+  }
   const button = page.getByTestId(`daily-show-${which}`);
   await waitHydrated(button);
-  await button.click();
+  if ((await button.getAttribute("aria-pressed")) !== "true") await button.click();
   await expect(button).toHaveAttribute("aria-pressed", "true");
 }
 
@@ -103,17 +131,18 @@ test("the first screen of a phone: whose day, the age and a game to play", async
   const main = page.getByRole("main");
   await expect(main.getByRole("heading", { level: 1 })).toHaveText("Nora");
   await expect(main.getByTestId("daily-age")).toHaveText(/^4 meses( y \d+ días?)?$/);
-  // 130 days is never a month's day: the only line is how far the next list is.
-  await expect(main.getByTestId("daily-news").getByRole("listitem")).toHaveText(
-    [/^(Faltan \d+ días para|Mañana llega) la lista de los 6 meses\.$/]);
+  // 130 days is never a month's day, so nothing is new today: the countdown to
+  // the next list («Faltan 62 días para…») is not a line of the page any more.
+  await expect(main.getByTestId("daily-news")).toHaveCount(0);
+  await expect(main).not.toContainText("la lista de los 6 meses");
   // What the child knows and what is left, counted, before any scrolling.
-  await expect(main.getByTestId("daily-glance").getByRole("link")).toHaveText(["0Ya sabe", "13Por aprender"]);
+  await expect(main.getByTestId("daily-glance").getByRole("button")).toHaveText(["0Ya sabe", "13Por aprender"]);
   // Side by side, and with nothing ticked neither carries a tick.
   const [knows, learn] = await Promise.all(
-    (await main.getByTestId("daily-glance").getByRole("link").all()).map((link) => link.boundingBox()));
+    (await main.getByTestId("daily-glance").getByRole("button").all()).map((link) => link.boundingBox()));
   expect(knows!.y).toBe(learn!.y);
   // Each label whole and on one line: «Por aprender» was once cut to «Por apren…».
-  for (const link of await main.getByTestId("daily-glance").getByRole("link").all()) {
+  for (const link of await main.getByTestId("daily-glance").getByRole("button").all()) {
     expect(await link.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
     expect((await link.boundingBox())!.height).toBeLessThanOrEqual(52);
   }
@@ -157,6 +186,15 @@ test("the first screen of a phone: whose day, the age and a game to play", async
   const source = main.getByRole("link", { name: /CDC/ });
   await expect(source).toHaveAttribute("href", "https://www.cdc.gov/act-early/es/milestones/4-months.html");
   await expect(source).toContainText("adaptado por AdelIA");
+  // Three words a thumb could not hit: each a whole target now.
+  await atLeast44(source, "CDC's link");
+  await atLeast44(main.getByRole("link", { name: es.daily.tellMoreCta }), es.daily.tellMoreCta);
+  await atLeast44(main.getByTestId("daily-vaccines").getByRole("link", { name: es.daily.vaccinesCta }),
+    es.daily.vaccinesCta);
+  // How to use it is not written on it.
+  for (const gone of ["Toca lo que ya hace", "queda anotado en su historial", "no está en la lista"]) {
+    await expect(main, gone).not.toContainText(gone);
+  }
   await page.screenshot({ path: test.info().outputPath("dia-a-dia-390-full.png"), fullPage: true });
   await context.close();
 });
@@ -165,6 +203,7 @@ test("the page in the dark, and on a desktop, with ticks and reminders on it", a
   const dark = await openAs(browser, "dark", { ...PHONE, colorScheme: "dark" });
   await dark.page.goto("/es/dashboard/dia-a-dia");
   expect((await (await remind(dark.page, "Vitamina D", { time: "09:00", everyDay: true })).status())).toBe(201);
+  await show(dark.page, "all");
   for (const name of [HANDS, "Sonríe él solo para llamar tu atención"]) {
     const saved = dark.page.waitForResponse(SAVED);
     await dark.page.getByRole("checkbox", { name }).check();
@@ -296,14 +335,40 @@ test("the list of the age is on the page, by area, and the list of six is folded
   await page.goto("/es/dashboard/dia-a-dia");
   const reached = page.getByTestId("daily-reached");
   await expect(reached.getByRole("heading", { level: 2 })).toHaveText("Lo que hace la mayoría a los 4 meses");
+  // Under the title, one line and the areas: no sentence on how to tick and
+  // no buttons. The line stays: an unticked line is never a verdict
+  // (docs/specs/DIA_A_DIA.md, «Ningún veredicto»).
   await expect(reached.getByText(es.daily.learnHint)).toBeVisible();
+  await expect(reached.locator("h2 + p + ul")).toHaveCount(1);
+  await expect(reached.locator("button")).toHaveCount(0);
+  // CDC's four areas, one row each, with how many of its lines are ticked:
+  // the list is read in four numbers and opened where she wants to tick.
+  const areas = reached.getByTestId("daily-area");
+  await expect(areas).toHaveCount(4);
+  await expect(reached.getByRole("checkbox")).toHaveCount(0);
+  const totals = await Promise.all((await areas.all()).map(async (area) => {
+    const count = (await area.getByTestId("daily-area-count").innerText()).match(/^0 de (\d+)$/);
+    expect(count, await area.innerText()).not.toBeNull();
+    return Number(count![1]);
+  }));
+  expect(totals.reduce((a, b) => a + b, 0)).toBe(13);
+  for (const area of await areas.all()) await atLeast44(area.locator("summary"), "an area");
+  await areas.first().locator("summary").click();
+  await expect(reached.getByRole("checkbox")).toHaveCount(totals[0]);
+  await show(page, "all");
   await expect(reached.getByRole("checkbox")).toHaveCount(13);
-  expect(await counts(page)).toEqual(["13", "0", "13"]);
-  await expect(reached.getByRole("group", { name: es.daily.filterLabel }).getByRole("button"))
-    .toHaveText(["Todo13", "Ya sabe0", "Por aprender13"]);
-  for (const button of await reached.getByRole("group", { name: es.daily.filterLabel }).getByRole("button").all()) {
-    expect((await button.boundingBox())!.height).toBeLessThanOrEqual(48);
-  }
+  expect(await counts(page)).toEqual(["0", "13"]);
+  // «Por aprender» at the top opens every area, narrowed, and says so over
+  // the list with a chip that folds it back.
+  await show(page, "learn");
+  await expect(reached.getByRole("checkbox")).toHaveCount(13);
+  const chip = reached.getByTestId("daily-filter-clear");
+  await expect(chip).toHaveText(es.daily.tabLearn);
+  await atLeast44(chip, "the chip");
+  await chip.click();
+  await expect(page.getByTestId("daily-show-learn")).toHaveAttribute("aria-pressed", "false");
+  await expect(reached.getByRole("checkbox")).toHaveCount(0);
+  await show(page, "all");
   // CDC's four areas, each under its name, and sentences that say «tú».
   await expect(reached.getByRole("heading", { level: 3 })).toHaveText(Object.values(es.daily.areas));
   await expect(reached.getByRole("checkbox", { name: "Sonríe él solo para llamar tu atención" })).toBeVisible();
@@ -326,22 +391,27 @@ test("the list of the age is on the page, by area, and the list of six is folded
   await context.close();
 });
 
-test("its door is under «Más», and the menu is the three it was", async ({ browser }) => {
+// It was a row under «Más» on the home (2026-12-21): the screen meant for every
+// day was the one a parent had to look for (2026-12-26). Now it is a tab, and
+// «Más» does not repeat it (UX_PRINCIPLES 18: one door each).
+test("its door is the fourth tab, and «Más» does not repeat it", async ({ browser }) => {
   const { context, page } = await openAs(browser, "door");
   await page.goto("/es/dashboard");
+  const MENU = [es.dashboard.navSave, es.dashboard.navHistory, es.dashboard.navAsk, es.dashboard.navDaily];
   const tabs = page.getByRole("navigation", { name: es.dashboard.sectionsLabel }).getByRole("link");
-  await expect(tabs).toHaveText([es.dashboard.navSave, es.dashboard.navHistory, es.dashboard.navAsk]);
+  await expect(tabs).toHaveText(MENU);
   const more = page.getByTestId("panel-more");
   await waitHydrated(more.locator(":scope > summary"));
   await more.locator(":scope > summary").click();
-  // The first row of the fold: the one of these that is for every day.
-  await expect(more.getByRole("link").first()).toHaveText(es.dashboard.navDaily);
-  await more.getByTestId("daily-door").click();
+  await expect(more.getByRole("link", { name: es.dashboard.navDaily })).toHaveCount(0);
+  await expect(more.getByTestId("daily-door")).toHaveCount(0);
+  await tabs.nth(3).click();
   await expect(page).toHaveURL(/\/es\/dashboard\/dia-a-dia$/, NAVIGATION);
   await expect(page.getByRole("main").getByRole("heading", { level: 1 })).toHaveText("Nora");
-  // No tab of the menu claims this page, and the three are still the way back.
-  await expect(tabs).toHaveText([es.dashboard.navSave, es.dashboard.navHistory, es.dashboard.navAsk]);
-  await expect(page.locator('nav [aria-current="page"]:visible')).toHaveCount(0);
+  // Its tab says where she is.
+  await expect(tabs).toHaveText(MENU);
+  await expect(tabs.nth(3)).toHaveAttribute("aria-current", "page");
+  await expect(page.locator('nav [aria-current="page"]:visible')).toHaveCount(1);
   await context.close();
 });
 
@@ -363,8 +433,8 @@ test("a tick fills its row, moves the counts, survives a reload and is a note in
   await expect(box).toBeChecked();
   await expect(reached.getByRole("checkbox")).toHaveCount(13);
   await expect.poll(() => row.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe(empty);
-  expect(await counts(page)).toEqual(["13", "1", "12"]);
-  const glance = page.getByTestId("daily-glance").getByRole("link");
+  expect(await counts(page)).toEqual(["1", "12"]);
+  const glance = page.getByTestId("daily-glance").getByRole("button");
   await expect(glance).toHaveText(["1Ya sabe", "12Por aprender"]);
   await expect(glance.first().locator("svg")).toHaveCount(1);
   // The line at the top leads to the list, narrowed to what it counts.
@@ -383,7 +453,11 @@ test("a tick fills its row, moves the counts, survives a reload and is a note in
   await expect(reached.getByRole("checkbox", { name: HANDS })).toHaveCount(0);
 
   await page.reload();
-  expect(await counts(page)).toEqual(["13", "1", "12"]);
+  expect(await counts(page)).toEqual(["1", "12"]);
+  // Folded again, the area says it: one of its lines is ticked.
+  await expect(page.getByTestId("daily-area").filter({ hasText: es.daily.areas.movement })
+    .getByTestId("daily-area-count")).toHaveText(/^1 de \d+$/);
+  await show(page, "all");
   await expect(page.getByTestId("daily-reached").getByRole("checkbox", { name: HANDS })).toBeChecked();
   await page.screenshot({ path: test.info().outputPath("dia-a-dia-ticked.png"), fullPage: true });
 
@@ -392,12 +466,13 @@ test("a tick fills its row, moves the counts, survives a reload and is a note in
 
   // Unticking it takes the note away again.
   await page.goto("/es/dashboard/dia-a-dia");
+  await show(page, "all");
   const again = page.getByTestId("daily-reached").getByRole("checkbox", { name: HANDS });
   await waitHydrated(again);
   const removed = page.waitForResponse(SAVED);
   await again.uncheck();
   expect((await removed).status()).toBe(200);
-  expect(await counts(page)).toEqual(["13", "0", "13"]);
+  expect(await counts(page)).toEqual(["0", "13"]);
   await page.goto("/es/dashboard/overview");
   await expect(page.getByRole("main").getByText(`Ya lo hace: ${HANDS}`)).toHaveCount(0);
   await context.close();
@@ -408,15 +483,16 @@ test("the sentence about the pediatrician is there while a line is unticked", as
   await page.goto("/es/dashboard/dia-a-dia");
   const reached = page.getByTestId("daily-reached");
   await expect(reached.getByTestId("daily-note")).toBeVisible();
+  await show(page, "all");
   await waitHydrated(reached.getByRole("checkbox").first());
   for (const box of await reached.getByRole("checkbox").all()) await box.check();
-  await expect.poll(() => counts(page)).toEqual(["13", "13", "0"]);
+  await expect.poll(() => counts(page)).toEqual(["13", "0"]);
   await expect(reached.getByTestId("daily-note")).toHaveCount(0);
   await show(page, "learn");
   await expect(reached.getByTestId("daily-empty")).toHaveText(es.daily.allTicked);
   await show(page, "all");
   await reached.getByRole("checkbox").nth(4).uncheck();
-  await expect.poll(() => counts(page)).toEqual(["13", "12", "1"]);
+  await expect.poll(() => counts(page)).toEqual(["12", "1"]);
   await expect(reached.getByTestId("daily-note")).toContainText("coméntalo con su pediatra");
   await context.close();
 });
@@ -424,6 +500,7 @@ test("the sentence about the pediatrician is there while a line is unticked", as
 test("a tick that could not be saved is undone, and it is said", async ({ browser }) => {
   const { context, page } = await openAs(browser, "failed");
   await page.goto("/es/dashboard/dia-a-dia");
+  await show(page, "all");
   const box = page.getByTestId("daily-reached").getByRole("checkbox", { name: HANDS });
   await waitHydrated(box);
   await page.route("**/api/backend/daily/milestones", (route: Route) =>
@@ -431,7 +508,7 @@ test("a tick that could not be saved is undone, and it is said", async ({ browse
   await box.click();
   await expect(page.getByRole("status").filter({ hasText: es.daily.tickFailed })).toBeVisible();
   await expect(box).not.toBeChecked();
-  expect(await counts(page)).toEqual(["13", "0", "13"]);
+  expect(await counts(page)).toEqual(["0", "13"]);
   // And it works again once the API does: the line is not stuck.
   await page.unroute("**/api/backend/daily/milestones");
   const saved = page.waitForResponse(SAVED);
@@ -439,7 +516,7 @@ test("a tick that could not be saved is undone, and it is said", async ({ browse
   expect((await saved).status()).toBe(200);
   await expect(page.getByText(es.daily.tickFailed)).toHaveCount(0);
   await page.reload();
-  expect(await counts(page)).toEqual(["13", "1", "12"]);
+  expect(await counts(page)).toEqual(["1", "12"]);
   await context.close();
 });
 
@@ -448,6 +525,7 @@ test("each child has their own lists, ticks and reminders", async ({ browser }) 
   // Adel is 13 months old: the list of 12 behind him, the list of 15 ahead.
   await seedProfile(userId, { displayName: "Adel", dateOfBirth: bornDaysAgo(400), isDefault: false });
   await page.goto("/es/dashboard/dia-a-dia");
+  await show(page, "all");
   const box = page.getByTestId("daily-reached").getByRole("checkbox", { name: HANDS });
   await waitHydrated(box);
   const saved = page.waitForResponse(SAVED);
@@ -461,16 +539,18 @@ test("each child has their own lists, ticks and reminders", async ({ browser }) 
   await expect(page).toHaveURL(/\/es\/dashboard\/dia-a-dia\?profile=/, NAVIGATION);
   const main = page.getByRole("main");
   await expect(main.getByRole("heading", { level: 1 })).toHaveText("Adel");
-  expect(await counts(page)).toEqual(["10", "0", "10"]);
+  expect(await counts(page)).toEqual(["0", "10"]);
   await expect(main.getByTestId("daily-play")).toHaveAttribute("data-idea", /^12\.tip\d\d$/);
   await expect(main.getByTestId("daily-reached").getByRole("heading", { level: 2 }))
     .toHaveText("Lo que hace la mayoría a los 12 meses");
+  await show(page, "all");
+  await expect(main.getByTestId("daily-reached").getByRole("checkbox")).toHaveCount(10);
   await expect(main.getByRole("checkbox", { name: HANDS })).toHaveCount(0);
   await expect(main.getByTestId("daily-todo").getByRole("checkbox")).toHaveCount(0);
 
   await pills.getByRole("link", { name: "Nora" }).click();
   await expect(main.getByRole("heading", { level: 1 })).toHaveText("Nora", NAVIGATION);
-  expect(await counts(page)).toEqual(["13", "1", "12"]);
+  expect(await counts(page)).toEqual(["1", "12"]);
   await expect(main.getByTestId("daily-todo").getByRole("checkbox", { name: /^Baño/ })).toBeVisible();
   await context.close();
 });
@@ -499,21 +579,97 @@ for (const [locale, m, first, at, whose] of [
     await expect(main.getByTestId("daily-todo").getByRole("heading")).toHaveText(m.daily.todoTitle);
     const reached = main.getByTestId("daily-reached");
     await expect(reached.getByRole("heading", { level: 2 })).toHaveText(m.daily.reachedTitle.replace("{at}", at));
-    const filters = reached.getByRole("group", { name: m.daily.filterLabel }).getByRole("button");
-    await expect(filters).toHaveText([`${m.daily.filterAll}13`, `${m.daily.tabKnows}0`, `${m.daily.tabLearn}13`]);
-    // The three buttons fit a phone in every language, each on one line,
-    // and so do the two counts at the top.
-    for (const control of [...(await filters.all()),
-                           ...(await main.getByTestId("daily-glance").getByRole("link").all())]) {
+    const counts = main.getByTestId("daily-glance").getByRole("button");
+    await expect(counts).toHaveText([`0${m.daily.tabKnows}`, `13${m.daily.tabLearn}`]);
+    // The two counts fit a phone in every language, each on one line.
+    for (const control of await counts.all()) {
       expect(await control.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
       expect((await control.boundingBox())!.height).toBeLessThanOrEqual(52);
     }
+    await show(page, "all");
     await expect(reached.getByRole("checkbox", { name: first })).toBeVisible();
     // English is CDC's own; French is AdelIA's translation of it and says so.
     const source = main.getByRole("link", { name: /CDC/ });
     await expect(source).toHaveAttribute("href", "https://www.cdc.gov/act-early/milestones/4-months.html");
     await expect(source).toHaveText(whose);
     await page.screenshot({ path: test.info().outputPath(`dia-a-dia-${locale}.png`) });
+    await context.close();
+  });
+}
+
+// The three links of the page that are neither a row nor a button. The
+// production usability run of 2026-12-26 measured them under a thumb:
+// «Cuéntamelo» 76x18 («Tell me» 45x18), CDC's page 211x18 in English and two
+// lines of 41 in Spanish and French, «Anotar» 24 tall. Each is now a 44 px
+// target through padding the line does not see: the sentence and the row keep
+// the height they had, and the extra band answers a tap. The hooks the
+// production suites look for are on them, and on the reminder field.
+const LINKS = ["daily-tell-more", "daily-vaccines-link", "daily-source-link"] as const;
+
+for (const [locale, m] of [["es", es], ["en", en], ["fr", fr]] as const) {
+  test(`${locale}: the links of the page are 44 px targets and the lines keep their height`, async ({ browser }) => {
+    const { context, page } = await openAs(browser, `targets-${locale}`);
+    await page.goto(`/${locale}/dashboard/dia-a-dia`);
+    const main = page.getByRole("main");
+    const todo = main.getByTestId("daily-todo");
+    await expect(todo.getByTestId("daily-todo-field")).toHaveAttribute("aria-label", m.daily.todoWhat);
+    await expect(todo.getByTestId("daily-todo-add")).toHaveAttribute("aria-label", m.daily.todoSave);
+    await expect(main.getByTestId("daily-tell-more")).toHaveText(m.daily.tellMoreCta);
+    await expect(main.getByTestId("daily-vaccines-link")).toHaveText(m.daily.vaccinesCta);
+    await expect(main.getByTestId("daily-source-link")).toHaveText(/^CDC/);
+
+    for (const width of [360, 390, 430]) {
+      await page.setViewportSize({ width, height: 844 });
+      for (const id of LINKS) {
+        const where = `${id} at ${width}`;
+        const link = main.getByTestId(id);
+        const box = (await link.boundingBox())!;
+        expect(box.width, `${where}: width`).toBeGreaterThanOrEqual(44 - 0.05);
+        expect(box.height, `${where}: height`).toBeGreaterThanOrEqual(44 - 0.05);
+        const seen = await link.evaluate((el) => {
+          el.scrollIntoView({ block: "center", behavior: "instant" });
+          // Every line of a link that wraps is its own band to press, and a
+          // tap near its top or bottom edge lands on the link, not on the
+          // words around it.
+          const rects = [...el.getClientRects()].filter((r) => r.width > 1);
+          const lands = rects.every((r) =>
+            [r.top + 2, r.bottom - 2].every((y) => {
+              const hit = document.elementFromPoint(r.left + Math.min(r.width / 2, 20), y);
+              return !!hit && (el === hit || el.contains(hit));
+            }));
+          // The paragraph, or the row, with the link as plain words: the same
+          // height, so the bigger target moved nothing on the page.
+          const holder = el.parentElement!;
+          const tall = holder.getBoundingClientRect().height;
+          const style = el.getAttribute("style");
+          el.setAttribute("style", "padding: 0 !important; margin: 0 !important; display: inline !important");
+          const plain = holder.getBoundingClientRect().height;
+          if (style === null) el.removeAttribute("style");
+          else el.setAttribute("style", style);
+          return {
+            lands,
+            lines: rects.map((r) => r.height),
+            tall,
+            plain,
+            sideways: document.documentElement.scrollWidth > innerWidth,
+          };
+        });
+        for (const h of seen.lines) expect(h, `${where}: one line of it`).toBeGreaterThanOrEqual(44 - 0.05);
+        expect(seen.lands, `${where}: a tap on its edge`).toBe(true);
+        expect(Math.abs(seen.tall - seen.plain), `${where}: the line keeps its height`).toBeLessThanOrEqual(0.5);
+        expect(seen.sideways, `${where}: nothing sideways`).toBe(false);
+      }
+    }
+
+    // What the eye sees at 360, light and dark, to check by hand.
+    await page.setViewportSize({ width: 360, height: 844 });
+    for (const scheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const id of LINKS) {
+        await main.getByTestId(id).evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
+        await page.screenshot({ path: test.info().outputPath(`targets-${locale}-360-${scheme}-${id}.png`) });
+      }
+    }
     await context.close();
   });
 }

@@ -67,9 +67,10 @@ test("Settings carries a Suscripción section that reaches Stripe in one click",
   const section = page.locator("section", { hasText: "Suscripción" }).first();
   await expect(section).toBeVisible();
   // Inside the free trial, with no Stripe customer yet: the one click goes to
-  // /billing, not to a portal button that would answer 400.
-  await expect(section.getByText(/prueba gratuita/i)).toBeVisible();
-  const cta = section.getByRole("link", { name: /Ver planes y suscribirme/ });
+  // /billing, not to a portal button that would answer 400. (Shorter words
+  // since 2026-12-26: «Prueba gratis hasta el …» and «Ver planes».)
+  await expect(section.getByText(/prueba gratis hasta el/i)).toBeVisible();
+  const cta = section.getByRole("link", { name: /^Ver planes$/ });
   await expect(cta).toBeVisible();
   await cta.click();
   await expect(page).toHaveURL(/\/es\/billing/);

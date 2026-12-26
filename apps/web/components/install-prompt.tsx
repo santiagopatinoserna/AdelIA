@@ -190,12 +190,12 @@ export function InstallSettingsEntry() {
 
   const installed = state.installed || justInstalled;
 
+  // One row of Ajustes (account-settings-view): its name and its button.
   return (
-    <section className="border-t border-line py-6">
+    <section className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-line py-4">
       <h2 className="font-sans text-lg font-semibold text-ink">{t("installTitle")}</h2>
-      <p className="mt-1.5 text-ink-soft">{t("installBody")}</p>
       {installed ? (
-        <p className="mt-3 inline-flex items-center gap-2 text-sm font-medium text-primary-text">
+        <p className="inline-flex min-h-[44px] items-center gap-2 text-sm font-medium text-primary-text">
           <CheckCircle2 className="h-4 w-4" strokeWidth={2.2} />
           {t("installed")}
         </p>
@@ -203,7 +203,7 @@ export function InstallSettingsEntry() {
         <button
           type="button"
           onClick={onInstall}
-          className="ad-btn ad-btn-ghost mt-3 min-h-[44px] px-3.5 py-2 text-sm"
+          className="ad-btn ad-btn-ghost min-h-[44px] px-3.5 py-2 text-sm"
         >
           <Smartphone className="h-4 w-4" strokeWidth={2} />
           {state.canPrompt ? t("installCta") : t("installGuideCta")}
