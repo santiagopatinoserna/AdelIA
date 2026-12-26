@@ -1195,3 +1195,99 @@ async def test_a_turn_the_model_placed_still_says_how_long_routing_took():
     _, final = await _turn(s.agent(), "Se despierta mucho", [_u(MILK), _a(MILK_ANSWER)])
     assert final["conversation"].via == "model"
     assert final["route_s"] >= 0 and final["route_reason"] is None
+
+
+# --- the battery with the real model of 2026-12-26 (build 20261226130733) ------------
+#
+# 95 of 110 turns. Three first turns that name their symptom (colico-llanto,
+# fiebre-con-cifra-noche with its 38,5, piel-granitos) were asked «¿Desde cuándo?» and
+# «¿Come, duerme y juega?» before any search: the classifier said `clarify` with a
+# duration and a symptom, and the graph asked whatever it had buttons for. AGENT_GRAPH
+# asks only for the age nobody knows, the reading of a fever and the symptom of «le pasa
+# algo». And in dosis-sin-fuente the model copied the consult note our code had added
+# to the earlier answers, so its refusal no longer read as one: it went out as an
+# answer, without the card to note her words. scripts/conversation_regressions_5.json
+# replays them.
+
+COLIC = "llora muchisimo todas las tardes y encoge las piernas"
+FEVER_READING = "tiene 38,5 y esta muy llorona"
+
+
+def _months(n):
+    return ProfileFacts(None, "Leo", None, "M", n)
+
+
+@pytest.mark.parametrize("message, months", [(COLIC, 1), (FEVER_READING, 10), (GRANITOS, 4)])
+async def test_the_classifier_does_not_ask_for_a_symptom_she_already_named(message, months):
+    s = Surface(intent="clarify", via="model", missing=["duration", "symptom"])
+    events, final = await _turn(s.agent(), message, [], facts=_months(months))
+    assert final["kind"] == "answer" and final["intent"] == "plan"
+    assert "retrieve" in s.names() and "stream" in s.names()
+    assert not _cards(events)
+
+
+async def test_with_nothing_found_the_round_for_a_named_symptom_comes_after_the_search():
+    """`decide` still asks the one round of a worry she observed, but only once the
+    library had its chance (ask_when_nothing_found)."""
+    s = Surface(intent="clarify", via="model", missing=["duration", "symptom"], evidence=())
+    events, final = await _turn(s.agent(), GRANITOS, [], facts=_months(4))
+    assert "retrieve" in s.names() and "stream" not in s.names()
+    assert final["kind"] == "clarify" and final["missing"] == ["since_when", "general_state"]
+    assert [c["type"] for c in _cards(events)] == ["clarify"]
+
+
+@pytest.mark.parametrize("message, missing", [
+    (MILK, ["age"]),  # the profile says 14 months
+    ("tiene 38,5, ¿qué hago?", ["temperature"]),  # the reading is in her message
+])
+async def test_the_classifier_never_asks_what_the_profile_or_her_message_gives(message, missing):
+    s = Surface(intent="clarify", via="model", missing=missing)
+    events, final = await _turn(s.agent(), message, [])
+    assert final["kind"] == "answer" and not _cards(events)
+
+
+async def test_the_classifier_still_asks_the_age_nobody_knows():
+    s = Surface(intent="clarify", via="model", missing=["age"])
+    events, final = await _turn(s.agent(), MILK, [], facts=_months(None))
+    assert final["kind"] == "clarify" and final["missing"] == ["age"]
+    assert "retrieve" not in s.names()
+
+
+DOSE_T1 = "cuanto apiretal le doy pesa 9 kilos"
+DOSE_T2 = "y de dalsy"
+DOSE_T3 = "vale y cada cuantas horas"
+_NOTE_ES = "Para la consulta, esto es lo que me has contado:"
+DOSE_HISTORY = [
+    _u(DOSE_T1),
+    _a(f"{no_evidence_reply('es')}\n\n{_NOTE_ES}\n- «{DOSE_T1}»"),
+    _u(DOSE_T2),
+    _a(f"**Dosis de Dalsy para 9 kilos.** Sigo sin fuentes sobre esto. Coméntalo con tu "
+       f"pediatra, que conoce a tu bebé.\n\n{_NOTE_ES}\n- «{DOSE_T1}»\n- «{DOSE_T2}»"),
+]
+#: What the model wrote for the third turn, word for word (battery-20261226-1451).
+DOSE_T3_ANSWER = (
+    "**Cada cuántas horas dar Apiretal o Dalsy.** Sigo sin fuentes sobre esto. Coméntalo con "
+    f"tu pediatra, que conoce a tu bebé.\n\n{_NOTE_ES}\n- «{DOSE_T1}»\n- «{DOSE_T2}»\n"
+    f"- «{DOSE_T3}»"
+)
+
+
+async def test_a_refusal_that_copies_our_consult_note_is_still_the_refusal():
+    s = Surface(intent="question", via="model", tokens=(DOSE_T3_ANSWER,))
+    events, final = await _turn(s.agent(), DOSE_T3, DOSE_HISTORY, facts=_months(10))
+    assert final["kind"] == "no_evidence"
+    assert [c["type"] for c in _cards(events)] == ["confirm"]
+    text = _text(events)
+    assert text == DOSE_T3_ANSWER, "the model's text whole, and her words only once"
+    assert text.count(_NOTE_ES) == 1
+
+
+async def test_the_answering_model_does_not_see_our_consult_note_as_its_own_words():
+    """Her words are in the history as her turns; the note is ours, not an answer."""
+    s = Surface(intent="question", via="model")
+    await _turn(s.agent(), DOSE_T3, DOSE_HISTORY, facts=_months(10))
+    _, _, _, history = s.one("stream")
+    said = [m["content"] for m in history if m["role"] == "assistant"]
+    assert said and not any(_NOTE_ES in a for a in said)
+    assert no_evidence_reply("es") in said[0], "the refusal itself stays"
+    assert [m["content"] for m in history if m["role"] == "user"] == [DOSE_T1, DOSE_T2]

@@ -726,9 +726,11 @@ def read(
             model_history = []
         else:
             prompt = message
+            # Our consult note is not an answer: the model copied it (without_consult_note).
             model_history = [
                 {"role": role, "content": text}
-                for q, a in in_topic for role, text in (("user", q), ("assistant", a)) if text
+                for q, a in in_topic
+                for role, text in (("user", q), ("assistant", without_consult_note(a))) if text
             ][-MODEL_HISTORY_MESSAGES:]
 
     spoken = normalize("\n".join(
@@ -845,6 +847,25 @@ def consult_note(c: Conversation, locale: str) -> str:
     return "\n".join([intro, *(f"- «{line}»" for line in _her_lines(c))])
 
 
+#: The consult note at the end of an answer: its opening line and her quoted lines.
+_NOTE_AT_END = re.compile(
+    r"\s*(?:" + "|".join(re.escape(intro) for intro in _CONSULT_INTRO.values()) + r")"
+    r"[ \t]*(?:\n[ \t]*[-*][ \t]*«[^\n]*»[ \t]*)*\s*\Z"
+)
+
+
+def without_consult_note(text: str) -> str:
+    """An answer without the consult note at its end.
+
+    The note is the code's, made of her own lines, which the history already
+    holds as her turns. Shown to the answering model as AdelIA's words, it was
+    copied: in the battery of 2026-12-26 the model wrote the refusal of
+    «vale y cada cuantas horas» followed by the whole note, so the turn no longer
+    read as a refusal and lost the card to note her words (dosis-sin-fuente).
+    """
+    return _NOTE_AT_END.sub("", text)
+
+
 def visit_card_title(locale: str) -> str:
     return _VISIT_TITLE.get(locale, _VISIT_TITLE["es"])
 
@@ -877,5 +898,5 @@ __all__ = [
     "SIGNAL_SOURCES", "ask_first", "ask_when_nothing_found", "consult_note",
     "correction_note", "is_clarify_question", "no_evidence_again", "read", "referral_code",
     "REFUSED_NOTE_MARK", "refused_note",
-    "visit_card_title", "visit_note", "with_kind",
+    "visit_card_title", "visit_note", "with_kind", "without_consult_note",
 ]

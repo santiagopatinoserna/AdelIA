@@ -1,4 +1,6 @@
 from __future__ import annotations
+import logging
+import time
 from datetime import datetime
 from typing import AsyncIterator, Callable
 from uuid import UUID, uuid4
@@ -21,6 +23,8 @@ from adelia.enrichment.profile_service import load_profile_facts
 from adelia.services.answer_contract import agent_system_prompt
 from adelia.services.citations import prune_and_renumber
 from adelia.services.scope import Scope
+
+logger = logging.getLogger(__name__)
 
 MAX_STEPS = 3
 
@@ -130,12 +134,19 @@ async def run_turn(*, user_id: UUID, profile_id: UUID | None, message: str,
     """
     from adelia.services import chat_orchestrator
 
+    started = time.perf_counter()
+    stamps: dict[str, float] = {}
+
+    def _mark(stage: str) -> None:
+        stamps.setdefault(stage, round(time.perf_counter() - started, 3))
+
     messages = sanitize_history(history)
     # A confirmed card is about the child it was asked about (turn_child).
     profile_id = turn_child(profile_id, card_action)
     # Who the turn is about, once. Every clinical tool needs the age and the
     # sex, and none of them should open a session to ask (audit 3.5, 3.9).
     facts = await load_profile_facts(user_id=user_id, profile_id=profile_id)
+    _mark("facts")
     pid = facts.profile_id or profile_id
     scope = Scope(user_id=user_id, profile_id=pid)
     text_history = [m for m in messages if isinstance(m.get("content"), str)]
@@ -197,16 +208,20 @@ async def run_turn(*, user_id: UUID, profile_id: UUID | None, message: str,
         "facts": facts, "history": messages, "card_action": card_action,
         "clarification": clarification, "clarifications": clarifications,
     }
+    final: dict = {}
     try:
         async for event in stream_graph(state, deps):
             kind = event["type"]
             if kind == "token":
+                _mark("first")
                 yield AgentEvent(type="token", content=event["content"])
             elif kind == "card":
+                _mark("first")
                 yield AgentEvent(type="card", card=_for_child(event["card"], pid))
             elif kind == "tool_call":
                 yield AgentEvent(type="tool_call", tool_name=event["tool_name"])
             elif kind == "status":
+                _mark(event["stage"])
                 yield AgentEvent(type="status", content=event["stage"],
                                  sources=int(event.get("sources") or 0))
             elif kind == "final":
@@ -219,7 +234,30 @@ async def run_turn(*, user_id: UUID, profile_id: UUID | None, message: str,
                     evidence_citations=list(final.get("evidence_citations") or []),
                 )
     except Exception as exc:  # noqa: BLE001
+        _mark("error")
         yield AgentEvent(type="error", content=str(exc))
+    finally:
+        _log_timing(final, stamps, round(time.perf_counter() - started, 3))
+
+
+def _log_timing(final: dict, stamps: dict[str, float], total_s: float) -> None:
+    """One line per turn: where its time went, never a word of what she wrote.
+
+    The 21 s from «Preguntar» to the first word of 2026-12-26 could only be pieced
+    together from the conversation battery (`stages_s`): a real visitor's turn left
+    no trace of its stages. Seconds from the start of the turn: the profile read,
+    the search began (`searching`), the answering model was called (`writing`),
+    the first token or card reached her (`first`).
+    """
+    logger.info(
+        "agent turn kind=%s intent=%s via=%s shape=%s effort=%s route_s=%s reason=%s "
+        "sources=%d facts_s=%s searching_s=%s writing_s=%s first_s=%s error_s=%s total_s=%s",
+        final.get("kind"), final.get("intent"), final.get("intent_via"), final.get("shape"),
+        final.get("effort"), final.get("route_s"), final.get("route_reason"),
+        len({getattr(m, "source_id", None) or id(m) for m in final.get("evidence") or []}),
+        stamps.get("facts"), stamps.get("searching"),
+        stamps.get("writing"), stamps.get("first"), stamps.get("error"), total_s,
+    )
 
 
 def _as_dict(citation) -> dict:

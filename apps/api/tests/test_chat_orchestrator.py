@@ -899,6 +899,142 @@ async def test_the_development_words_follow_the_lexicon_s_rendering_when_there_i
     mock_embed.assert_awaited_once_with([question, widened, signs_query(widened)])
 
 
+# --- a follow-up's own words (agent/follow_up_search.py) -----------------------------
+#
+# The battery with the real model of 2026-12-26: a follow-up is searched with her words
+# in the topic, one text, and the topic outweighed what she asked now. «y si le doy zumo
+# de pera» got four constipation guides (the corpus says no juice before 12 months),
+# «tb tiene mocos, le lavo la nariz?» four fever guides (it has the AEP's nasal washes),
+# «what about yogurt» cow's milk at 12 months (the AEP gives yogurt from 9 months).
+# With settings.follow_up_own_search on, her words alone are one more text in the same
+# embedding call and one more search, whose new fragments go after the main ones.
+
+_CONSTIPATION = "lleva 4 dias sin hacer caca"
+_JUICE = "y si le doy zumo de pera"
+_THREAD = f"{_CONSTIPATION}\n{_JUICE}"
+
+
+def _plain_search(monkeypatch, *, own: bool):
+    from adelia.config import settings
+
+    monkeypatch.setattr(settings, "follow_up_own_search", own)
+    monkeypatch.setattr(settings, "development_signs_retrieval", False)
+    monkeypatch.setattr(settings, "lay_query_expansion", False)
+    monkeypatch.setattr(settings, "implicit_subject_expansion", False)
+
+
+@patch("adelia.services.chat_orchestrator._retrieve_evidence_for_query", return_value=[])
+@patch("adelia.services.chat_orchestrator.retrieve_relevant_chunks", return_value=[])
+@patch("adelia.services.chat_orchestrator.embed_texts")
+@patch("adelia.services.chat_orchestrator.detect_temporal_intent", return_value=None)
+async def test_with_the_own_search_off_a_follow_up_searches_as_before(
+    mock_temporal, mock_embed, mock_chunks, mock_evidence, monkeypatch,
+):
+    from adelia.services.chat_orchestrator import retrieve_for_account
+    from adelia.services.scope import Scope
+
+    _plain_search(monkeypatch, own=False)
+    mock_embed.return_value = [[0.1] * 1024]
+    await retrieve_for_account(Scope(user_id=uuid4()), question=_JUICE, search_text=_THREAD,
+                               locale="es")
+    mock_embed.assert_awaited_once_with([_THREAD])
+    mock_evidence.assert_awaited_once()
+
+
+@patch("adelia.services.chat_orchestrator._retrieve_evidence_for_query")
+@patch("adelia.services.chat_orchestrator.retrieve_relevant_chunks", return_value=[])
+@patch("adelia.services.chat_orchestrator.embed_texts")
+@patch("adelia.services.chat_orchestrator.detect_temporal_intent", return_value=None)
+async def test_with_it_on_her_words_alone_are_searched_too_and_come_after_the_rest(
+    mock_temporal, mock_embed, mock_chunks, mock_evidence, monkeypatch,
+):
+    from adelia.services.chat_orchestrator import retrieve_for_account
+    from adelia.services.scope import Scope
+
+    _plain_search(monkeypatch, own=True)
+    constipation, juice, drinks, third = (_evidence_match() for _ in range(4))
+    mock_evidence.side_effect = [[constipation], [constipation, juice, drinks, third]]
+    mock_embed.return_value = [[0.1] * 1024, [0.4] * 1024]
+
+    out = await retrieve_for_account(Scope(user_id=uuid4()), question=_JUICE,
+                                     search_text=_THREAD, locale="es")
+
+    mock_embed.assert_awaited_once_with([_THREAD, _JUICE])
+    assert [c.args[0] for c in mock_evidence.await_args_list] == [[0.1] * 1024, [0.4] * 1024]
+    # Same cut-offs: nothing stricter or looser is passed for it.
+    assert mock_evidence.await_args_list[1].kwargs.get("max_distance") is None
+    assert out.evidence == [constipation, juice, drinks]
+    # Her record is searched once, with the topic, as before.
+    assert mock_chunks.call_args.kwargs["query_embedding"] == [0.1] * 1024
+
+
+@pytest.mark.parametrize("search_text", [
+    _JUICE,  # a first message: searched as she wrote it
+    f"{_JUICE}\nadaptación a la guardería",  # her words first, then the corpus's hint
+])
+@patch("adelia.services.chat_orchestrator._retrieve_evidence_for_query", return_value=[])
+@patch("adelia.services.chat_orchestrator.retrieve_relevant_chunks", return_value=[])
+@patch("adelia.services.chat_orchestrator.embed_texts")
+@patch("adelia.services.chat_orchestrator.detect_temporal_intent", return_value=None)
+async def test_with_it_on_words_already_searched_alone_are_not_searched_twice(
+    mock_temporal, mock_embed, mock_chunks, mock_evidence, monkeypatch, search_text,
+):
+    from adelia.services.chat_orchestrator import retrieve_for_account
+    from adelia.services.scope import Scope
+
+    _plain_search(monkeypatch, own=True)
+    mock_embed.return_value = [[0.1] * 1024]
+    await retrieve_for_account(Scope(user_id=uuid4()), question=_JUICE,
+                               search_text=search_text, locale="es")
+    mock_embed.assert_awaited_once_with([search_text])
+    mock_evidence.assert_awaited_once()
+
+
+@patch("adelia.services.chat_orchestrator._retrieve_evidence_for_query")
+@patch("adelia.services.chat_orchestrator.retrieve_relevant_chunks", return_value=[])
+@patch("adelia.services.chat_orchestrator.embed_texts")
+@patch("adelia.services.chat_orchestrator.detect_temporal_intent", return_value=None)
+async def test_her_words_alone_never_turn_nothing_found_into_an_answer(
+    mock_temporal, mock_embed, mock_chunks, mock_evidence, monkeypatch,
+):
+    from adelia.services.chat_orchestrator import retrieve_for_account
+    from adelia.services.scope import Scope
+
+    _plain_search(monkeypatch, own=True)
+    mock_evidence.side_effect = [[], [_evidence_match()]]
+    mock_embed.return_value = [[0.1] * 1024, [0.4] * 1024]
+    out = await retrieve_for_account(Scope(user_id=uuid4()), question=_JUICE,
+                                     search_text=_THREAD, locale="es")
+    assert out.evidence == []
+
+
+@patch("adelia.services.chat_orchestrator._retrieve_evidence_for_query", return_value=[])
+@patch("adelia.services.chat_orchestrator.retrieve_relevant_chunks", return_value=[])
+@patch("adelia.services.chat_orchestrator.embed_texts")
+@patch("adelia.services.chat_orchestrator.detect_temporal_intent", return_value=None)
+@patch("adelia.services.chat_orchestrator.corpus_query")
+async def test_in_english_her_words_alone_are_rendered_for_the_corpus_too(
+    mock_corpus, mock_temporal, mock_embed, mock_chunks, mock_evidence, monkeypatch,
+):
+    from adelia.services.chat_orchestrator import retrieve_for_account
+    from adelia.services.scope import Scope
+
+    _plain_search(monkeypatch, own=True)
+    thread = "she has started solids\nwhat about yogurt"
+    rendered = {thread: "ha empezado con sólidos\n¿y el yogur?",
+                "what about yogurt": "¿y el yogur?"}
+
+    async def _render(text, locale, **_):
+        return rendered[text]
+
+    mock_corpus.side_effect = _render
+    mock_embed.return_value = [[0.1] * 1024, [0.2] * 1024, [0.3] * 1024]
+    await retrieve_for_account(Scope(user_id=uuid4()), question="what about yogurt",
+                               search_text=thread, locale="en")
+    mock_embed.assert_awaited_once_with([thread, rendered[thread], "¿y el yogur?"])
+    assert [c.args[0] for c in mock_evidence.await_args_list] == [[0.2] * 1024, [0.3] * 1024]
+
+
 async def test_her_record_and_the_guidelines_are_searched_at_the_same_time():
     """Two queries on two sessions that never needed each other ran one after
     the other on every account turn (the battery with the real model,

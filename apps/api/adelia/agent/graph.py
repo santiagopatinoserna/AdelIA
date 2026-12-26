@@ -83,6 +83,7 @@ from adelia.agent.route import (  # noqa: E402
     fallback_intent,
     names_the_baby,
     route_by_rules,
+    still_missing,
 )
 from adelia.clinical import red_flags  # noqa: E402
 from adelia.clinical.golden import is_refusal  # noqa: E402
@@ -592,6 +593,9 @@ async def route_node(state: AgentState, runtime: Runtime[GraphDeps]) -> dict:
         update.update({"conversation": c, "search_query": c.search_query})
     intent = decision.intent
     missing = _missing_fields(decision.missing)
+    if intent == "clarify" and decision.via == "model":
+        # Only what she has not said (route.still_missing, the battery of 2026-12-26).
+        missing = still_missing(missing, route_text, state.get("facts"))
     if intent == "clarify":
         askable = _askable(missing, deps, _locale(state))
         if spent or not askable or not deps.can_ask:
@@ -1144,11 +1148,12 @@ _LABEL_WORDS = 12
 def _only_the_refusal(text: str) -> bool:
     """Whether the model's text is the coded refusal, or the short line of a
     refused topic, and nothing else: no citation of any kind, no heading, at
-    most a label naming the part."""
+    most a label naming the part. A copy of our consult note at its end is her
+    own words, not an answer (dosis-sin-fuente, the battery of 2026-12-26)."""
     patient, used = markers_in(text)
     if patient or used or _EX_MARKER.search(text) or _HEADING.search(text):
         return False
-    rest, found = text, False
+    rest, found = conversation.without_consult_note(text), False
     for lang in PLAN_HEADINGS:
         for line in (no_evidence_reply(lang), conversation.no_evidence_again(lang)):
             if line in rest:
@@ -1172,8 +1177,11 @@ def _noted_refusal(state: AgentState, deps: GraphDeps, answer: str) -> dict:
     c = state.get("conversation")
     if c is None:
         return {}
-    tail = f"\n\n{conversation.consult_note(c, _lang(state))}"
-    _emit({"type": "token", "content": tail})
+    note = conversation.consult_note(c, _lang(state))
+    # The model may have written the note itself, word for word: never twice.
+    tail = "" if answer.rstrip().endswith(note) else f"\n\n{note}"
+    if tail:
+        _emit({"type": "token", "content": tail})
     _offer_visit_note(state, deps, c)
     return {"kind": "no_evidence", "answer": f"{answer}{tail}", "experience": []}
 

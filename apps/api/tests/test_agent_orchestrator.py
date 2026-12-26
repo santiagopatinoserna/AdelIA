@@ -341,6 +341,35 @@ async def test_the_stages_of_a_sourced_answer_reach_the_panel():
     assert [e.type for e in events].index("status") < [e.type for e in events].index("token")
 
 
+async def test_each_turn_logs_where_its_time_went_and_never_her_words(caplog):
+    """The 21 s from «Preguntar» to the first word of 2026-12-26 could only be pieced
+    together from the battery: a real visitor's turn left no trace of its stages. One
+    line per turn now says them, without a word of what she wrote."""
+    import logging
+
+    from adelia.enrichment.profile_service import UNKNOWN_PROFILE
+    from tests.test_chat_orchestrator import _evidence_match
+
+    async def fake_stream(*args, **kwargs):
+        yield "Claro"
+
+    message = "¿cuándo empiezo con la alimentación complementaria?"
+    with caplog.at_level(logging.INFO, logger="adelia.agent.orchestrator"), \
+         patch("adelia.agent.orchestrator.load_profile_facts", return_value=UNKNOWN_PROFILE), \
+         patch("adelia.services.chat_orchestrator.detect_temporal_intent", return_value=None), \
+         patch("adelia.services.chat_orchestrator.retrieve_relevant_chunks", return_value=[]), \
+         patch("adelia.services.chat_orchestrator.embed_texts", return_value=[[0.1] * 1024]), \
+         patch("adelia.services.chat_orchestrator._retrieve_evidence_for_query",
+               return_value=[_evidence_match()]), \
+         patch("adelia.services.chat_orchestrator._stream_llm_tokens", fake_stream):
+        await _collect(run_turn(user_id=uuid4(), profile_id=None, message=message))
+    (line,) = [r.getMessage() for r in caplog.records if r.getMessage().startswith("agent turn")]
+    for key in ("kind=answer", "intent=question", "via=rule", "shape=question", "sources=1",
+                "searching_s=", "writing_s=", "first_s=", "total_s=", "route_s="):
+        assert key in line, (key, line)
+    assert "alimentación" not in line and "cuándo" not in line
+
+
 @pytest.mark.parametrize("effort", [None, "low"])
 async def test_the_dashboard_hands_the_graphs_effort_to_the_answering_model(monkeypatch, effort):
     """settings.answer_effort_question (2026-11-11): the graph picks the effort, the
