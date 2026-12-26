@@ -5,6 +5,7 @@ import { foreignAges, monthsInGrowthMark, URGENT_QUESTIONS } from "./kit";
 import {
   armModelGuard,
   eraseGuest,
+  keepGuestSession,
   type ModelGuard,
   note,
   pageErrors,
@@ -12,11 +13,13 @@ import {
   shot,
 } from "./browser";
 
-// Checks 2 to 4, on ONE guest space, in order: the landing's record button
-// opens her space with Lucía (2), a conversation the model never answers
-// because both questions are red flags (3), and her erasure from Settings
-// (4). afterAll erases the guest if anything failed before check 4 got
-// there, so no run leaves a guest behind on production.
+// Checks 2 and 3, on ONE guest space, in order: the landing's record button
+// opens her space with Lucía (2), and a conversation the model never answers
+// because both questions are red flags (3). afterAll always erases her, with
+// the guarded DELETE, whatever failed; the teardown does if afterAll never
+// ran. Erasing from Settings is check 4, with a guest of its own
+// (04-erase.spec.ts): in this serial chain a failure of 2 skipped it, and on
+// 2026-12-26 the Settings path went unchecked.
 
 const RUN_DIR = process.env.PROD_SMOKE_RUN_DIR!;
 const [FIRST, SECOND] = URGENT_QUESTIONS;
@@ -67,6 +70,7 @@ test("2 Invitada: grabar abre su espacio con Lucía", async () => {
   guest.id = await sessionUserId(page);
   expect(guest.id, "a guest session after the record button").toBeTruthy();
   saveGuest(RUN_DIR, { id: guest.id!, erased: false, detail: "created by check 2" });
+  await keepGuestSession(context, RUN_DIR, guest.id!);
 
   // The consent step: "Grabar" waits for the box. Never pressed here, that
   // would send audio to speech-to-text.
@@ -93,16 +97,26 @@ test("2 Invitada: grabar abre su espacio con Lucía", async () => {
   await expect(page.getByTestId("save-account")).toHaveCount(1);
   await expect(page.getByText(/Telegram/)).toHaveCount(0);
 
-  // The example question names no age but Lucía's.
+  await shot(page, RUN_DIR, "02-panel-lucia");
+
+  // The example questions name no age but Lucía's. Since «AdelIA simple»
+  // they live on Preguntar, the menu's third tab, and no longer on the panel
+  // (docs/specs/ADELIA_SIMPLE.md): three, the age-fitted one is ask-example.
+  // Read, never tapped: a tap would send it to the model.
+  await page.goto("/es/dashboard/preguntar");
   const mark = await page.getByTestId("growth-mark").innerText();
   const months = monthsInGrowthMark(mark);
   expect(months, `Lucía's age in "${mark}"`).not.toBeNull();
-  const example = (await page.getByTestId("ask-example").innerText()).trim();
-  expect(foreignAges(example, months), `example "${example}" for ${months} months`).toEqual([]);
+  await expect(page.getByTestId("ask-example")).toBeVisible();
+  const examples = (await page.getByTestId("ask-examples").getByRole("button").allInnerTexts()).map((e) => e.trim());
+  expect(examples.length, "example questions on Preguntar").toBeGreaterThan(0);
+  for (const example of examples)
+    expect(foreignAges(example, months), `example ${example} for ${months} months`).toEqual([]);
+  await shot(page, RUN_DIR, "02-preguntar-lucia");
 
-  await shot(page, RUN_DIR, "02-panel-lucia");
+  expect(guard.violations, "requests the model guard stopped").toEqual([]);
   expect(errors, "uncaught page errors").toEqual([]);
-  note(`guest ${guest.id!.slice(0, 8)}; Lucía ${months} months; example "${example}"`);
+  note(`guest ${guest.id!.slice(0, 8)}; Lucía ${months} months; examples on Preguntar ${examples.join(" ")}`);
 });
 
 test("3 Conversación sin modelo: dos urgencias y el hilo vuelve", async () => {
@@ -145,26 +159,4 @@ test("3 Conversación sin modelo: dos urgencias y el hilo vuelve", async () => {
   expect(guard.turns, "no turn sent by the reload").toHaveLength(2);
   expect(errors, "uncaught page errors").toEqual([]);
   note(`2 red-flag turns, history carried, thread resumed after reload; ${guard.modelRequests.length} answering-path requests, all allowed`);
-});
-
-test("4 Limpieza: borrar la invitada desde Ajustes", async () => {
-  await page.goto("/es/dashboard/settings");
-  const danger = page.locator("section").filter({ has: page.locator("#confirm-delete") });
-  await danger.getByRole("checkbox").check();
-  await page.getByLabel("Escribe Lucía para confirmar").fill("Lucía");
-  const deleted = page.waitForResponse(
-    (r) => r.url().endsWith("/api/backend/users/me") && r.request().method() === "DELETE",
-  );
-  await danger.getByRole("button", { name: /Eliminar mi cuenta/ }).click();
-  const res = await deleted;
-  expect(res.status(), "DELETE /users/me").toBe(204);
-  guest.erased = true;
-  saveGuest(RUN_DIR, { id: guest.id!, erased: true, detail: "erased in Settings" });
-
-  await expect(page).toHaveURL(/\/es\/?$/, { timeout: 30_000 });
-  expect(await sessionUserId(page), "session after erasure").toBeNull();
-  await page.goto("/es/dashboard");
-  await expect(page).toHaveURL(/\/es\/signin/);
-  await shot(page, RUN_DIR, "04-after-erase");
-  note(`guest ${guest.id!.slice(0, 8)} erased in Settings; /dashboard now goes to sign-in`);
 });

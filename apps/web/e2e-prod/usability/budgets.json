@@ -34,5 +34,14 @@
   "thread.430.fr": { "blocks": 34, "taps": 16, "words": 172 },
   "thread.tablet.es": { "blocks": 42, "taps": 23, "words": 258 },
   "thread.tablet.en": { "blocks": 42, "taps": 23, "words": 257 },
-  "thread.tablet.fr": { "blocks": 42, "taps": 23, "words": 259 }
+  "thread.tablet.fr": { "blocks": 42, "taps": 23, "words": 259 },
+  "daily.360.es": { "blocks": 27, "taps": 10, "words": 93 },
+  "daily.360.en": { "blocks": 26, "taps": 10, "words": 80 },
+  "daily.360.fr": { "blocks": 25, "taps": 9, "words": 73 },
+  "daily.390.es": { "blocks": 33, "taps": 13, "words": 101 },
+  "daily.390.en": { "blocks": 33, "taps": 13, "words": 101 },
+  "daily.390.fr": { "blocks": 28, "taps": 11, "words": 87 },
+  "daily.430.es": { "blocks": 35, "taps": 13, "words": 111 },
+  "daily.430.en": { "blocks": 34, "taps": 13, "words": 104 },
+  "daily.430.fr": { "blocks": 35, "taps": 14, "words": 111 }
 }

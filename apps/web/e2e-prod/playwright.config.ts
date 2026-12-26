@@ -39,6 +39,9 @@ export default defineConfig({
   timeout: 90_000,
   expect: { timeout: 15_000 },
   outputDir: join(settings.runDir, "artifacts"),
+  // A guest left behind by a crash is erased here, after every check and
+  // before the summary: only that id, only if the API says guest.
+  globalTeardown: "./teardown.ts",
   use: {
     ...browser,
     baseURL: settings.baseURL,

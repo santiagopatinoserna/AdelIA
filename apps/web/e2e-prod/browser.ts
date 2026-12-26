@@ -1,11 +1,12 @@
-import { type BrowserContext, type Page, test } from "@playwright/test";
-import { mkdirSync } from "node:fs";
+import { type Browser, type BrowserContext, type Page, chromium, test } from "@playwright/test";
+import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 
-import { isModelPath, refuseModelTurn } from "./kit";
+import { readGuests, saveGuest } from "./guests";
+import { QA_HEADERS, isModelPath, refuseModelTurn } from "./kit";
 
 // The browser half of the suite: the model guard, screenshots, notes for the
-// summary, and the guest's identity and emergency erasure.
+// summary, and the guest's identity, saved session and emergency erasure.
 
 export type ModelGuard = {
   /** Every request to an answering path, any method, as "METHOD /path". */
@@ -99,4 +100,62 @@ export async function eraseGuest(page: Page, id: string): Promise<{ erased: bool
   return res.status() === 204
     ? { erased: true, detail: "erased by the cleanup (DELETE /users/me)" }
     : { erased: false, detail: `DELETE /users/me -> ${res.status()}` };
+}
+
+/** Where a guest's session is kept for the teardown, in the run folder. */
+export function guestSessionFile(runDir: string, id: string): string {
+  return join(runDir, `guest-${id}.json`);
+}
+
+/**
+ * Keep this guest's session on disk as soon as she exists, so the teardown
+ * can still erase her if the worker dies before afterAll gets to (a crash, a
+ * kill). The file is a guest cookie: it opens nothing once she is erased.
+ */
+export async function keepGuestSession(context: BrowserContext, runDir: string, id: string): Promise<void> {
+  mkdirSync(runDir, { recursive: true });
+  await context.storageState({ path: guestSessionFile(runDir, id) });
+}
+
+/**
+ * The run's last line of defence (globalTeardown of both suites): every guest
+ * guests.json still lists as not erased is erased with her own saved session,
+ * through eraseGuest's checks (only that id, only if the API calls it a
+ * guest). Never anything else. A check that opens a guest calls it first with
+ * its own `browser`: a worker that died left its guest open, and there is
+ * never a second one beside her.
+ */
+export async function eraseLeftGuests({
+  baseURL,
+  runDir,
+  channel,
+  browser: given,
+  by = "teardown",
+}: {
+  baseURL: string;
+  runDir: string;
+  channel?: string;
+  browser?: Browser;
+  /** Who erased her, for the summary: the teardown or the check that came next. */
+  by?: string;
+}): Promise<void> {
+  const left = readGuests(runDir).filter((g) => !g.erased);
+  if (left.length === 0) return;
+  const browser = given ?? (await chromium.launch({ channel }));
+  try {
+    for (const g of left) {
+      const state = guestSessionFile(runDir, g.id);
+      if (!existsSync(state)) {
+        saveGuest(runDir, { ...g, detail: `${g.detail}; ${by}: no saved session to erase her with` });
+        continue;
+      }
+      const context = await browser.newContext({ baseURL, storageState: state, extraHTTPHeaders: { ...QA_HEADERS } });
+      const page = await context.newPage();
+      const outcome = await eraseGuest(page, g.id).catch((e: Error) => ({ erased: false, detail: e.message }));
+      saveGuest(runDir, { id: g.id, ...outcome, detail: `${by}: ${outcome.detail}` });
+      await context.close();
+    }
+  } finally {
+    if (!given) await browser.close();
+  }
 }
