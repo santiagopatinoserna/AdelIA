@@ -517,3 +517,80 @@ for (const [locale, m, first, at, whose] of [
     await context.close();
   });
 }
+
+// The three links of the page that are neither a row nor a button. The
+// production usability run of 2026-12-26 measured them under a thumb:
+// «Cuéntamelo» 76x18 («Tell me» 45x18), CDC's page 211x18 in English and two
+// lines of 41 in Spanish and French, «Anotar» 24 tall. Each is now a 44 px
+// target through padding the line does not see: the sentence and the row keep
+// the height they had, and the extra band answers a tap. The hooks the
+// production suites look for are on them, and on the reminder field.
+const LINKS = ["daily-tell-more", "daily-vaccines-link", "daily-source-link"] as const;
+
+for (const [locale, m] of [["es", es], ["en", en], ["fr", fr]] as const) {
+  test(`${locale}: the links of the page are 44 px targets and the lines keep their height`, async ({ browser }) => {
+    const { context, page } = await openAs(browser, `targets-${locale}`);
+    await page.goto(`/${locale}/dashboard/dia-a-dia`);
+    const main = page.getByRole("main");
+    const todo = main.getByTestId("daily-todo");
+    await expect(todo.getByTestId("daily-todo-field")).toHaveAttribute("aria-label", m.daily.todoWhat);
+    await expect(todo.getByTestId("daily-todo-add")).toHaveAttribute("aria-label", m.daily.todoSave);
+    await expect(main.getByTestId("daily-tell-more")).toHaveText(m.daily.tellMoreCta);
+    await expect(main.getByTestId("daily-vaccines-link")).toHaveText(m.daily.vaccinesCta);
+    await expect(main.getByTestId("daily-source-link")).toHaveText(/^CDC/);
+
+    for (const width of [360, 390, 430]) {
+      await page.setViewportSize({ width, height: 844 });
+      for (const id of LINKS) {
+        const where = `${id} at ${width}`;
+        const link = main.getByTestId(id);
+        const box = (await link.boundingBox())!;
+        expect(box.width, `${where}: width`).toBeGreaterThanOrEqual(44 - 0.05);
+        expect(box.height, `${where}: height`).toBeGreaterThanOrEqual(44 - 0.05);
+        const seen = await link.evaluate((el) => {
+          el.scrollIntoView({ block: "center", behavior: "instant" });
+          // Every line of a link that wraps is its own band to press, and a
+          // tap near its top or bottom edge lands on the link, not on the
+          // words around it.
+          const rects = [...el.getClientRects()].filter((r) => r.width > 1);
+          const lands = rects.every((r) =>
+            [r.top + 2, r.bottom - 2].every((y) => {
+              const hit = document.elementFromPoint(r.left + Math.min(r.width / 2, 20), y);
+              return !!hit && (el === hit || el.contains(hit));
+            }));
+          // The paragraph, or the row, with the link as plain words: the same
+          // height, so the bigger target moved nothing on the page.
+          const holder = el.parentElement!;
+          const tall = holder.getBoundingClientRect().height;
+          const style = el.getAttribute("style");
+          el.setAttribute("style", "padding: 0 !important; margin: 0 !important; display: inline !important");
+          const plain = holder.getBoundingClientRect().height;
+          if (style === null) el.removeAttribute("style");
+          else el.setAttribute("style", style);
+          return {
+            lands,
+            lines: rects.map((r) => r.height),
+            tall,
+            plain,
+            sideways: document.documentElement.scrollWidth > innerWidth,
+          };
+        });
+        for (const h of seen.lines) expect(h, `${where}: one line of it`).toBeGreaterThanOrEqual(44 - 0.05);
+        expect(seen.lands, `${where}: a tap on its edge`).toBe(true);
+        expect(Math.abs(seen.tall - seen.plain), `${where}: the line keeps its height`).toBeLessThanOrEqual(0.5);
+        expect(seen.sideways, `${where}: nothing sideways`).toBe(false);
+      }
+    }
+
+    // What the eye sees at 360, light and dark, to check by hand.
+    await page.setViewportSize({ width: 360, height: 844 });
+    for (const scheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const id of LINKS) {
+        await main.getByTestId(id).evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
+        await page.screenshot({ path: test.info().outputPath(`targets-${locale}-360-${scheme}-${id}.png`) });
+      }
+    }
+    await context.close();
+  });
+}

@@ -894,6 +894,28 @@
       0 0 0 2px var(--color-focus-contrast),
       0 0 0 6px var(--color-focus-halo);
   }
+  /* The same target for a link long enough to wrap, such as the name of
+     Día a día's source: inline-block would send the whole name under
+     «Fuente:». It stays inline and breaks where the words break, and each of
+     its lines gets the band. Padding on an inline box never reaches the line
+     box, so no margin takes it back. A line of text is at least 1em tall,
+     so half of (44 px - 1em) above and below makes 44 whatever the font: the
+     CDC link was 18 px a line in the three languages (usability run,
+     2026-12-26).
+     The ring on the words, as above, cloned onto each line. */
+  .ad-tap-wrap {
+    padding-block: calc((2.75rem - 1em) / 2);
+  }
+  .ad-tap-wrap:focus-visible { outline: none; box-shadow: none; }
+  .ad-tap-wrap:focus-visible > span {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+    box-shadow:
+      0 0 0 2px var(--color-focus-contrast),
+      0 0 0 6px var(--color-focus-halo);
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+  }
 }
 
 /* Type and rhythm for the public pages. One fluid scale (clamp, 390 -> 1280)
