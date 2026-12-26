@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
 
+import es from "../messages/es.json";
+
 // Regression guard for the "100 moms filling info" UX pass: the things that
 // silently break for a mom on a phone — horizontal scroll, iOS focus-zoom
 // (inputs < 16px), and unlabeled email entry. Public pages only (no backend).
@@ -38,6 +40,18 @@ test.describe("mom-forms UX invariants", () => {
     expect(info!.hasLabel, "email has an associated <label for>").toBe(true);
     expect(info!.autoComplete).toBe("email");
     expect(info!.type).toBe("email");
+  });
+
+  // The title says «email» and the field shows an envelope and tu@email.com:
+  // a visible «Correo electrónico» over it said it a third time (2026-12-26,
+  // docs/specs/MENOS_LEER_2026-12.md). The label stays, as the field's name.
+  test("signin email: the title names the field, its label is for screen readers", async ({ page }) => {
+    await page.setViewportSize(MOBILE);
+    await page.goto("/es/signin");
+    await expect(page.getByRole("heading", { level: 1 })).toContainText("email");
+    await expect(page.getByLabel(es.signin.emailLabel, { exact: true })).toHaveAttribute("name", "email");
+    const box = (await page.locator('label[for="email"]').boundingBox())!;
+    expect(box.width <= 1 && box.height <= 1, "the label is clipped to nothing on screen").toBe(true);
   });
 
   test("no comfortable-tap-target regressions on landing (>=32px)", async ({ page }) => {

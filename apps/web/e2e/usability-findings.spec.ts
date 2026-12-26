@@ -216,9 +216,10 @@ test("3. tablet: the header's menu and the settings gear are 44 px targets", asy
   const small = smallTargets(await tapTargets(page)).map((t) => `${t.name} ${t.width.toFixed(1)}x${t.height.toFixed(1)}`);
   expect(small).toEqual([]);
   // Every entry of the menu in the header, none scrolled out of it. (It was
-  // six section icons and a «Ver todo» link until 2026-12-15; three now.)
+  // six section icons and a «Ver todo» link until 2026-12-15; three until
+  // 2026-12-26; four now, with Día a día.)
   const nav = page.getByRole("navigation", { name: es.dashboard.sectionsLabel });
-  await expect(nav.getByRole("link")).toHaveCount(3);
+  await expect(nav.getByRole("link")).toHaveCount(4);
   const clipped = await nav.evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(clipped, "menu entries hidden behind the header's edge").toBeLessThanOrEqual(1);
   await context.close();

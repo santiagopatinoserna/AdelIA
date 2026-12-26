@@ -12,7 +12,7 @@ import { InstallPrompt } from "@/components/install-prompt";
 import { CheckInPrompt } from "@/components/check-in-prompt";
 import { CHECKIN_COOKIE, checkinIndexFromCookie } from "@/lib/checkin";
 import { formatDay, formatMonth } from "@/lib/dates";
-import { MessagesSquare, ClipboardList, PencilLine, Baby } from "lucide-react";
+import { Check, PencilLine } from "lucide-react";
 
 export async function generateMetadata({
   params,
@@ -75,61 +75,26 @@ export default async function DashboardOverview({
   // for her is under the "Más" of the Guardar screen
   // (components/agent/panel-more.tsx).
 
-  const steps = [
-    { icon: PencilLine, title: t("step1Title"), body: t("step1Body") },
-    { icon: MessagesSquare, title: t("step2Title"), body: t("step2Body") },
-    { icon: ClipboardList, title: t("step3Title"), body: t("step3Body") },
-  ];
-
-  // First run (nothing noted, nothing filed): a calm, guided welcome, one
-  // clear path, no jargon nav. A mom who has never done this should know
-  // exactly what to do. That path is the field of Guardar, where she writes,
-  // dictates or attaches (2026-12-15): it led to the upload page, with the
-  // reflux questionnaire for whoever had no report, and what a mother has on
-  // her first day is a feed or a weight, not a PDF.
+  // First run (nothing noted, nothing filed): her child's record, empty, one
+  // line that says so and one button to the field of Anotar, where she
+  // writes, dictates or attaches (2026-12-15: it led to the upload page, and
+  // what a mother has on her first day is a feed or a weight, not a PDF).
+  // Until 2026-12-26 it was a welcome, a subtitle and three numbered steps to
+  // read before doing anything (docs/specs/MENOS_LEER_2026-12.md).
   // With more than one child an empty record is that child's, not a first
   // run: the page below says whose it is and keeps the way to the other one.
   if (record.months.length === 0 && !siblings) {
     return (
-      <main className="mx-auto max-w-2xl px-6 py-12">
+      <main className="mx-auto max-w-2xl px-5 py-7 sm:px-6 sm:py-10">
         <InstallPrompt />
-        <div className="ad-rise text-center">
-          <span className="mx-auto inline-flex h-16 w-16 items-center justify-center rounded-2xl bg-primary-tint text-primary-text ring-1 ring-primary-tint-line">
-            <Baby className="h-8 w-8" strokeWidth={1.8} />
-          </span>
-          <h1 className="mt-5 text-balance font-display text-3xl text-ink">
-            {t("welcomeTitle")}
-          </h1>
-          <p className="mx-auto mt-3 max-w-md text-ink-soft">{t("welcomeSubtitle")}</p>
-        </div>
-
-        {/* grid-cols-1 = minmax(0,1fr): a bare `grid` makes an `auto` track
-            that grows past the viewport when an item's min-content does. */}
-        <ol className="mt-10 grid grid-cols-1 gap-3 sm:grid-cols-3">
-          {steps.map((s, i) => (
-            <li
-              key={s.title}
-              className="ad-card ad-rise flex min-w-0 flex-col p-5"
-              style={{ animationDelay: `${120 + i * 90}ms` }}
-            >
-              <div className="flex items-center gap-2">
-                <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary font-mono text-xs font-semibold text-on-primary">
-                  {i + 1}
-                </span>
-                <s.icon className="h-4.5 w-4.5 text-primary-text" strokeWidth={2} />
-              </div>
-              <h2 className="mt-3 text-base text-ink">{s.title}</h2>
-              <p className="mt-1 text-sm leading-relaxed text-ink-soft">{s.body}</p>
-            </li>
-          ))}
-        </ol>
-
-        <div className="mt-9 flex justify-center">
-          <Link href="/dashboard" className="ad-btn ad-btn-primary px-6 py-3 text-base">
-            <PencilLine className="h-4.5 w-4.5" strokeWidth={2.2} />
-            {t("firstSaveCta")}
-          </Link>
-        </div>
+        <h1 className="min-w-0 text-balance font-display text-page text-ink">
+          {record.name ? t("historyTitle", { name: record.name }) : t("title")}
+        </h1>
+        <p className="mt-3 text-base text-ink-soft">{t("firstRunLine")}</p>
+        <Link href="/dashboard" className="ad-btn ad-btn-primary ad-btn-lg mt-6 w-full sm:w-auto sm:px-6">
+          <PencilLine className="h-5 w-5" strokeWidth={2.2} aria-hidden />
+          {t("firstSaveCta")}
+        </Link>
       </main>
     );
   }
@@ -224,13 +189,26 @@ export default async function DashboardOverview({
                     with her hour; a day she named without one shows none. */}
                 {d.notes.length > 0 && (
                   <ul className="ad-card mt-2 flex flex-col divide-y divide-line px-4 lg:mt-0">
-                    {d.notes.map((n) => (
+                    {d.notes.map((n) => {
+                      // A tick of her Día a día list: the mark the list draws
+                      // instead of «Ya lo hace:» on every line (2026-12-26).
+                      // The API writes every line «label: value»
+                      // (agent/record._KIND_LABEL); the label stays for a
+                      // screen reader.
+                      const cut = n.kind === "milestone" ? n.text.indexOf(": ") : -1;
+                      return (
                       <li
                         key={n.id}
                         data-kind={n.kind}
                         className="flex min-w-0 gap-4 py-3 text-base leading-snug text-ink"
                       >
-                        {n.time ? (
+                        {cut > 0 ? (
+                          <span aria-hidden className="flex w-11 shrink-0 items-start pt-0.5">
+                            <span className="grid h-5 w-5 place-items-center rounded-full bg-primary-text text-surface">
+                              <Check className="h-3 w-3" strokeWidth={3.5} />
+                            </span>
+                          </span>
+                        ) : n.time ? (
                           <time className="w-11 shrink-0 tabular-nums text-ink-soft">{n.time}</time>
                         ) : (
                           // A line with no hour (a tick of her list) keeps the
@@ -239,9 +217,17 @@ export default async function DashboardOverview({
                             <span aria-hidden className="w-11 shrink-0" />
                           )
                         )}
-                        <span className="min-w-0 break-words">{n.text}</span>
+                        {cut > 0 ? (
+                          <span className="min-w-0 break-words">
+                            <span className="sr-only">{n.text.slice(0, cut + 2)}</span>
+                            {n.text.slice(cut + 2)}
+                          </span>
+                        ) : (
+                          <span className="min-w-0 break-words">{n.text}</span>
+                        )}
                       </li>
-                    ))}
+                      );
+                    })}
                   </ul>
                 )}
                 {/* Same minmax(0,1fr) rule: this list was 404px wide on a 390px

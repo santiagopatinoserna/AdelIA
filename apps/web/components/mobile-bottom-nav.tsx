@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
-import { FolderOpen, MessageCircleQuestion, PencilLine } from "lucide-react";
 
+import { MENU, isCurrent } from "@/lib/menu";
 import { Link, usePathname } from "@/lib/navigation";
 import { useRecordingGuard } from "@/lib/recording-guard";
 
@@ -25,12 +25,13 @@ function isTextField(el: Element | null): boolean {
 // reach any section. Thumb-reachable tabs are the fix, not a hamburger: the
 // primary device for this product is a phone held one-handed.
 //
-// Three tabs, the three things AdelIA does (docs/specs/ADELIA_SIMPLE.md,
-// "Quitar antes de añadir"): Guardar, Historial, Preguntar. It had five, and
-// two of them were other doors to what "Guardar" does now from its one field:
-// "Subir" is the clip, "Consulta" is the record button above the greeting.
-// "Ajustes" is the gear of the top bar. Everything else is under the "Más"
-// of the Guardar screen (components/agent/panel-more.tsx).
+// Four tabs (lib/menu): Anotar, Historial, Preguntar and Día a día. It had
+// five on 2026-12-15, two of them other doors to what the home does from its
+// one field ("Subir" is the clip, "Consulta" the record button above the
+// greeting), and three until 2026-12-26, when Día a día left the «Más» of the
+// home for the bar (docs/specs/MENOS_LEER_2026-12.md). "Ajustes" is the gear
+// of the top bar. Everything else is under that «Más»
+// (components/agent/panel-more.tsx).
 export function MobileBottomNav() {
   const pathname = usePathname();
   const t = useTranslations("dashboard");
@@ -83,12 +84,6 @@ export function MobileBottomNav() {
     return () => document.documentElement.classList.remove("kb-open");
   }, [keyboard]);
 
-  const items = [
-    { href: "/dashboard", icon: PencilLine, label: t("navSave"), exact: true },
-    { href: "/dashboard/overview", icon: FolderOpen, label: t("navHistory") },
-    { href: "/dashboard/preguntar", icon: MessageCircleQuestion, label: t("navAsk") },
-  ];
-
   return (
     <nav
       aria-label={t("sectionsLabel")}
@@ -100,10 +95,10 @@ export function MobileBottomNav() {
       {/* Where she is, at a glance: the active tab has a pine pill behind its
           icon and a heavier label, not only another colour (December
           redesign, problem 9). The pill is drawn, the link stays the whole
-          third of the bar. */}
+          quarter of the bar. */}
       <div className="flex h-14 items-stretch justify-around">
-        {items.map((it) => {
-          const active = it.exact ? pathname === it.href : pathname.startsWith(it.href);
+        {MENU.map((it) => {
+          const active = isCurrent(it, pathname);
           return (
             <Link
               key={it.href}
@@ -124,7 +119,7 @@ export function MobileBottomNav() {
                 <it.icon className="h-5 w-5" strokeWidth={active ? 2.2 : 1.9} />
               </div>
               <span className={`truncate text-xs leading-none ${active ? "font-semibold" : "font-medium"}`}>
-                {it.label}
+                {t(it.key)}
               </span>
             </Link>
           );

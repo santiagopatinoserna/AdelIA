@@ -14,6 +14,10 @@ import type { BillingStatus } from "@/lib/api-endpoints";
 import { draftClearAccount } from "@/lib/consulta-draft";
 import { formatInstant } from "@/lib/dates";
 
+// A setting: its name on the left and its control on the right, one row; on
+// a phone too narrow for both, the control wraps under the name.
+const ROW = "flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-line py-4";
+
 export function AccountSettingsView({
   email,
   accountId = null,
@@ -89,6 +93,12 @@ export function AccountSettingsView({
     // each setting a section under a rule, so the screen reads top to bottom
     // without a box per line (redesign direction A, "espacio antes que
     // cajas"). The danger zone keeps its tinted box: that one is a warning.
+    //
+    // Since 2026-12-26 («hay que leer demasiado», docs/specs/MENOS_LEER_2026-12.md)
+    // a setting is one row, its name and its control, with no paragraph
+    // saying what the button already says. What stays in words is what is
+    // owed in words: the measurement consent (AEPD) and the danger zone
+    // (art. 17 RGPD), both whole.
     <main className="mx-auto max-w-2xl px-5 py-8 sm:px-6 sm:py-12">
       <h1 className="text-title text-ink">{t("title")}</h1>
       {isGuest ? (
@@ -103,13 +113,13 @@ export function AccountSettingsView({
       {/* GDPR art. 20 portability: a plain <a download> — the browser
           handles the stream, no JS blob juggling, and the endpoint sets
           Content-Disposition so it saves as adelia-export.json. */}
-      <section className="border-t border-line py-6">
+      <section className={ROW}>
         <h2 className="font-sans text-lg font-semibold text-ink">{t("exportTitle")}</h2>
-        <p className="mt-1.5 text-ink-soft">{t("exportBody")}</p>
         <a
           href="/api/backend/users/me/export"
           download="adelia-export.json"
-          className="ad-btn ad-btn-ghost mt-3 min-h-[44px] px-3.5 py-2 text-sm"
+          aria-label={t("exportName")}
+          className="ad-btn ad-btn-ghost min-h-[44px] px-3.5 py-2 text-sm"
         >
           <Download className="h-4 w-4" strokeWidth={2} />
           {t("exportCta")}
@@ -135,10 +145,12 @@ export function AccountSettingsView({
         </Link>
       </section>
       ) : (
-      <section className="border-t border-line py-6">
-        <h2 className="font-sans text-lg font-semibold text-ink">{t("subscriptionTitle")}</h2>
-        <p className="mt-1.5 text-ink-soft">{subscriptionBody}</p>
-        <div className="mt-3">
+      <section className={ROW}>
+        <div className="min-w-0">
+          <h2 className="font-sans text-lg font-semibold text-ink">{t("subscriptionTitle")}</h2>
+          <p className="mt-0.5 text-ink-soft">{subscriptionBody}</p>
+        </div>
+        <div>
           {billing?.can_manage ? (
             <ManageButton />
           ) : (
@@ -156,12 +168,9 @@ export function AccountSettingsView({
 
       {/* On phones the header has no language pill (it ate 174px of a
           390px bar): this is where the language lives on mobile. */}
-      <section className="border-t border-line py-6">
+      <section className={ROW}>
         <h2 className="font-sans text-lg font-semibold text-ink">{t("languageTitle")}</h2>
-        <p className="mt-1.5 text-ink-soft">{t("languageBody")}</p>
-        <div className="mt-3">
-          <LocaleSwitcher current={locale} variant="group" />
-        </div>
+        <LocaleSwitcher current={locale} variant="group" />
       </section>
 
       {/* Change or withdraw the measurement answer at any time (AEPD). */}
@@ -192,13 +201,11 @@ export function AccountSettingsView({
           records stayed open (RECORRIDO_POC.md). A full navigation, so no
           in-memory state of this account survives in the tab. */}
       {!isGuest && (
-      <section className="border-t border-line py-6">
-        <h2 className="font-sans text-lg font-semibold text-ink">{t("signOutTitle")}</h2>
-        <p className="mt-1.5 text-ink-soft">{t("signOutBody")}</p>
+      <section className="border-t border-line py-4">
         <button
           type="button"
           onClick={() => void signOut({ callbackUrl: `/${locale}` })}
-          className="ad-btn ad-btn-ghost mt-3 min-h-[44px] px-3.5 py-2 text-sm"
+          className="ad-btn ad-btn-ghost min-h-[44px] px-3.5 py-2 text-sm"
         >
           <LogOut className="h-4 w-4" strokeWidth={2} />
           {t("signOutCta")}

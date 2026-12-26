@@ -34,8 +34,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // as in Historial, and the pills are Historial's.
 //
 // Written for a mother or a father alike (Santiago, 2026-12-21): no word on
-// it says who is reading. Its door is under "Más" on Guardar and in the
-// palette; the menu stays Guardar, Historial and Preguntar.
+// it says who is reading. Its door is the fourth tab of the menu (lib/menu)
+// since 2026-12-26: under the «Más» of the home it was the screen meant for
+// every day that a parent had to look for.
 export default async function DailyPage({
   params,
   searchParams,
@@ -61,6 +62,20 @@ export default async function DailyPage({
   if (!day) redirect(child ? `/${locale}/dashboard/dia-a-dia` : `/${locale}/dashboard`);
 
   const t = await getTranslations("daily");
+  // What is new today, without the countdown. The API sends a month turned and
+  // a list reached on the day they happen, and last, whenever there is a next
+  // list, how far it is (services/daily.news_for, in that order). The
+  // countdown was a sentence on every day of the year («Faltan 62 días para
+  // la lista de los 9 meses») to say what the folded «Lo que viene» below
+  // already names (2026-12-26, docs/specs/MENOS_LEER_2026-12.md); the other
+  // two are news and stay.
+  const today = day.coming ? day.news.slice(0, -1) : day.news;
+  // On the day a month turns, «Hoy cumple 7 meses» is the age line itself,
+  // not a second line under «7 meses»: the API writes the month turned with
+  // the same words as the age (services/daily.age_text).
+  const age = day.age?.text ?? null;
+  const turned = age ? today.find((line) => line.includes(age)) : undefined;
+  const news = today.filter((line) => line !== turned);
   const byAge = [...profiles].sort((a, b) => a.created_at.localeCompare(b.created_at));
   // Whose day it is and how old: one line of name, large, and the age under
   // it. No label over it: the page is the child's. The h1 is the first child
@@ -70,7 +85,7 @@ export default async function DailyPage({
     <>
       {day.age && (
         <p data-testid="daily-age" className="mt-2 text-lg text-ink-soft">
-          {day.age.text}
+          {turned ?? day.age.text}
         </p>
       )}
       {day.age?.corrected && <p className="mt-1 text-sm text-ink-soft">{day.age.corrected}</p>}
@@ -95,12 +110,12 @@ export default async function DailyPage({
       )}
       {day.reason === "beyond" && <p className="mt-6 text-base text-ink">{t("beyond")}</p>}
 
-      {/* What is new today, in dates: a month turned, a list reached, how far
-          the next one is. Nothing when nothing is. Plain lines: a calendar
-          icon in front of each said «date» twice (December redesign). */}
-      {day.news.length > 0 && (
+      {/* What is new today: a month turned, a list reached. Nothing when
+          nothing is. Plain lines: a calendar icon in front of each said «date»
+          twice (December redesign). */}
+      {news.length > 0 && (
         <ul data-testid="daily-news" aria-label={t("newsLabel")} className="mt-3 flex flex-col gap-0.5">
-          {day.news.map((line) => (
+          {news.map((line) => (
             <li key={line} className="text-[0.9375rem] leading-snug text-ink-soft">
               {line}
             </li>
@@ -127,7 +142,7 @@ export default async function DailyPage({
       )}
 
       {day.disclaimer && day.source && (
-        <div data-testid="daily-source" className="mt-10 border-t border-line pt-4 text-sm leading-relaxed text-ink-soft lg:col-span-2 lg:row-start-3">
+        <div data-testid="daily-source" className="mt-8 border-t border-line pt-4 text-sm leading-relaxed text-ink-soft lg:col-span-2 lg:row-start-3">
           <p>{day.disclaimer}</p>
           <p className="mt-2">
             {t("source")}{" "}

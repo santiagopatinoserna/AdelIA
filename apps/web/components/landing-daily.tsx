@@ -24,6 +24,11 @@ import { cn } from "@/lib/utils";
 //
 // Below the landing's first screen on a phone, never in it, and after the
 // cookie banner; beside the question on a desktop, under Lucía's story.
+//
+// 2026-12-26 («hay que leer demasiado», docs/specs/MENOS_LEER_2026-12.md): the
+// line under the name said in twenty words what the picture under it shows,
+// so it is a screen reader's now (the picture is hidden from one), and the
+// game in the picture is the first sentence of the idea; the page has it whole.
 
 // The two counts of the page, as its own pills draw them.
 const PILL = "flex min-h-9 items-center gap-1.5 rounded-lg border px-2.5 text-ink";
@@ -63,11 +68,11 @@ export function LandingDaily({
       <h2 id="landing-daily-title" className="font-sans text-section font-semibold text-ink">
         {tDash("navDaily")}
       </h2>
-      <p className="mt-1.5 text-base leading-relaxed text-ink-soft">{t("dailyLine")}</p>
+      <p className="sr-only">{t("dailyLine")}</p>
 
       <div
         aria-hidden
-        className="mt-4 rounded-[1.25rem] border border-line bg-surface p-4 shadow-soft"
+        className="mt-3 rounded-[1.25rem] border border-line bg-surface p-4 shadow-soft"
       >
         {name && (
           <p className="flex items-baseline gap-2">

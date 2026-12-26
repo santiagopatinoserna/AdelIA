@@ -26,6 +26,7 @@ const SHORTCUTS = [
   { name: "navSave", desc: "descSave", url: "/dashboard" },
   { name: "navHistory", desc: "descHistory", url: "/dashboard/overview" },
   { name: "navAsk", desc: "descAsk", url: "/dashboard/preguntar" },
+  { name: "navDaily", desc: "descDaily", url: "/dashboard/dia-a-dia" },
 ] as const;
 
 export async function GET(_req: Request, { params }: { params: Promise<{ locale: string }> }) {
@@ -62,10 +63,10 @@ export async function GET(_req: Request, { params }: { params: Promise<{ locale:
         purpose: "maskable",
       },
     ],
-    // The long press opens the three of the menu, with the menu's own words and
-    // the palette's line about each (2026-12-15). They were recording, the
-    // Telegram diary and uploading: two that are now inside Guardar and one
-    // that is under "Más".
+    // The long press opens the four of the menu (lib/menu), with the menu's own
+    // words and the palette's line about each (2026-12-15; Día a día since
+    // 2026-12-26). They were recording, the Telegram diary and uploading: two
+    // that are now inside Anotar and one that is under "Más".
     shortcuts: SHORTCUTS.map(({ name, desc, url }) => ({
       name: t(`dashboard.${name}`),
       short_name: t(`dashboard.${name}`),

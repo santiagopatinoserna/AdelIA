@@ -158,7 +158,7 @@ test("Historial lists her notes and documents by day, back to the month she was 
   await expect(main.getByRole("heading", { level: 1 })).toHaveText(
     es.dashboard.historyTitle.replace("{name}", "Nora"),
   );
-  await expect(main).not.toContainText(es.dashboard.welcomeTitle);
+  await expect(main).not.toContainText(es.dashboard.firstRunLine);
 
   // Today: the feed with its hour, in the card's words, and the report.
   const today = main.getByRole("region", { name: dayTitle(ymd(new Date(Date.now() - 3600_000))) });
@@ -212,7 +212,7 @@ test("a note alone is a record: Historial shows it, not the first-run welcome", 
   const main = page.getByRole("main");
   await expect(main.getByRole("listitem").filter({ hasText: "Temperatura: 37,8 °C" }))
     .toBeVisible();
-  await expect(main).not.toContainText(es.dashboard.welcomeTitle);
+  await expect(main).not.toContainText(es.dashboard.firstRunLine);
   // A single month needs no row of months.
   await expect(main.getByRole("navigation", { name: es.dashboard.monthsLabel })).toHaveCount(0);
   await context.close();
@@ -238,7 +238,7 @@ test("with two children Historial says whose it is and lets her change it", asyn
   const title = main.getByRole("heading", { level: 1 });
   // Leo's record, empty, and said so: not "Bienvenida a AdelIA".
   await expect(title).toHaveText(es.dashboard.historyTitle.replace("{name}", "Leo"));
-  await expect(main).not.toContainText(es.dashboard.welcomeTitle);
+  await expect(main).not.toContainText(es.dashboard.firstRunLine);
   await expect(main).toContainText(es.dashboard.monthEmpty);
   await expect(main).not.toContainText("120 ml");
   const children = main.getByRole("navigation", { name: es.dashboard.childrenLabel });
@@ -297,7 +297,7 @@ test("a record that cannot be read is an error, never the first-run welcome", as
   await page.goto("/es/dashboard/overview");
   await expect(page.getByRole("heading", { level: 1, name: es.common.errorTitle })).toBeVisible();
   await expect(page.getByRole("button", { name: es.common.retry })).toBeVisible();
-  await expect(page.locator("body")).not.toContainText(es.dashboard.welcomeTitle);
+  await expect(page.locator("body")).not.toContainText(es.dashboard.firstRunLine);
   await context.close();
 });
 

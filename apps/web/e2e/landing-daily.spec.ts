@@ -12,8 +12,10 @@ import { forceKeylessDemo } from "./utils/keyless-demo";
 //   * on a phone it comes after the first screen, which stays the question,
 //     and after the cookie banner, which stays right under that screen;
 //   * on a desktop it sits beside the question, in the first screen;
-//   * it says what the page is in its own words (its name and one line), and
-//     the picture of the page is hidden from a screen reader;
+//   * it says what the page is with its name and a picture of it; the line
+//     that says it in words is for a screen reader only, since the picture is
+//     hidden from one and shows the same to the eye (2026-12-26, «hay que leer
+//     demasiado»: the line repeated the picture under it);
 //   * its button opens the real Día a día with Lucía, in a guest space, and
 //     says so when no space can be opened.
 
@@ -33,6 +35,7 @@ for (const locale of LOCALES) {
     const daily = page.getByTestId("landing-daily");
     await expect(daily.getByRole("heading", { level: 2 })).toHaveText(m.dashboard.navDaily);
     await expect(daily).toContainText(m.home.dailyLine);
+    await expect(daily.getByText(m.home.dailyLine)).toHaveClass(/\bsr-only\b/);
     const box = (await daily.boundingBox())!;
     expect(box.y, "Día a día inside the first screen").toBeGreaterThanOrEqual(PHONE.height);
     const banner = (await page.getByTestId("consent-banner").boundingBox())!;
@@ -40,8 +43,12 @@ for (const locale of LOCALES) {
       banner.y + banner.height,
     );
 
-    // The picture is a picture: the game is in it, hidden from a screen reader.
-    await expect(daily.locator('[aria-hidden="true"]').first()).toContainText(m.daily.playTitle);
+    // The picture is a picture: the game is in it, hidden from a screen reader,
+    // in one sentence (the first of the real idea; the page has the rest).
+    const picture = daily.locator('[aria-hidden="true"]').first();
+    await expect(picture).toContainText(m.daily.playTitle);
+    await expect(picture).toContainText(m.home.dailyGame);
+    expect(m.home.dailyGame.split(/[.!?]\s/).length, "one sentence").toBe(1);
     const open = daily.getByTestId("landing-daily-open");
     await expect(open).toHaveText(m.home.dailyTry.replace("{name}", "Lucía"));
     expect((await open.boundingBox())!.height, "touch height").toBeGreaterThanOrEqual(44);

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { Pool } from "pg";
 
+import es from "../messages/es.json";
 import { seedUserAndSessionCookie } from "./utils/session";
 
 // Phone viewports: iPhone SE (375x667, the tightest common one) for the
@@ -84,14 +85,15 @@ test("mobile: dashboard fits and core nav is reachable", async ({ browser }) => 
   const w = await widths(page);
   expect(w.scrollWidth, "page overflows horizontally on 375px").toBe(w.clientWidth);
 
-  // The tab bar is the menu on the phone: three tabs, and each one arrives
-  // (2026-12-15; it had five, "Consulta" among them).
+  // The tab bar is the menu on the phone: four tabs, and each one arrives
+  // (2026-12-15 it went from five to three; 2026-12-26 «Guardar» became
+  // «Anotar» and Día a día joined it, docs/specs/MENOS_LEER_2026-12.md).
   const tabs = page.getByRole("navigation", { name: "Secciones" });
-  await expect(tabs.getByRole("link")).toHaveText(["Guardar", "Historial", "Preguntar"]);
+  await expect(tabs.getByRole("link")).toHaveText(["Anotar", "Historial", "Preguntar", "Día a día"]);
   await tabs.getByRole("link", { name: "Preguntar" }).click();
   await expect(page).toHaveURL(/\/dashboard\/preguntar$/);
   await expect(tabs.getByRole("link", { name: "Preguntar" })).toHaveAttribute("aria-current", "page");
-  await tabs.getByRole("link", { name: "Guardar" }).click();
+  await tabs.getByRole("link", { name: "Anotar" }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
   // The consult section is still one fold away, under "Más".
   await page.getByTestId("panel-more").locator(":scope > summary").click();
@@ -179,16 +181,22 @@ test("mobile 390: /dashboard and /dashboard/overview never scroll sideways, with
   expect(bar!.y + bar!.height).toBeLessThanOrEqual(844);
   await context.close();
 
-  // First run (no documents): the 3-step welcome grid.
+  // First run (nothing saved): one line and one button (2026-12-26: the
+  // welcome and its three steps were a page to read before doing anything).
   const fresh = await openAs(browser, "firstrun", PHONE);
   await fresh.page.goto("/es/dashboard/overview");
-  await expect(fresh.page.getByRole("heading", { name: "Bienvenida a AdelIA" })).toBeVisible();
+  const empty = fresh.page.getByRole("main");
+  await expect(empty.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(empty.getByText(es.dashboard.firstRunLine, { exact: true })).toBeVisible();
+  // The title, the line and the button: a dozen words, not a page.
+  expect((await empty.innerText()).trim().split(/\s+/).length).toBeLessThanOrEqual(12);
   const w = await widths(fresh.page);
   expect(w.scrollWidth, "first-run overview scrolls sideways").toBe(w.clientWidth);
-  // Its one way on is the field of Guardar, whatever she has to put in it: no
+  // Its one way on is the field of Anotar, whatever she has to put in it: no
   // upload page first, and no questionnaire for who has no report (2026-12-15).
   const ways = fresh.page.getByRole("main").getByRole("link");
-  await expect(ways).toHaveText(["Guardar lo primero"]);
+  await expect(ways).toHaveText(["Anotar lo primero"]);
+  expect((await ways.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await ways.click();
   await expect(fresh.page).toHaveURL(/\/es\/dashboard$/);
   await expect(
