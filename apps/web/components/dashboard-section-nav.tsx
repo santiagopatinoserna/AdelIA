@@ -2,66 +2,52 @@
 
 import { Link, usePathname } from "@/lib/navigation";
 import { useTranslations } from "next-intl";
-import {
-  MessagesSquare,
-  ClipboardList,
-  Baby,
-  Stethoscope,
-  Download,
-  Sparkles,
-} from "lucide-react";
+import { FolderOpen, MessageCircleQuestion, PencilLine } from "lucide-react";
 
-// Persistent cross-section nav in the top bar: jump between sections from any
-// page (before, you had to go back to the dashboard hub first). The active
-// section shows its label; the rest stay compact icons. Desktop only: on
-// mobile this bar has no room (it was getting squeezed to zero width), so
-// phones navigate with MobileBottomNav instead. From lg up it is the only door
-// to these sections (Historial hides its row of pills there), so its names
-// come from the catalog: it said "Briefings" and "Secciones" in every locale.
+// The menu in the top bar, from md up; the phone has the same three as tabs
+// (MobileBottomNav), since this bar has no room there.
+//
+// Three entries, the three things AdelIA does (docs/specs/ADELIA_SIMPLE.md,
+// "Quitar antes de añadir"): Guardar, Historial, Preguntar. It listed six
+// sections (chat, summaries, questionnaire, consult mode, import, insights),
+// as bare icons below lg because six labels did not fit. What still does
+// something for her is under the "Más" of the Guardar screen
+// (components/agent/panel-more.tsx); the reference lookups (genomics, trials,
+// drugs, codes) are switched off: their pages are intact and nothing links to
+// them. With three there is room for the words at every width, so no entry is
+// a guess any more.
 export function DashboardSectionNav() {
   const pathname = usePathname();
-  const t = useTranslations();
+  const t = useTranslations("dashboard");
   const items = [
-    { href: "/dashboard/chat", icon: MessagesSquare, label: "Chat" },
-    { href: "/dashboard/briefings", icon: ClipboardList, label: t("briefing.navLabel") },
-    { href: "/dashboard/questionnaire", icon: Baby, label: t("questionnaire.navLabel") },
-    { href: "/dashboard/consulta", icon: Stethoscope, label: t("consulta.navLabel") },
-    { href: "/dashboard/ingestion", icon: Download, label: t("dashboard.navImport") },
-    { href: "/dashboard/enrichment", icon: Sparkles, label: t("dashboard.navInsights") },
+    { href: "/dashboard", icon: PencilLine, label: t("navSave"), exact: true },
+    { href: "/dashboard/overview", icon: FolderOpen, label: t("navHistory") },
+    { href: "/dashboard/preguntar", icon: MessageCircleQuestion, label: t("navAsk") },
   ];
 
   return (
-    <nav
-      aria-label={t("dashboard.sectionsLabel")}
-      className="-mx-1 hidden items-center gap-0.5 overflow-x-auto px-1 [scrollbar-width:none] md:flex [&::-webkit-scrollbar]:hidden"
-    >
+    <nav aria-label={t("sectionsLabel")} className="hidden items-center gap-0.5 md:flex">
       {items.map((it) => {
-        const active = pathname.startsWith(it.href);
+        const active = it.exact ? pathname === it.href : pathname.startsWith(it.href);
         return (
           // The link is the 44 px box she presses; the pill inside is what
-          // she sees, the same size as before. The bare icons were 28x28
-          // targets on a tablet (usability run, 2026-11-11).
+          // she sees (usability run, 2026-11-11: the bare icons were 28x28
+          // targets on a tablet).
           <Link
             key={it.href}
             href={it.href}
-            aria-label={it.label}
             aria-current={active ? "page" : undefined}
-            title={it.label}
-            className="group/sec flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg"
+            className="group/sec flex min-h-[44px] shrink-0 items-center justify-center rounded-lg"
           >
             <span
               className={
                 active
                   ? "flex items-center gap-1.5 rounded-lg bg-primary-tint px-2.5 py-1.5 text-primary-text ring-1 ring-primary-tint-line"
-                  : "flex items-center gap-1.5 rounded-lg p-1.5 text-ink-faint transition-colors group-hover/sec:bg-primary-tint group-hover/sec:text-primary-text-hover lg:px-2.5 lg:py-1.5"
+                  : "flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-ink-soft transition-colors group-hover/sec:bg-primary-tint group-hover/sec:text-primary-text-hover"
               }
             >
-              <it.icon className="h-4 w-4 shrink-0" strokeWidth={2} />
-              {/* Labels for everyone at lg+: seven bare icons were a guessing
-                  game; below lg the active one keeps its label as before. */}
-              <span className={`text-xs font-medium ${active ? "" : "hidden lg:inline"}`}>
-                {it.label}
-              </span>
+              <it.icon className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+              <span className="text-sm font-medium">{it.label}</span>
             </span>
           </Link>
         );

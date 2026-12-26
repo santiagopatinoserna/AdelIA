@@ -28,3 +28,7 @@ export const ingestion = api.ingestion;
 export const enrichment = api.enrichment;
 export const onboarding = api.onboarding;
 export const today = api.today;
+export const tickMilestone = api.tickMilestone;
+export const addReminder = api.addReminder;
+export const tickReminder = api.tickReminder;
+export const deleteReminder = api.deleteReminder;

@@ -11,6 +11,11 @@ AGPL-3.0 medical vault plus AI analysis for parents of babies (0-24 months). It 
   the public demo (`routers/demo.py`), the RAG chat (`services/chat_orchestrator.py`) and the agent
   behind /dashboard (`agent/orchestrator.run_turn`). Each lends its capabilities through `GraphDeps`
   (buttons, cards, writes, the tool loop). All wording follows `services/answer_contract.py`.
+- Día a día (`services/daily.py`, docs/specs/DIA_A_DIA.md) is the part about upbringing, not health:
+  CDC's milestone lists, a game a day and the parents' own reminders (`services/reminders.py`, sent
+  by Telegram at their hour), all picked in code with no model; a tick is an `observation` of kind
+  `milestone`. It gives no verdict about the child. Written for mothers
+  and fathers alike; its door is under "Más", the menu stays Guardar, Historial and Preguntar.
 - Red flags are code, not model: `clinical/red_flags.py` runs before the RAG and short-circuits to a
   referral. Empty retrieval returns `no_evidence_reply()` and never reaches the generative model.
 - Every read path takes `Scope(user_id, profile_id)` (`services/scope.py`) so siblings never share a

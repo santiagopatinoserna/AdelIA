@@ -30,6 +30,8 @@ const ALLOWED_PREFIXES = [
   "agent",
   // "Hoy con <nombre>" for the child she switches to (components/today-follows-child).
   "today",
+  // Día a día: its ticks and its reminders (components/daily-board).
+  "daily",
 ];
 
 function isAllowed(path: string[]): boolean {

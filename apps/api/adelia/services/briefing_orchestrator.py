@@ -250,10 +250,14 @@ async def run(
         # profile_id, this falls back to the account's default profile, which
         # is the same profile the header has been naming since audit 3.10 —
         # before, the header named one child and the body merged two.
-        facts = await profile_service.load_profile_facts(
-            user_id=user_id, profile_id=profile_id
-        )
-        scope = Scope(user_id=user_id, profile_id=facts.profile_id)
+        #
+        # This runs after the request: a child deleted in between, or a failed
+        # read, used to leave `profile_id` at None, the whole account, and print
+        # both siblings in one briefing for the paediatrician. `child_of` raises
+        # instead and the briefing ends as failed (review of 2026-12-15).
+        child = await profile_service.child_of(user_id=user_id, profile_id=profile_id)
+        facts = await profile_service.load_profile_facts(user_id=user_id, profile_id=child)
+        scope = Scope(user_id=user_id, profile_id=child)
         entities, sources = await _load_user_entities_and_sources(scope)
         patient = await _load_user_patient_header(user_id, facts)
 

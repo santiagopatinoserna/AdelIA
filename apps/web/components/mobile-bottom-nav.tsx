@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
-import { MessagesSquare, Stethoscope, UploadCloud, FolderOpen, Settings } from "lucide-react";
+import { FolderOpen, MessageCircleQuestion, PencilLine } from "lucide-react";
 
 import { Link, usePathname } from "@/lib/navigation";
 import { useRecordingGuard } from "@/lib/recording-guard";
@@ -24,6 +24,13 @@ function isTextField(el: Element | null): boolean {
 // the logo and the right-side controls), which left phones with no way to
 // reach any section. Thumb-reachable tabs are the fix, not a hamburger: the
 // primary device for this product is a phone held one-handed.
+//
+// Three tabs, the three things AdelIA does (docs/specs/ADELIA_SIMPLE.md,
+// "Quitar antes de añadir"): Guardar, Historial, Preguntar. It had five, and
+// two of them were other doors to what "Guardar" does now from its one field:
+// "Subir" is the clip, "Consulta" is the record button above the greeting.
+// "Ajustes" is the gear of the top bar. Everything else is under the "Más"
+// of the Guardar screen (components/agent/panel-more.tsx).
 export function MobileBottomNav() {
   const pathname = usePathname();
   const t = useTranslations("dashboard");
@@ -77,16 +84,14 @@ export function MobileBottomNav() {
   }, [keyboard]);
 
   const items = [
-    { href: "/dashboard", icon: MessagesSquare, label: t("navHome"), exact: true },
-    { href: "/dashboard/consulta", icon: Stethoscope, label: t("navConsulta") },
-    { href: "/dashboard/upload", icon: UploadCloud, label: t("navUploadShort") },
+    { href: "/dashboard", icon: PencilLine, label: t("navSave"), exact: true },
     { href: "/dashboard/overview", icon: FolderOpen, label: t("navHistory") },
-    { href: "/dashboard/settings", icon: Settings, label: t("navSettings") },
+    { href: "/dashboard/preguntar", icon: MessageCircleQuestion, label: t("navAsk") },
   ];
 
   return (
     <nav
-      aria-label={t("navHome")}
+      aria-label={t("sectionsLabel")}
       data-nav-lock
       data-locked={recording ? "" : undefined}
       hidden={keyboard}
@@ -105,7 +110,7 @@ export function MobileBottomNav() {
               }`}
             >
               <it.icon className="h-5 w-5" strokeWidth={active ? 2.2 : 2} />
-              <span className="truncate text-[10px] font-medium leading-none">{it.label}</span>
+              <span className="truncate text-xs font-medium leading-none">{it.label}</span>
             </Link>
           );
         })}

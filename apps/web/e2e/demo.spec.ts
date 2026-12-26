@@ -115,8 +115,8 @@ test.describe("public demo", () => {
     expect(robots).not.toContain("/demo");
 
     for (const [locale, heading] of [
-      ["en", /The AI that follows your baby/i],
-      ["fr", /L’IA qui suit le développement/i],
+      ["en", /The AI that keeps everything about your baby/i],
+      ["fr", /L’IA qui conserve tout ce qui concerne ton bébé/i],
     ] as const) {
       await page.goto(`/${locale}`);
       await expect(page.getByRole("heading", { level: 1, name: heading })).toBeVisible();

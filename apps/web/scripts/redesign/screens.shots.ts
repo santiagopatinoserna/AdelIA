@@ -308,7 +308,7 @@ for (const locale of LOCALES) {
       await shoot(page, `${p}-10-inicio`, true);
       metrics.inicio = {
         ...(await firstScreen(page)),
-        ...(await positions(page, { today: '[data-testid="today-card"]', input: '[data-testid="agent-canvas"] textarea' })),
+        ...(await positions(page, { today: '[data-testid="today-line"]', input: '[data-testid="agent-canvas"] textarea' })),
       };
 
       // Log a reading: the confirm card, then the one-line reply.

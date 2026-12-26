@@ -9,12 +9,17 @@ through, so a tool never opens a session to ask how old the baby is.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime
 from uuid import UUID, uuid4
 
-from adelia.agent import cards
+from adelia.agent import cards, diary
+from adelia.agent.graph import LOCAL_TZ
 from adelia.agent.pediatrics import (
+    ABOVE_P97,
+    BELOW_P3,
     calendar_meta,
     due_vaccines,
+    growth_age,
     growth_percentile,
     resolve_country,
 )
@@ -25,6 +30,7 @@ from adelia.enrichment.profile_service import UNKNOWN_PROFILE, ProfileFacts
 from adelia.enrichment.trial_matcher import match_for_patient
 from adelia.services.answer_contract import red_flag_reply
 from adelia.services.chat_orchestrator import answer_question_streaming
+from adelia.services.scope import Scope
 
 
 @dataclass
@@ -151,6 +157,10 @@ async def execute_tool(
         return await _vaccines_tool(args, user_id=user_id, profile_id=profile_id,
                                     facts=facts, locale=locale)
 
+    if name == diary.TOOL:
+        return await _notes_tool(args, user_id=user_id, profile_id=profile_id,
+                                 facts=facts, locale=locale)
+
     if name == "generar_briefing":
         # WRITE tool: never executed here — orchestrator intercepts and emits a confirm card.
         return ToolOutcome(text="(pendiente de confirmación)")
@@ -168,10 +178,18 @@ _NO_AGE = (
     "con su pediatra."
 )
 _NO_BAND = (
-    "No tengo un rango de referencia pediátrico para {name} a los {age} meses, así "
+    "No tengo un rango de referencia pediátrico para {name} {age}, así "
     "que no voy a interpretarlo: aplicarle el de un adulto daría un resultado "
     "equivocado. Llévaselo a su pediatra, que lo valora con su edad y su peso."
 )
+
+
+def _months(n: int) -> str:
+    return "1 mes" if n == 1 else f"{n} meses"
+
+
+def _at_months(n: int) -> str:
+    return "al mes" if n == 1 else f"a los {n} meses"
 
 
 def _evaluate_lab_tool(args: dict, *, facts: ProfileFacts, locale: str) -> ToolOutcome:
@@ -201,7 +219,7 @@ def _evaluate_lab_tool(args: dict, *, facts: ProfileFacts, locale: str) -> ToolO
 
     status = evaluate_lab(raw_name, value, age_months=age, sex=facts.sex if facts.sex in ("M", "F") else None)
     if status is None:
-        return ToolOutcome(text=_NO_BAND.format(name=raw_name, age=age))
+        return ToolOutcome(text=_NO_BAND.format(name=raw_name, age=_at_months(age)))
 
     bounds = [b for b in (status.range.low, status.range.high) if b is not None]
     range_str = " a ".join(str(b) for b in bounds) if bounds else "sin rango"
@@ -222,8 +240,28 @@ def _evaluate_lab_tool(args: dict, *, facts: ProfileFacts, locale: str) -> ToolO
     )
 
 
+_OFF_TABLE = "No pude calcular el percentil (fuera de tabla)."
+_BEFORE_TERM = (
+    "Nació antes de término y todavía no ha llegado a la fecha en que se le esperaba: "
+    "las tablas de la OMS empiezan ahí, así que no le doy un percentil. Hasta entonces "
+    "su pediatra usa otras curvas, hechas para prematuros."
+)
+_METRIC_ES = {"weight": "El peso", "height": "La talla", "head": "El perímetro craneal"}
+
+
 def _growth_tool(args: dict, *, facts: ProfileFacts) -> ToolOutcome:
-    """Age and sex come from the profile; the model may only fill the gaps."""
+    """Age and sex come from the profile; the model may only fill the gaps.
+
+    Born before 37 weeks, the table is read at her corrected age until she is
+    two, and the answer says so (docs/specs/ADELIA_SIMPLE.md, point 2).
+
+    With a date of birth the age is exact, to the day
+    (pediatrics.growth_percentile): the month already completed read a
+    29-day-old against the newborn row.
+    Outside the table's outer lines the answer says so («por debajo del
+    percentil 3») and the card warns; it used to say "percentil 3" in the tone
+    of good news, because the clamp made the `p < 3` below unreachable.
+    """
     age = args.get("age_months")
     age = facts.age_months if facts.age_months is not None else age
     sex = facts.sex if facts.sex in ("M", "F") else args.get("sex")
@@ -232,12 +270,29 @@ def _growth_tool(args: dict, *, facts: ProfileFacts) -> ToolOutcome:
             "Para calcular el percentil necesito la fecha de nacimiento y el sexo del "
             "bebé. Guárdalos en su perfil y lo calculo."
         ))
-    p = growth_percentile(metric=args["metric"], value=args["value"],
-                          age_months=int(age), sex=sex)
+    exact: float = age
+    at = _months(int(age))
+    if facts.date_of_birth is not None and facts.age_months is not None:
+        weeks = facts.gestational_weeks
+        read_at = growth_age(facts.date_of_birth, datetime.now(LOCAL_TZ).date(), weeks)
+        if read_at is None:
+            # Born preterm and not yet at the day she was due (pediatrics.growth_age).
+            return ToolOutcome(text=_BEFORE_TERM if weeks is not None else _OFF_TABLE)
+        exact = read_at.months
+        if read_at.corrected:
+            # Said in the answer: the number is not the one her calendar age gives.
+            at = (f"{_months(int(exact))} de edad corregida (nació en la semana {weeks}; "
+                  f"por calendario tiene {_months(age)})")
+    p = growth_percentile(metric=args["metric"], value=args["value"], age_months=exact, sex=sex)
     if p is None:
-        return ToolOutcome(text="No pude calcular el percentil (fuera de tabla).")
-    metric_es = "peso" if args["metric"] == "weight" else "talla"
-    body = f"El {metric_es} está en el percentil {p} para {age} meses."
+        return ToolOutcome(text=_OFF_TABLE)
+    metric_es = _METRIC_ES.get(args["metric"], "talla")
+    if p <= BELOW_P3:
+        body = f"{metric_es} está por debajo del percentil 3 para {at}."
+    elif p >= ABOVE_P97:
+        body = f"{metric_es} está por encima del percentil 97 para {at}."
+    else:
+        body = f"{metric_es} está en el percentil {p} para {at}."
     tone = "warn" if p < 3 or p > 97 else "positive"
     return ToolOutcome(text=body, card=cards.card_insight(_cid(), "Percentil de crecimiento", body, tone=tone))
 
@@ -272,12 +327,13 @@ async def _vaccines_tool(
     late = [d for d in due if d["status"] == "overdue"]
     lines: list[str] = []
     if upcoming:
-        lines.append("Próximas: " + ", ".join(f"{d['name']} (a los {d['due_month']} meses)" for d in upcoming))
+        lines.append("Próximas: " + ", ".join(
+            f"{d['name']} ({_at_months(d['due_month'])})" for d in upcoming))
     if late:
         if record_seen:
             lines.append(
                 "Sin registro en su cartilla, y ya tocaban: "
-                + ", ".join(f"{d['name']} (a los {d['due_month']} meses)" for d in late)
+                + ", ".join(f"{d['name']} ({_at_months(d['due_month'])})" for d in late)
                 + ". Si están puestas y no constan, es que falta subir la cartilla."
             )
         else:
@@ -289,3 +345,21 @@ async def _vaccines_tool(
     body = " ".join(lines) + calendar_line
     tone = "warn" if (late and record_seen) else "neutral"
     return ToolOutcome(text=body, card=cards.card_insight(_cid(), "Vacunas", body, tone=tone))
+
+
+async def _notes_tool(
+    args: dict, *, user_id: UUID, profile_id: UUID | None, facts: ProfileFacts, locale: str
+) -> ToolOutcome:
+    """What she noted, summed in code (agent/diary); the model only words it.
+
+    The resolved profile first, like the rest of the turn (audit 4.1): a turn
+    with no explicit child reads the default child's notes, never both.
+    """
+    ask = diary.ask_from_args(args)
+    if ask is None:
+        return ToolOutcome(text=f"Tipo de anotación desconocido: {args.get('kind')}")
+    scope = Scope(user_id=user_id, profile_id=facts.profile_id or profile_id)
+    readings = await diary.read_notes(scope, ask, now=datetime.now(LOCAL_TZ), locale=locale,
+                                      facts=facts)
+    card = next((r.card for r in readings if r.card is not None), None)
+    return ToolOutcome(text=diary.reply(readings), card=card)

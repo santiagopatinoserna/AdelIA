@@ -32,10 +32,13 @@ product) are never reported as overdue: `routine: false` in the data files.
 from __future__ import annotations
 
 import json
+import math
 import unicodedata
 from dataclasses import dataclass
+from datetime import date
 from functools import lru_cache
 from pathlib import Path
+from statistics import NormalDist
 from typing import Iterable
 
 _DATA = Path(__file__).parent / "data"
@@ -50,9 +53,15 @@ _LOCALE_COUNTRY = {"es": "ES", "fr": "FR", "en": "ES"}
 UPCOMING_WINDOW_MONTHS = 2
 
 
+_NORMAL = NormalDist()
+
+
 @lru_cache(maxsize=1)
-def _growth() -> dict:
-    return json.loads((_DATA / "who_growth.json").read_text(encoding="utf-8"))
+def _lms() -> dict:
+    """[L, M, S] per day of age, by measurement and sex. `who_growth.json`, next to
+    it, holds the monthly lines WHO prints: no code reads them, and the tests hold
+    this table to all 750 of them."""
+    return json.loads((_DATA / "who_growth_lms.json").read_text(encoding="utf-8"))
 
 
 @lru_cache(maxsize=len(SUPPORTED_COUNTRIES))
@@ -76,28 +85,113 @@ def calendar_meta(country: str) -> dict:
     return _calendar(resolve_country(country)).get("_meta", {})
 
 
-# maps a percentile band edge to its numeric percentile
-_BANDS = [("p3", 3), ("p15", 15), ("p50", 50), ("p85", 85), ("p97", 97)]
+#: What `growth_percentile` returns outside WHO's outer lines, P3 and P97. Beyond
+#: them the honest answer is "below 3" or "above 97", not a number: a 1,9 kg
+#: newborn used to read "percentil 3", the same as a baby sitting on the line.
+#: Never print these: `percentile_label` words them.
+BELOW_P3 = 2
+ABOVE_P97 = 98
+#: WHO's month (Child Growth Standards, 2006): 30.4375 days.
+DAYS_PER_MONTH = 30.4375
 
 
-def growth_percentile(*, metric: str, value: float, age_months: int, sex: str) -> int | None:
-    table = _growth().get(metric, {}).get(sex)
-    if not table:
+def months_between(born: date, day: date) -> float:
+    """Age on `day` in WHO months, with its fraction."""
+    return (day - born).days / DAYS_PER_MONTH
+
+
+#: WHO's line between preterm and term, and the length of a pregnancy the
+#: correction counts from.
+PRETERM_BEFORE_WEEKS = 37
+TERM_WEEKS = 40
+#: Until this age by the calendar a preterm baby is read at her corrected age.
+CORRECT_UNTIL_MONTHS = 24
+#: The note kinds that are growth, and the WHO table each one is read against.
+GROWTH_METRIC = {"weight": "weight", "length": "height", "head": "head"}
+
+
+@dataclass(frozen=True)
+class GrowthAge:
+    """The age a WHO table is read at, and whether prematurity was taken off."""
+
+    months: float
+    corrected: bool
+
+
+def growth_age(born: date, day: date, gestational_weeks: int | None) -> GrowthAge | None:
+    """Her age on `day` as the growth tables take it, or None when they cannot.
+
+    Born before 37 weeks, a baby is compared with children of her corrected age
+    (counted from the day she was due, at 40 weeks) until she is two. Read at
+    her calendar age a healthy 32-weeker sits under the lowest line for months:
+    eight weeks of growth she was never given, shown to her mother as "<3".
+    The answer that uses this says the age is corrected (`corrected`).
+
+    None before she was born, and for a preterm baby before the day she was
+    due: WHO's standards start at term, and what describes her until then are
+    other charts (Fenton, INTERGROWTH-21st) that this code does not hold. No
+    percentile is the honest answer there, not the newborn row.
+
+    Only growth. Every clinical rule (the fever of an under-3-months, the
+    vaccine calendar) keeps her calendar age: `ProfileFacts.age_months`.
+    """
+    days = (day - born).days
+    if days < 0:
         return None
-    row = next((r for r in table if r["age_months"] == age_months), None)
-    if row is None:
+    age = days / DAYS_PER_MONTH
+    if (gestational_weeks is None or gestational_weeks >= PRETERM_BEFORE_WEEKS
+            or age >= CORRECT_UNTIL_MONTHS):
+        return GrowthAge(age, False)
+    since_due = days - (TERM_WEEKS - gestational_weeks) * 7
+    if since_due < 0:
         return None
-    # piecewise-linear interpolation across the known band edges
-    edges = [(row[k], p) for k, p in _BANDS]
-    if value <= edges[0][0]:
-        return edges[0][1]
-    if value >= edges[-1][0]:
-        return edges[-1][1]
-    for (v_lo, p_lo), (v_hi, p_hi) in zip(edges, edges[1:]):
-        if v_lo <= value <= v_hi:
-            frac = (value - v_lo) / (v_hi - v_lo) if v_hi != v_lo else 0.0
-            return round(p_lo + frac * (p_hi - p_lo))
-    return None
+    return GrowthAge(since_due / DAYS_PER_MONTH, True)
+
+
+def percentile_label(p: int) -> str:
+    """A percentile as it is said: 50, or <3 and >97 outside the table."""
+    if p <= BELOW_P3:
+        return "<3"
+    if p >= ABOVE_P97:
+        return ">97"
+    return str(p)
+
+
+def growth_percentile(*, metric: str, value: float, age_months: float, sex: str) -> int | None:
+    """WHO percentile of a measurement at an age in months (a fraction is fine).
+
+    The LMS method WHO built its standards with (Child Growth Standards, Methods
+    and development, 2006). For each day of age, sex and measurement WHO
+    publishes L (the skew), M (the median) and S (the spread), and
+
+        z = ((X / M) ** L - 1) / (L * S)      P = 100 * Phi(z)
+
+    with Phi the normal distribution (z = ln(X / M) / S where L is 0). The three
+    come from WHO's own percentile tables expanded by day, read at her exact day
+    of life (data/who_growth_lms.json names the files and their checksums).
+
+    Until 2026-12-15 the number was a straight line between two monthly rows and
+    then another between the five printed lines (P3, P15, P50, P85, P97, rounded
+    to 100 g). Both bend where WHO's curves do not: 6,2 kg at 131 days for a girl
+    was «percentil 35», and it is 32; in the first days it was up to 10 points
+    off (review of 2026-12-15).
+
+    3 to 97 as a whole number, BELOW_P3 or ABOVE_P97 outside, where a point more
+    or less says nothing to a mother and WHO's printed lines stop. None when the
+    tables have no answer: another metric or sex, before birth, from 25 months
+    on, and a length past day 730, where WHO's table turns into standing height,
+    0,7 cm less, and nobody said how she was measured.
+    """
+    table = _lms().get(metric, {}).get(sex)
+    if not table or age_months < 0 or value <= 0:
+        return None
+    day = round(age_months * DAYS_PER_MONTH)
+    if day >= len(table):
+        return None
+    skew, median, spread = table[day]
+    ratio = value / median
+    z = (math.log(ratio) if skew == 0 else (ratio ** skew - 1) / skew) / spread
+    return min(max(round(100 * _NORMAL.cdf(z)), BELOW_P3), ABOVE_P97)
 
 
 def _normalize(text: str) -> str:

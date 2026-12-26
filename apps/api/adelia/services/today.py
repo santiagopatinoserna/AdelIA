@@ -1,9 +1,8 @@
-"""What is due today with this child, for the home card (vision note 2026-10-22).
+"""What is due today with this child (vision note 2026-10-22).
 
 A mother wants to feel accompanied: one glance at the home screen answers
-"what is due today, what must I not forget". The card is read-only and
-computed here from three sources, nothing invented and nothing phrased as
-advice:
+"what is due today, what must I not forget". It is read-only and computed
+here from three sources, nothing invented and nothing phrased as advice:
 
 1. Vaccines overdue or due within a month, from the country calendar
    (`agent/pediatrics`) against the child's age, her vaccination card
@@ -19,8 +18,13 @@ this child (`chat_sessions.profile_id`, 0024). A session from before that
 column has no child: it counts only when the account has a single child, and
 with two it cannot be attributed and is skipped rather than guessed.
 
-Nothing applies: `items` is empty and the web renders no card. No empty
-state and no filler, by design.
+Guardar shows one of them in one line, `line`, with a link to all of them,
+`items` (2026-12-15). The whole card stood between the greeting and the
+field: seven doses not noted were eight lines of vaccine names, on the screen
+where she had come to write down a feed.
+
+Nothing applies: `items` is empty, `line` is None and the web renders
+nothing. No empty state and no filler, by design.
 """
 from __future__ import annotations
 
@@ -48,15 +52,27 @@ DUE_WINDOW_MONTHS = 1
 
 _LANG = ("es", "en", "fr")
 
-_VACCINE_DUE = {
-    "es": "Le toca pronto: {names}.",
-    "en": "Due soon: {names}.",
-    "fr": "Bientôt à faire : {names}.",
-}
+_VACCINE_DUE = {"es": "Le toca pronto", "en": "Due soon", "fr": "Bientôt à faire"}
 _VACCINE_OVERDUE = {
-    "es": "Sin anotar y ya tocaba: {names}. Si está puesta, dímelo y lo apunto.",
-    "en": "Not noted and already due: {names}. If it was given, tell me and I will note it.",
-    "fr": "Pas notée et déjà due : {names}. Si elle est faite, dites-le-moi et je la note.",
+    "es": "Sin anotar y ya tocaba",
+    "en": "Not noted and already due",
+    "fr": "Pas notée et déjà due",
+}
+_VACCINE_GIVEN = {
+    "es": "Si está puesta, dímelo y lo apunto.",
+    "en": "If it was given, tell me and I will note it.",
+    "fr": "Si elle est faite, dites-le-moi et je la note.",
+}
+#: The same doses, counted, for the one line of Guardar: one and several.
+_PENDING_COUNT = {
+    "es": ("1 vacuna pendiente", "{n} vacunas pendientes"),
+    "en": ("1 vaccine pending", "{n} vaccines pending"),
+    "fr": ("1 vaccin en attente", "{n} vaccins en attente"),
+}
+_SOON_COUNT = {
+    "es": ("1 vacuna dentro de poco", "{n} vacunas dentro de poco"),
+    "en": ("1 vaccine due soon", "{n} vaccines due soon"),
+    "fr": ("1 vaccin bientôt à faire", "{n} vaccins bientôt à faire"),
 }
 _AT_MONTHS = {"es": "a los {m} meses", "en": "at {m} months", "fr": "à {m} mois"}
 
@@ -75,18 +91,35 @@ async def _administered(session: AsyncSession, scope: Scope) -> list[str]:
     )
     noted = await session.scalars(
         sa.select(Observation.text)
-        .where(*scope.where(Observation), Observation.kind == "vaccine")
+        # Counted: a dose noted under no child must not tick both siblings' list.
+        .where(*scope.where_counted(Observation), Observation.kind == "vaccine")
         .limit(200)
     )
     return [*entities, *noted]
 
 
-def _vaccine_item(statuses: list[VaccineStatus], age_months: int, lang: str) -> dict | None:
+def _shown_doses(statuses: list[VaccineStatus], age_months: int) -> list[VaccineStatus]:
+    """The overdue doses, or with none the ones due within the window.
+
+    One choice for the names and for the count: "7 vacunas pendientes" must
+    open on those seven.
+    """
     soon = [s for s in statuses if s.overdue or s.due_month <= age_months + DUE_WINDOW_MONTHS]
-    if not soon:
+    return [s for s in soon if s.overdue] or soon
+
+
+def _vaccine_count(statuses: list[VaccineStatus], age_months: int, lang: str) -> str:
+    """"2 vacunas pendientes": the item below, counted. Called only when there is one."""
+    shown = _shown_doses(statuses, age_months)
+    one, several = (_PENDING_COUNT if shown[0].overdue else _SOON_COUNT)[lang]
+    return one if len(shown) == 1 else several.format(n=len(shown))
+
+
+def _vaccine_item(statuses: list[VaccineStatus], age_months: int, lang: str) -> dict | None:
+    shown = _shown_doses(statuses, age_months)
+    if not shown:
         return None
-    late = [s for s in soon if s.overdue]
-    shown = late or soon
+    late = shown[0].overdue
     # One age per visit, not one per dose: the three doses of the 2-month visit
     # read as a single line a mother can scan, and the names keep their own
     # commas, so the separator between names is a middle dot.
@@ -97,9 +130,34 @@ def _vaccine_item(statuses: list[VaccineStatus], age_months: int, lang: str) -> 
         f"{' · '.join(group)} ({_AT_MONTHS[lang].format(m=month)})"
         for month, group in sorted(by_month.items())
     )
-    template = _VACCINE_OVERDUE if late else _VACCINE_DUE
-    return {"kind": "vaccine", "text": template[lang].format(names=names),
-            "tone": "warn" if late else "neutral"}
+    lead = (_VACCINE_OVERDUE if late else _VACCINE_DUE)[lang]
+    close = _VACCINE_GIVEN[lang] if late else None
+    colon = " : " if lang == "fr" else ": "
+    # The sentence, and the same words in pieces: the page draws a list by visit,
+    # since seven doses in a sentence are eight lines nobody can tick off.
+    return {"kind": "vaccine", "text": f"{lead}{colon}{names}.{f' {close}' if close else ''}",
+            "tone": "warn" if late else "neutral", "lead": lead, "close": close,
+            "visits": [{"at": _AT_MONTHS[lang].format(m=month), "names": group}
+                       for month, group in sorted(by_month.items())]}
+
+
+#: What the one line says first. A vaccine not noted and a line of her plan are
+#: things to do; a reading is not, and it has the line only when nothing is.
+_LINE_ORDER = ("vaccine", "remember", "observation")
+
+
+def _line(items: list[dict], vaccines: str | None) -> dict | None:
+    """The one line of Guardar: what is pending, or the last reading, or nothing.
+
+    The first thing only, not a sum of all of them: the link beside it leads to
+    every line, and "7 vacunas pendientes, 1 aviso" does not fit on a phone.
+    """
+    by_kind = {item["kind"]: item for item in items}
+    for kind in _LINE_ORDER:
+        if (item := by_kind.get(kind)) is not None:
+            return {"kind": kind, "tone": item["tone"],
+                    "text": vaccines if kind == "vaccine" else item["text"]}
+    return None
 
 
 async def _latest_reading(session: AsyncSession, scope: Scope, now: datetime) -> Observation | None:
@@ -107,26 +165,23 @@ async def _latest_reading(session: AsyncSession, scope: Scope, now: datetime) ->
     start = (now - timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
     return await session.scalar(
         sa.select(Observation)
-        .where(*scope.where(Observation), Observation.value.is_not(None),
+        .where(*scope.where_counted(Observation), Observation.value.is_not(None),
                Observation.observed_at >= start)
         .order_by(Observation.observed_at.desc())
         .limit(1)
     )
 
 
-_DAY = {
-    "es": {0: "hoy", 1: "ayer", "on": "el", "at": "a las"},
-    "en": {0: "today", 1: "yesterday", "on": "on", "at": "at"},
-    "fr": {0: "aujourd’hui", 1: "hier", "on": "le", "at": "à"},
-}
-
-
 def _day_word(at: datetime, now: datetime, lang: str, *, with_time: bool) -> str:
-    """"ayer", "hoy", "el 17/10", and the clock when two readings share a day."""
-    local = at.astimezone(now.tzinfo)
-    days = (now.date() - local.date()).days
-    word = _DAY[lang].get(days) or f"{_DAY[lang]['on']} {local.day:02d}/{local.month:02d}"
-    return f"{word} {_DAY[lang]['at']} {record._clock(local, lang)}" if with_time else word
+    """"ayer", "hoy", "el 17/10", and the clock when two readings share a day.
+
+    The record node's own words (`record._when_text`), not a copy of them. The
+    copy that lived here never learned the year: once the record went back to
+    birth (2026-11-24) the reading before today's weight could be a year old,
+    and the card said «el 10/11 3,2 kg, hoy 9,8 kg» where the reply to the same
+    note said «el 10/11/25».
+    """
+    return record._when_text(at, now, lang, with_time=with_time)
 
 
 def _observation_item(latest: Observation, previous: Observation | None, lang: str,
@@ -139,9 +194,9 @@ def _observation_item(latest: Observation, previous: Observation | None, lang: s
     parts = []
     if previous is not None and previous.unit == latest.unit:
         prev = record.as_draft(previous)
-        parts.append(f"{_day_word(prev.observed_at, now, lang, with_time=same_day)} "
+        parts.append(f"{_day_word(prev.observed_at, now, lang, with_time=same_day and prev.timed)} "
                      f"{record._value_text(prev, lang)}")
-    parts.append(f"{_day_word(last.observed_at, now, lang, with_time=same_day)} "
+    parts.append(f"{_day_word(last.observed_at, now, lang, with_time=same_day and last.timed)} "
                  f"{record._value_text(last, lang)}")
     colon = " : " if lang == "fr" else ": "
     return {"kind": "observation", "tone": "neutral",
@@ -208,12 +263,13 @@ async def build_today(
 ) -> dict:
     lang = _lang(locale)
     items: list[dict] = []
+    vaccines = None
     async with AsyncSessionLocal() as session:
         facts = await get_profile_facts(session, user_id=user_id, profile_id=profile_id)
         if profile_id is not None and facts.profile_id is None:
             # Not her child (or deleted): an unknown profile must not widen the
             # read to her whole record, the fallback UNKNOWN_PROFILE would imply.
-            return {"name": None, "items": []}
+            return {"profile_id": None, "name": None, "line": None, "items": []}
         scope = Scope(user_id=user_id, profile_id=facts.profile_id)
         age = age_in_months(facts.date_of_birth, today=now.date())
         if age is not None:
@@ -223,6 +279,7 @@ async def build_today(
             )
             if (item := _vaccine_item(statuses, age, lang)) is not None:
                 items.append(item)
+                vaccines = _vaccine_count(statuses, age, lang)
         latest = await _latest_reading(session, scope, now)
         if latest is not None:
             previous = await previous_comparable(
@@ -232,4 +289,5 @@ async def build_today(
         line = await _last_plan_line(session, user_id, facts.profile_id, lang, now)
         if line is not None:
             items.append({"kind": "remember", "text": line, "tone": "neutral"})
-    return {"name": facts.display_name, "items": items}
+    return {"profile_id": str(facts.profile_id) if facts.profile_id else None,
+            "name": facts.display_name, "line": _line(items, vaccines), "items": items}

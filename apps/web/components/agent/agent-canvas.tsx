@@ -37,7 +37,8 @@ type Msg = {
 };
 
 type DriveInput = {
-  message?: string; card_action?: object; display?: string;
+  message?: string; display?: string;
+  card_action?: { intent: string; tool_name: string; tool_args: object };
   clarification?: { field: string; value: string };
   clarifications?: { field: string; value: string }[];
 };
@@ -71,7 +72,8 @@ const TELEGRAM_BOT_URL = `https://t.me/${process.env.NEXT_PUBLIC_TELEGRAM_BOT ??
 
 // "Hay demasiadas cosas, no sé dónde leer" (a mother, 2026-11-09). The first
 // screen is the conversation: the greeting, her baby's age, "Hoy" when there
-// is something today, one example question, the record button and the field.
+// is something today, the record button and the field. The example questions
+// are on "Preguntar" (the `mode` prop below).
 // Everything else (the API's suggestion cards, the visit summary, the
 // questionnaire, imports, "Guardar mi cuenta") is under one folded "Más"
 // (panel-more.tsx), once each. Once she asks, the thread is alone: no
@@ -79,7 +81,7 @@ const TELEGRAM_BOT_URL = `https://t.me/${process.env.NEXT_PUBLIC_TELEGRAM_BOT ??
 // the turn itself (a record to confirm, a question with buttons). There is no
 // desktop rail any more: it drew the same suggestions a second time.
 //
-// `today` is the "Hoy con <nombre>" card (components/today-follows-child): the
+// `today` is the one line of "Hoy" (components/today-follows-child): the
 // page fetches it and swaps it when she picks another child; the canvas only
 // decides where it sits, under the greeting, and only while the thread is
 // empty.
@@ -89,14 +91,30 @@ const TELEGRAM_BOT_URL = `https://t.me/${process.env.NEXT_PUBLIC_TELEGRAM_BOT ??
 // account's always has; "Seguir la conversación" brings the thread back in one
 // tap. `askKey` names the question she typed on the landing
 // (lib/landing-question): it is sent once, on mount.
+//
+// `mode` is which of the menu's two screens this is (docs/specs/
+// ADELIA_SIMPLE.md, "Quitar antes de añadir"). The field, the thread and the
+// API turn are the same in both: a note typed on "Preguntar" is still noted
+// and a question typed on "Guardar" is still answered, since the graph decides
+// that, not the screen. What changes is what the first screen invites:
+//   * "save" (/dashboard): the record button, "Hoy", "Más", and a field that
+//     shows how a note is written;
+//   * "ask" (/dashboard/preguntar): three questions she can send in one tap,
+//     two of them about what she noted, and a field that says "ask". No "Hoy",
+//     no "Más" and no record button: nothing here that is not a question.
+// Each is its own route, so a tab tap opens that screen clean; the
+// conversation she was in is stored and "Seguir la conversación" brings it
+// back on either.
 export function AgentCanvas({
   locale,
+  mode = "save",
   today = null,
   initialThread = null,
   askKey = null,
   isGuest = false,
 }: {
   locale: string;
+  mode?: "save" | "ask";
   today?: React.ReactNode;
   initialThread?: AgentThread | null;
   askKey?: string | null;
@@ -107,7 +125,6 @@ export function AgentCanvas({
   const tp = useTranslations("panel");
   const tAsk = useTranslations("showcaseAsk");
   const tDemo = useTranslations("demo");
-  const tManifest = useTranslations("manifest");
   const router = useRouter();
   const { activeId, profiles } = useActiveProfile();
   // Her baby's name in the greeting when we have it: the same server-fed
@@ -125,8 +142,16 @@ export function AgentCanvas({
     active?.relationship === "child" && active.date_of_birth
       ? monthsSince(active.date_of_birth, new Date(`${todayInAppZone()}T12:00:00`))
       : null;
-  const askExample = tAsk(askExampleKey(months));
+  // Her own record first: the two questions the code answers from her notes
+  // with the trend (agent/diary; tests/test_route_rules.py holds these very
+  // sentences to the rule in the three languages). Then one for the sources.
+  const askExamples = [
+    { id: "ask-example-fed", text: tAsk("fed") },
+    { id: "ask-example-weight", text: tAsk("weight") },
+    { id: "ask-example", text: tAsk(askExampleKey(months)) },
+  ];
   const [qOpen, qClose] = locale === "fr" ? ["« ", " »"] : ["“", "”"];
+  const askMode = mode === "ask";
   // Only a thread about the child on screen can be resumed; one about a
   // sibling stays in the history.
   const resumable =
@@ -137,10 +162,15 @@ export function AgentCanvas({
   const [messages, setMessages] = useState<Msg[]>([]);
   // The stored conversation the next turn continues (services/agent_thread).
   const threadRef = useRef<string | null>(null);
+  // The child that conversation is about: the one of its first turn. A turn
+  // about another child opens its own (Santiago, 2026-12-15), so the screen
+  // starts clean with it instead of mixing the two under one name.
+  const threadChild = useRef<string | null>(null);
   const [resumed, setResumed] = useState(false);
   function resume() {
     if (!resumable) return;
     threadRef.current = resumable.id;
+    threadChild.current = resumable.profile_id ?? activeId;
     setResumed(true);
     setMessages(resumable.messages.map((m) => ({
       role: m.role, content: m.content,
@@ -163,6 +193,25 @@ export function AgentCanvas({
     const kept = prev.filter((c) => turnCardIds.current.has(c.id));
     return [...kept, ...suggested.filter((c) => !turnCardIds.current.has(c.id))];
   };
+
+  // A chart belongs to the answer it came with. It used to stay at the foot
+  // of the thread for the rest of the visit: last week's feeds under the
+  // answer about a fever, under the empty panel after "Nueva conversación",
+  // and under her other child's name after a switch. The next turn and a new
+  // conversation take it away; the child it was drawn for is kept with it, so
+  // it is never shown under another one (the filter is in the render below,
+  // not an effect: nothing to set when she switches). A question with buttons
+  // is the same: «¿Cuánto ha marcado el termómetro?» is about the child she
+  // asked for, and pressing it under the other one answered for her.
+  const cardChild = useRef(new Map<string, string | null>());
+  function dropCards(types: string[]) {
+    const gone = new Set(
+      cards.filter((c) => types.includes(c.type) && turnCardIds.current.has(c.id)).map((c) => c.id));
+    if (gone.size === 0) return;
+    gone.forEach((id) => { turnCardIds.current.delete(id); cardChild.current.delete(id); });
+    setCards((p) => p.filter((c) => !gone.has(c.id)));
+  }
+  const dropTrends = () => dropCards(["trend"]);
 
   useEffect(() => {
     let alive = true;
@@ -193,9 +242,22 @@ export function AgentCanvas({
     abortRef.current = controller;
     setBusy(true);
     setWaitStage(null);
+    // Her words under another child: a conversation of its own. A confirmed
+    // card is not one, it stays with the child it names.
+    const another = Boolean(body.message) && messages.length > 0 && threadChild.current !== activeId;
+    if (another) {
+      threadRef.current = null;
+      setMessages([]);
+      dropCards(["trend", "clarify"]);
+    } else {
+      dropTrends();
+    }
+    if (another || messages.length === 0) threadChild.current = activeId;
+    const cardsChild =
+      (body.card_action?.tool_args as { profile_id?: string } | undefined)?.profile_id;
     // A failed exchange is not history: neither the error sentence nor the
     // question it failed on (that one is being sent again, or was abandoned).
-    const history = body.message
+    const history = body.message && !another
       ? messages
           .filter((m, k) =>
             !(m.role === "assistant" && ((m.content === "" && !m.asked) || m.retry)) &&
@@ -234,7 +296,9 @@ export function AgentCanvas({
       )) {
         if (stale()) break;
         if (ev.type === "thread") {
-          threadRef.current = ev.thread_id;
+          // A card of the other child, confirmed here, is stored in a
+          // conversation of hers: this one goes on where it was.
+          if (!cardsChild || cardsChild === threadChild.current) threadRef.current = ev.thread_id;
         } else if (ev.type === "status") {
           setWaitStage({ stage: ev.stage, sources: ev.sources });
         } else if (ev.type === "token") {
@@ -242,6 +306,8 @@ export function AgentCanvas({
             if (last?.role === "assistant") n[n.length - 1] = { ...last, content: last.content + ev.content }; return n; });
         } else if (ev.type === "card") {
           turnCardIds.current.add(ev.card.id);
+          if (ev.card.type === "trend" || ev.card.type === "clarify")
+            cardChild.current.set(ev.card.id, activeId);
           setCards((p) => [ev.card, ...p.filter((c) => c.id !== ev.card.id)]);
           if (ev.card.type === "clarify") {
             const pl = ev.card.payload as { question: string; questions?: { question: string }[] };
@@ -350,7 +416,11 @@ export function AgentCanvas({
 
   // The cards of the turn (a record to confirm, a question with buttons) sit
   // in the thread; the API's standing suggestions only under "Más".
-  const turnCards = cards.filter((c) => turnCardIds.current.has(c.id));
+  const turnCards = cards.filter(
+    (c) =>
+      turnCardIds.current.has(c.id) &&
+      (!cardChild.current.has(c.id) || cardChild.current.get(c.id) === activeId),
+  );
   const suggestions = cards.filter((c) => !turnCardIds.current.has(c.id));
 
   return (
@@ -371,20 +441,22 @@ export function AgentCanvas({
             this column, the scroll area whose bottom is the fold
             (e2e/showcase.spec.ts measures it as `main > div`). */}
         {/* Once a conversation is open the record button says «Grabar» (the
-            app's own short name for it, manifest.recordShort; its accessible
+            short name for it, guestSpace.recordConsultShort; its accessible
             name stays the full one): with the full label «Nueva conversación»
             wrapped to a second row at 360 px, and at 390 in French, and took
             52 px from the answer (usability run, 2026-11-11). */}
         <header className="flex flex-wrap items-center gap-2 px-3 pt-2">
-          <Link
-            href="/dashboard/consulta/grabar"
-            data-testid="record-consult"
-            aria-label={messages.length > 0 ? tg("recordConsult") : undefined}
-            className="ad-btn ad-btn-ghost min-h-[44px] px-3.5 text-sm"
-          >
-            <Mic className="h-4 w-4" strokeWidth={2.2} aria-hidden />
-            {messages.length > 0 ? tManifest("recordShort") : tg("recordConsult")}
-          </Link>
+          {!askMode && (
+            <Link
+              href="/dashboard/consulta/grabar"
+              data-testid="record-consult"
+              aria-label={messages.length > 0 ? tg("recordConsult") : undefined}
+              className="ad-btn ad-btn-ghost min-h-[44px] px-3.5 text-sm"
+            >
+              <Mic className="h-4 w-4" strokeWidth={2.2} aria-hidden />
+              {messages.length > 0 ? tg("recordConsultShort") : tg("recordConsult")}
+            </Link>
+          )}
           {messages.length === 0 && resumable && !resumed && !askKey && (
             <button
               type="button"
@@ -402,15 +474,15 @@ export function AgentCanvas({
               type="button"
               data-testid="new-conversation"
               disabled={busy}
-              onClick={() => { threadRef.current = null; setMessages([]); }}
+              onClick={() => { threadRef.current = null; setMessages([]); dropTrends(); }}
               className="ad-btn ad-btn-ghost min-h-[44px] px-3.5 text-sm"
             >
               {tg("newConversation")}
             </button>
           )}
         </header>
-        {/* Empty state on lg+: the greeting, the age, "Hoy", the example and
-            "Más" are the only children, so `justify-content` centres the block instead
+        {/* Empty state on lg+: the greeting, the age, "Hoy" and "Más" (or the
+            example questions) are the only children, so `justify-content` centres the block instead
             of leaving 44 % of the column blank under it with nothing to
             scroll. `safe center` and not `center`: once the content DOES
             overflow (a short viewport), plain centring pushes the top of the
@@ -431,30 +503,40 @@ export function AgentCanvas({
               screen readers only (axe page-has-heading-one), and the answers
               below start their headings at h2. */}
           <h1 className={messages.length === 0 ? "ad-rise font-display text-title text-ink" : "sr-only"}>
-            {activeName ? t("greetingWithName", { name: activeName }) : t("greeting")}
+            {askMode
+              ? activeName ? t("askGreetingWithName", { name: activeName }) : t("askGreeting")
+              : activeName ? t("greetingWithName", { name: activeName }) : t("greeting")}
           </h1>
           {/* Her baby's real name and age, one quiet line. Nothing when the
               profile has no date of birth. */}
           {messages.length === 0 && growthMark && <GrowthMark label={growthMark} />}
-          {messages.length === 0 && today}
-          {/* One question to start with, sent here in one tap, so a first
-              visit is not an empty field. It replaces the showcase's three
-              rows and four chips (2026-11-09). */}
-          {messages.length === 0 && (
+          {messages.length === 0 && !askMode && today}
+          {/* Questions to start with, each sent in one tap, so "Preguntar" is
+              not an empty field. One example used to sit on the home, between
+              "Hoy" and "Más", where she had come to note something; here they
+              are what the screen is for. Three, not a showcase: two that her
+              own notes answer and one for the sources. */}
+          {messages.length === 0 && askMode && (
             <div className="mt-6">
               <p className="text-sm text-ink-soft">{tp("example")}</p>
-              <button
-                type="button"
-                data-testid="ask-example"
-                disabled={busy}
-                onClick={() => void drive({ message: askExample })}
-                className="mt-1 min-h-[44px] text-left text-base italic leading-snug text-ink underline decoration-line-strong underline-offset-4 hover:decoration-ink"
-              >
-                {qOpen}{askExample}{qClose}
-              </button>
+              <ul data-testid="ask-examples" className="mt-1 flex flex-col">
+                {askExamples.map((q) => (
+                  <li key={q.id}>
+                    <button
+                      type="button"
+                      data-testid={q.id}
+                      disabled={busy}
+                      onClick={() => void drive({ message: q.text })}
+                      className="min-h-[44px] py-2 text-left text-base italic leading-snug text-ink underline decoration-line-strong underline-offset-4 hover:decoration-ink"
+                    >
+                      {qOpen}{q.text}{qClose}
+                    </button>
+                  </li>
+                ))}
+              </ul>
             </div>
           )}
-          {messages.length === 0 && (
+          {messages.length === 0 && !askMode && (
             <PanelMore cards={suggestions} isGuest={isGuest} onAction={onCardAction} onDismiss={dismiss} />
           )}
           {messages.map((m, i) => {
@@ -538,8 +620,11 @@ export function AgentCanvas({
         </div>
         {/* After an answer the field says it continues the same topic: the
             history of this conversation rides with the next question. */}
-        <AgentInput locale={locale} disabled={busy} onStop={() => abortRef.current?.abort()}
-                    placeholder={messages.length > 0 ? tg("followUpPlaceholder") : undefined}
+        <AgentInput disabled={busy} onStop={() => abortRef.current?.abort()}
+                    placeholder={
+                      messages.length > 0 ? tg("followUpPlaceholder")
+                        : askMode ? t("askPlaceholder") : undefined
+                    }
                     onSubmit={(text) => void drive({ message: text })} />
       </main>
     </div>

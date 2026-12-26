@@ -22,6 +22,12 @@ excluded, which is exactly the leak the audit found.
 
 A `Scope` with `profile_id=None` is the pre-profile behaviour, unchanged: the
 whole user's record.
+
+A number is held to more than a list is. A document filed under no profile may
+show in both children's lists, where she sees what it is; a feed filed under no
+profile added to both children's day is a wrong total on one of them, and a
+weight on both curves is a wrong curve. `where_counted` is the read behind every
+sum, curve and comparison (Santiago, 2026-12-15, question 33).
 """
 from __future__ import annotations
 
@@ -58,6 +64,25 @@ class Scope:
                     model.profile_id.is_(None),
                 )
             )
+        return conditions
+
+    def where_counted(self, model: Any) -> list:
+        """`where`, for rows that will be added up, drawn or compared.
+
+        A row filed under no profile counts only when this is the one child the
+        account has ever had: there is nobody else it can be about. With
+        siblings it counts for none of them. A sibling since deleted is still
+        one, because the row can be hers. With no child in the scope (an account
+        from before profiles) it is the whole account, like `where`.
+        """
+        conditions = self.where(model)
+        if self.profile_id is not None:
+            from adelia.models import Profile
+
+            a_sibling = sa.exists().where(
+                Profile.user_id == self.user_id, Profile.relationship == "child",
+                Profile.id != self.profile_id)
+            conditions.append(sa.or_(model.profile_id == self.profile_id, ~a_sibling))
         return conditions
 
     def __str__(self) -> str:  # log-friendly, no PII beyond the ids

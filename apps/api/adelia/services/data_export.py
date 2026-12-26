@@ -34,9 +34,12 @@ from adelia.models import (
     Entity,
     Observation,
     Profile,
+    Reminder,
 )
 
 EXPORT_FORMAT = "adelia-export-v1"
+#: The Patient extension that carries `profiles.gestational_weeks`.
+GESTATIONAL_WEEKS_URN = "urn:adelia:gestational-weeks-at-birth"
 
 _CODING_SYSTEM_URIS = {
     "ICD-10": "http://hl7.org/fhir/sid/icd-10",
@@ -197,6 +200,13 @@ async def build_export(db: AsyncSession, user_id: uuid.UUID) -> dict[str, Any]:
         .all()
     )
 
+    reminders = (
+        (await db.execute(
+            sa.select(Reminder).where(Reminder.user_id == user_id).order_by(Reminder.created_at)))
+        .scalars()
+        .all()
+    )
+
     # The conversations she can still see in the chat, like the documents:
     # one she deleted is not offered back to her here either.
     chat_sessions = (
@@ -236,6 +246,16 @@ async def build_export(db: AsyncSession, user_id: uuid.UUID) -> dict[str, Any]:
                 **(
                     {"gender": {"M": "male", "F": "female"}.get((p.sex or "").upper(), "unknown")}
                     if p.sex
+                    else {}
+                ),
+                # The weeks she was born at, when her mother said (migration
+                # 0030): hers to take away like the rest (GDPR art. 20). FHIR's
+                # Patient has no field for it, so it travels as an extension
+                # under our own URN, as the default-profile reference does.
+                **(
+                    {"extension": [{"url": GESTATIONAL_WEEKS_URN,
+                                    "valueInteger": p.gestational_weeks}]}
+                    if p.gestational_weeks is not None
                     else {}
                 ),
             }
@@ -313,10 +333,29 @@ async def build_export(db: AsyncSession, user_id: uuid.UUID) -> dict[str, Any]:
                     "unit": o.unit,
                     "text": o.text,
                     "observed_at": _iso(o.observed_at),
+                    # False: she named the day, not the hour (stored at midday).
+                    "timed": o.timed,
                     "source": o.source,
+                    # A line ticked on Día a día: the milestone's id in CDC's
+                    # lists (services/daily). None for what she wrote herself.
+                    "code": o.code,
                     "created_at": _iso(o.created_at),
                 }
                 for o in observations
+            ],
+            # What either parent asked to be reminded of (services/reminders).
+            "reminders": [
+                {
+                    "id": str(r.id),
+                    "profile_id": str(r.profile_id),
+                    "text": r.what,
+                    "time": r.at.strftime("%H:%M") if r.at else None,
+                    "repeat": r.repeat,
+                    "day": _iso(r.day),
+                    "done_on": _iso(r.done_on),
+                    "created_at": _iso(r.created_at),
+                }
+                for r in reminders
             ],
             "chat_sessions": [
                 {

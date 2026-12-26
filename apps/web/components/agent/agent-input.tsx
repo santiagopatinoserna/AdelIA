@@ -1,56 +1,72 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { Mic, Send, Square } from "lucide-react";
+import { Loader2, Mic, Paperclip, Send, Square } from "lucide-react";
 import { ClinicalDisclaimer } from "@/components/clinical-disclaimer";
+import { joinDictation, useVoxtralDictation } from "@/hooks/use-voxtral-dictation";
 import { useEarlyAsk } from "@/lib/early-ask";
+import { Link } from "@/lib/navigation";
+import { useActiveProfile } from "@/lib/profile-context";
+import { UPLOAD_ACCEPT, uploadDocument } from "@/lib/upload-document";
 
-// Minimal shape of the Web Speech API (no DOM lib types ship for it).
-type SpeechResultList = ArrayLike<ArrayLike<{ transcript: string }>>;
-type SpeechRecognitionLike = {
-  lang: string;
-  interimResults: boolean;
-  continuous: boolean;
-  start(): void;
-  stop(): void;
-  onresult: ((e: { results: SpeechResultList }) => void) | null;
-  onend: (() => void) | null;
-  onerror: (() => void) | null;
-};
-type SpeechCtor = new () => SpeechRecognitionLike;
-function getSpeechCtor(): SpeechCtor | null {
-  if (typeof window === "undefined") return null;
-  const w = window as unknown as { SpeechRecognition?: SpeechCtor; webkitSpeechRecognition?: SpeechCtor };
-  return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
-}
-const LANG: Record<string, string> = { es: "es-ES", en: "en-US", fr: "fr-FR" };
+// One field for everything (docs/specs/ADELIA_SIMPLE.md, point 3): she writes,
+// dictates or attaches a file here, and has nowhere else to look for.
+//
+// - The clip sends a file through the upload the app already had
+//   (lib/upload-document.ts), filed under the child she has open.
+// - The microphone records and Voxtral transcribes (hooks/use-voxtral-dictation,
+//   shared with Modo Consulta). What stays is the text in the field, which she
+//   reads and sends herself.
+//
+// Three controls, as before the clip: with the field empty the last one is the
+// microphone, with text in it the send button. A fourth 44 px button cut the
+// field's hint at 360 px in the three languages (e2e/usability-findings 5).
 
-export function AgentInput({ onSubmit, onStop, disabled, locale, placeholder }: {
-  onSubmit: (text: string) => void; onStop: () => void; disabled: boolean; locale: string;
-  placeholder?: string;
+// One quiet line above the field, only while there is something to say.
+type Note = { kind: "status" | "alert"; text: string; href?: string };
+
+export function AgentInput({ onSubmit, onStop, disabled, placeholder }: {
+  onSubmit: (text: string) => void; onStop: () => void; disabled: boolean; placeholder?: string;
 }) {
   const t = useTranslations("agent");
+  const tUpload = useTranslations("upload");
+  const { activeId } = useActiveProfile();
   const [input, setInput] = useState("");
-  const [listening, setListening] = useState(false);
-  const [micSupported, setMicSupported] = useState(false);
-  const recRef = useRef<SpeechRecognitionLike | null>(null);
-  const baseRef = useRef("");
+  const [attaching, setAttaching] = useState(false);
+  const [note, setNote] = useState<Note | null>(null);
   const fieldRef = useRef<HTMLTextAreaElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const alive = useRef(true);
 
-  useEffect(() => { setMicSupported(getSpeechCtor() !== null); return () => recRef.current?.stop(); }, []);
+  // Her voice into the field, after what she had typed (hooks/use-voxtral-dictation).
+  const { supported: micSupported, phase: mic, toggle: toggleMic } = useVoxtralDictation({
+    onText: (said) => setInput((typed) => joinDictation(typed, said)),
+    onNote: setNote,
+  });
 
-  function toggleMic() {
-    if (listening) { recRef.current?.stop(); return; }
-    const Ctor = getSpeechCtor(); if (!Ctor) return;
-    const rec = new Ctor();
-    rec.lang = LANG[locale] ?? "es-ES"; rec.interimResults = true; rec.continuous = true;
-    baseRef.current = input.trim() ? input + " " : "";
-    rec.onresult = (e) => {
-      let txt = ""; for (let i = 0; i < e.results.length; i++) txt += e.results[i][0].transcript;
-      setInput(baseRef.current + txt);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
     };
-    rec.onend = () => setListening(false); rec.onerror = () => setListening(false);
-    recRef.current = rec; setListening(true); rec.start();
+  }, []);
+
+  async function attach(file: File) {
+    if (attaching) return;
+    setAttaching(true);
+    setNote({ kind: "status", text: t("attachUploading", { name: file.name }) });
+    const result = await uploadDocument(file, activeId);
+    if (!alive.current) return;
+    setAttaching(false);
+    if (!result.ok) {
+      setNote({ kind: "alert", text: tUpload(result.error) });
+      return;
+    }
+    setNote({
+      kind: "status",
+      text: t("attachDone", { name: file.name }),
+      href: result.id ? `/dashboard/documents/${result.id}` : "/dashboard/overview",
+    });
   }
 
   function submit(value = input) {
@@ -59,25 +75,59 @@ export function AgentInput({ onSubmit, onStop, disabled, locale, placeholder }: 
   // What she wrote or sent before hydration (lib/early-ask.ts).
   useEarlyAsk("panel", fieldRef, setInput, submit);
 
+  // The last control: the microphone while the field is empty or she is
+  // dictating, the send button once there is something to send.
+  const showMic = micSupported && (mic !== "idle" || !input.trim());
+
   return (
     <div className="border-t border-line bg-surface p-3">
+    {note && (
+      <p role={note.kind === "alert" ? "alert" : "status"} data-testid="field-note"
+        className={`mb-2 flex items-start gap-2 text-sm ${note.kind === "alert" ? "text-error-text" : "text-ink-soft"}`}>
+        <span className="min-w-0 flex-1 break-words">{note.text}</span>
+        {note.href && (
+          <Link href={note.href} className="shrink-0 font-medium text-primary-text underline">
+            {t("attachSee")}
+          </Link>
+        )}
+      </p>
+    )}
     {/* gap-1.5 and px-2.5, not 2 and 3: at 360 px «Demande-en plus à ce sujet»
         was cut by a few pixels (usability run, 2026-11-11). */}
     <div data-early-scope className="flex items-end gap-1.5">
+      <button type="button" onClick={() => fileRef.current?.click()} disabled={attaching}
+        aria-label={t("attach")} data-testid="attach-file"
+        className="ad-btn ad-btn-ghost min-h-[44px] w-11 justify-center disabled:opacity-60">
+        {attaching
+          ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden />
+          : <Paperclip className="h-5 w-5" aria-hidden />}
+      </button>
+      <input ref={fileRef} type="file" accept={UPLOAD_ACCEPT} hidden tabIndex={-1}
+        data-testid="attach-input"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) void attach(file);
+          e.target.value = ""; // the same file can be chosen again after an error
+        }} />
       <textarea ref={fieldRef} data-early-ask="panel" suppressHydrationWarning
         value={input} onChange={(e) => setInput(e.target.value)} rows={1}
         placeholder={placeholder ?? t("placeholder")} aria-label={t("inputLabel")}
         onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); } }}
         className="ad-field max-h-32 min-h-[44px] flex-1 resize-none px-2.5 py-2" />
-      {micSupported && (
-        <button type="button" onClick={toggleMic} aria-pressed={listening} aria-label={t("listen")}
-          className={`ad-btn min-h-[44px] w-11 justify-center ${listening ? "ad-btn-accent" : "ad-btn-ghost"}`}>
-          <Mic className="h-5 w-5" />
-        </button>
-      )}
       {disabled ? (
         <button type="button" onClick={onStop} aria-label={t("stop")} className="ad-btn ad-btn-ghost min-h-[44px] w-11 justify-center">
           <Square className="h-5 w-5" />
+        </button>
+      ) : showMic ? (
+        <button type="button" onClick={() => void toggleMic()} aria-pressed={mic === "recording"}
+          aria-label={mic === "recording" ? t("listenStop") : t("listen")}
+          disabled={mic === "starting" || mic === "transcribing"} data-testid="dictate"
+          className={`ad-btn min-h-[44px] w-11 justify-center disabled:opacity-60 ${mic === "recording" ? "ad-btn-accent" : "ad-btn-ghost"}`}>
+          {mic === "transcribing"
+            ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden />
+            : mic === "recording"
+              ? <Square className="h-5 w-5" aria-hidden />
+              : <Mic className="h-5 w-5" aria-hidden />}
         </button>
       ) : (
         <button type="button" onClick={() => submit()} disabled={!input.trim()} aria-label={t("send")}

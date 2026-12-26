@@ -1,0 +1,1498 @@
+{
+ "_meta": {
+  "source": "CDC, Learn the Signs. Act Early. / Aprenda los signos. Reaccione pronto.",
+  "license": "Public domain (work of the US government). Not an endorsement by CDC.",
+  "what": "Milestones are things most children (75% or more) can do by each age.",
+  "built_by": "apps/api/scripts/build_milestones.py"
+ },
+ "ages": [
+  {
+   "months": 2,
+   "url": {
+    "en": "https://www.cdc.gov/act-early/milestones/2-months.html",
+    "es": "https://www.cdc.gov/act-early/es/milestones/2-months.html"
+   },
+   "milestones": [
+    {
+     "id": "2.calmsdown",
+     "area": "social",
+     "en": "Calms down when spoken to or picked up",
+     "es": "Se calma cuando le hablan o lo alzan"
+    },
+    {
+     "id": "2.looksface",
+     "area": "social",
+     "en": "Looks at your face",
+     "es": "Lo mira a la cara"
+    },
+    {
+     "id": "2.seemshappy",
+     "area": "social",
+     "en": "Seems happy to see you when you walk up to her",
+     "es": "Parece estar feliz cuando usted se le acerca"
+    },
+    {
+     "id": "2.smilestalk2",
+     "area": "social",
+     "en": "Smiles when you talk to or smile at her",
+     "es": "Sonríe cuando usted le habla o le sonríe"
+    },
+    {
+     "id": "2.makessoundsotherthancrying",
+     "area": "language",
+     "en": "Makes sounds other than crying",
+     "es": "Hace sonidos como “agú”, “aahh”"
+    },
+    {
+     "id": "2.reactstoloudsounds",
+     "area": "language",
+     "en": "Reacts to loud sounds",
+     "es": "Reacciona a los sonidos fuertes"
+    },
+    {
+     "id": "2.watchesyoumove",
+     "area": "cognitive",
+     "en": "Watches you as you move",
+     "es": "Lo observa mientras usted se mueve"
+    },
+    {
+     "id": "2.lookstoy",
+     "area": "cognitive",
+     "en": "Looks at a toy for several seconds",
+     "es": "Fija la vista en un juguete por varios segundos"
+    },
+    {
+     "id": "2.holdsheadup",
+     "area": "movement",
+     "en": "Holds head up when on tummy",
+     "es": "Mantiene la cabeza alzada cuando está boca abajo"
+    },
+    {
+     "id": "2.movesbotharms",
+     "area": "movement",
+     "en": "Moves both arms and both legs",
+     "es": "Mueve ambos brazos y piernas"
+    },
+    {
+     "id": "2.openshandsbriefly",
+     "area": "movement",
+     "en": "Opens hands briefly",
+     "es": "Abre las manos brevemente"
+    }
+   ],
+   "tips": [
+    {
+     "id": "2.tip01",
+     "en": "Respond positively to your baby. Act excited, smile, and talk to him when he makes sounds. This teaches him to take turns \"talking\" back and forth in conversation.",
+     "es": "Respóndale positivamente a su bebé. Muéstrese entusiasmado, sonríale y háblele cuando él produzca sonidos. Esto le enseña a turnarse para \"hablar\" en una conversación."
+    },
+    {
+     "id": "2.tip02",
+     "en": "Talk, read, and sing to your baby to help her develop and understand language.",
+     "es": "Háblele, léale y cántele a su bebé para ayudarlo a desarrollar y comprender el lenguaje."
+    },
+    {
+     "id": "2.tip03",
+     "en": "Spend time cuddling and holding your baby. This will help him feel safe and cared for. You will not spoil your baby by holding or responding to him.",
+     "es": "Dedique tiempo a mimar a su bebé y tenerlo en brazos. Esto lo ayudará a sentirse seguro y cuidado. No va a malcriar a su bebé por tenerlo en brazos o por prestarle atención."
+    },
+    {
+     "id": "2.tip04",
+     "en": "Being responsive to your baby helps him learn and grow. Limiting your screen time when you are with your baby helps you be responsive.",
+     "es": "Al prestarle atención a su bebé lo ayudará a aprender y crecer. Limitar el tiempo que usted pase frente a una pantalla lo ayudará a prestarle más atención al bebé."
+    },
+    {
+     "id": "2.tip05",
+     "en": "Take care of yourself. Parenting can be hard work! It's easier to enjoy your new baby when you feel good yourself.",
+     "es": "Cuídese. ¡La crianza de los hijos puede ser un trabajo duro! Es más fácil disfrutar a su bebé cuando usted se siente bien."
+    },
+    {
+     "id": "2.tip06",
+     "en": "Learn to notice and respond to your baby's signals to know what she's feeling and needs. You will feel good and your baby will feel safe and loved. For example, is she trying to \"play\" with you by making sounds and looking at you, or is she turning her head away, yawning, or becoming fussy because she needs a break?",
+     "es": "Aprenda a notar y responder a las señales de su bebé para saber lo que siente y necesita. Usted se sentirá bien y su bebé se sentirá seguro y amado. Por ejemplo, ¿está tratando de \"jugar\" con usted haciendo sonidos y mirándolo, o está girando la cabeza hacia el otro lado, bostezando o poniéndose irritable porque necesita un descanso?"
+    },
+    {
+     "id": "2.tip07",
+     "en": "Lay your baby on his tummy when he is awake and put toys at eye level in front of him. This will help him practice lifting his head up. Do not leave your baby alone. If he seems sleepy, place him on his back in a safe sleep area (firm mattress with no blankets, pillows, bumper pads, or toys).",
+     "es": "Acueste al bebé boca abajo cuando esté despierto y coloque juguetes frente a él, a nivel de sus ojos. Esto lo ayudará a practicar cómo levantar la cabeza. No deje al bebé solo. Si parece que tiene sueño, colóquelo boca arriba en un lugar seguro para dormir (colchón firme sin mantas, almohadas, protectores acolchados ni juguetes)."
+    },
+    {
+     "id": "2.tip08",
+     "en": "Feed only breast milk or formula to your baby. Babies are not ready for other foods, water or other drinks for about the first 6 months of life.",
+     "es": "Alimente a su bebé únicamente con leche materna o fórmula. Los bebés no están listos para otros alimentos, agua ni otras bebidas durante los primeros 6 meses de vida aproximadamente."
+    },
+    {
+     "id": "2.tip09",
+     "en": "Learn when your baby is hungry by looking for signs. Watch for signs of hunger, such as putting hands to mouth, turning head toward breast/bottle, or smacking/licking lips.",
+     "es": "Aprenda cuándo su bebé tiene hambre buscando signos. Esté atento a los signos de hambre, como llevarse las manos a la boca, girar la cabeza hacia el pecho o el biberón, o chasquear o lamerse los labios."
+    },
+    {
+     "id": "2.tip10",
+     "en": "Look for signs your baby is full, such as closing her mouth or turning her head away from the breast/bottle. If your baby is not hungry, it's ok to stop feeding.",
+     "es": "Busque señales de que su bebé está satisfecho, como cerrar la boca o alejar la cabeza del pecho o el biberón. Si su bebé no tiene hambre, está bien que pare de alimentarlo."
+    },
+    {
+     "id": "2.tip11",
+     "en": "Do not shake your baby or allow anyone else to—ever! You can damage his brain or even cause his death. Put your baby in a safe place and walk away if you're getting upset when he is crying. Check on him every 5–10 minutes. Infant crying is often worse in the first few months of life, but it gets better!",
+     "es": "¡Jamás sacuda a su bebé ni permita que alguien más lo haga! Puede causarle daño cerebral e incluso la muerte. Ponga al bebé en un lugar seguro y aléjese si usted empieza a irritarse cuando él está llorando. Chequéelo cada 5 a 10 minutos. ¡El llanto de los bebés es generalmente peor en los primeros meses de vida, pero después mejora!"
+    },
+    {
+     "id": "2.tip12",
+     "en": "Have routines for sleeping and feeding. This will help your baby begin to learn what to expect.",
+     "es": "Tenga rutinas para dormir y alimentar al bebé. Esto ayudará a que su bebé empiece a aprender qué debe esperar."
+    },
+    {
+     "id": "2.tip13",
+     "en": "Hold a rattle off to one side of your baby's head, shake it, and see if your baby looks for the noise.",
+     "es": "Sostenga un sonajero a un lado de la cabeza de su bebé, sacúdalo y vea si su bebé busca el ruido."
+    },
+    {
+     "id": "2.tip14",
+     "en": "Practice staying calm when your baby is upset by talking softly, holding, rocking, or singing to her. This will help her calm down and lessen her stress and fears.",
+     "es": "Practique mantener la calma cuando su bebé esté molesto, hablándole en voz baja, abrazándolo, meciéndolo o cantándole. Esto ayudará a tranquilizarlo y a reducir el estrés y los miedos."
+    },
+    {
+     "id": "2.tip15",
+     "en": "Limit screen time (TV, tablets, phones, etc.) to video calling with loved ones. Screen time is not recommended for children younger than 2 years of age. Babies learn by talking, playing, and interacting with others.",
+     "es": "Limite el tiempo que pase frente a una pantalla (televisión, tableta, teléfono, etc.) a las videollamadas con los seres queridos. No se recomienda que los niños menores de 2 años pasen tiempo frente a una pantalla. Los bebés aprenden hablando, jugando e interactuando con otras personas."
+    },
+    {
+     "id": "2.tip16",
+     "en": "Talk and play with your baby while feeding, dressing, and bathing.",
+     "es": "Hable y juegue con su bebé mientras lo alimente, vista o bañe."
+    },
+    {
+     "id": "2.tip17",
+     "en": "Help your baby learn some ways to self-soothe by letting her suck on her fingers or a pacifier.",
+     "es": "Ayude a su bebé a aprender algunas formas de calmarse a sí mismo, dejando que se chupe los dedos o un chupete."
+    },
+    {
+     "id": "2.tip18",
+     "en": "Copy your baby's sounds and see how long your baby \"talks\" by making sounds back and forth with you.",
+     "es": "Copie los sonidos que haga su bebé y vea cuánto tiempo él \"habla\" produciendo sonidos, ida y vuelta, con usted."
+    },
+    {
+     "id": "2.tip19",
+     "en": "Place a baby-safe mirror near your baby so she can look at herself. She will begin to develop a sense of who she is.",
+     "es": "Coloque un espejo seguro para bebés cerca de su hijo para que pueda mirarse. Así empezará a desarrollar una idea de quién es él."
+    },
+    {
+     "id": "2.tip20",
+     "en": "Look at pictures with bright colors or faces with your baby and talk about them.",
+     "es": "Mire con su bebé imágenes con colores brillantes o rostros y háblele al bebé sobre lo que estén viendo."
+    }
+   ]
+  },
+  {
+   "months": 4,
+   "url": {
+    "en": "https://www.cdc.gov/act-early/milestones/4-months.html",
+    "es": "https://www.cdc.gov/act-early/es/milestones/4-months.html"
+   },
+   "milestones": [
+    {
+     "id": "4.smiles_attention",
+     "area": "social",
+     "en": "Smiles on his own to get your attention",
+     "es": "Sonríe solito para llamar su atención"
+    },
+    {
+     "id": "4.chuckles_laugh",
+     "area": "social",
+     "en": "Chuckles (not yet a full laugh) when you try to make him laugh",
+     "es": "Suelta una risita (todavía no una risa completa) cuando usted trata de hacerlo reír"
+    },
+    {
+     "id": "4.looks_you",
+     "area": "social",
+     "en": "Looks at you, moves, or makes sounds to get or keep your attention",
+     "es": "Lo mira, se mueve o hace sonidos para llamar o mantener su atención"
+    },
+    {
+     "id": "4.makes_sounds",
+     "area": "language",
+     "en": "Makes sounds like “oooo”, “aahh” (cooing)",
+     "es": "Gorjea (“agú”, “aahh”)"
+    },
+    {
+     "id": "4.talk_him",
+     "area": "language",
+     "en": "Makes sounds back when you talk to him",
+     "es": "Responde con sonidos cuando usted le habla"
+    },
+    {
+     "id": "4.turns_head",
+     "area": "language",
+     "en": "Turns head towards the sound of your voice",
+     "es": "Voltea la cabeza hacia el sonido de su voz"
+    },
+    {
+     "id": "4.if_hungry",
+     "area": "cognitive",
+     "en": "If hungry, opens mouth when he sees breast or bottle",
+     "es": "Si tiene hambre, abre la boca cuando ve el pecho o el biberón"
+    },
+    {
+     "id": "4.looks_at_hands",
+     "area": "cognitive",
+     "en": "Looks at her hands with interest",
+     "es": "Mira sus propias manos con interés"
+    },
+    {
+     "id": "4.holds_head",
+     "area": "movement",
+     "en": "Holds head steady without support when you are holding him",
+     "es": "Mantiene la cabeza firme, sin apoyo, cuando usted lo tiene en brazos"
+    },
+    {
+     "id": "4.holds_toy",
+     "area": "movement",
+     "en": "Holds a toy when you put it in his hand",
+     "es": "Sujeta un juguete cuando usted se lo pone en la mano"
+    },
+    {
+     "id": "4.uses_arm",
+     "area": "movement",
+     "en": "Uses his arm to swing at toys",
+     "es": "Usa su brazo para manotear a los juguetes"
+    },
+    {
+     "id": "4.brings_hands",
+     "area": "movement",
+     "en": "Brings hands to mouth",
+     "es": "Se lleva las manos a la boca"
+    },
+    {
+     "id": "4.pushes_up",
+     "area": "movement",
+     "en": "Pushes up onto elbows/forearms when on tummy",
+     "es": "Cuando está boca abajo, se levanta hasta apoyarse en los codos y antebrazos"
+    }
+   ],
+   "tips": [
+    {
+     "id": "4.tip01",
+     "en": "Respond positively to your baby. Act excited, smile, and talk to him when he makes sounds. This teaches him to take turns \"talking\" back and forth in conversation.",
+     "es": "Respóndale positivamente a su bebé. Muéstrese entusiasmado, sonríale y háblele cuando él produzca sonidos. Esto le enseña a turnarse para \"hablar\" en una conversación."
+    },
+    {
+     "id": "4.tip02",
+     "en": "Provide safe opportunities for your baby to reach for toys, kick at toys and explore what is around her. For example, put her on a blanket with safe toys.",
+     "es": "Bríndele a su bebé oportunidades seguras para que trate de alcanzar juguetes con las manos o de patearlos con los pies y que explore lo que lo rodea. Por ejemplo, coloque al bebé sobre una manta con juguetes que no sean peligrosos."
+    },
+    {
+     "id": "4.tip03",
+     "en": "Allow your baby to put safe things in his mouth to explore them. This is how babies learn. For example, let him see, hear, and touch things that are not sharp, hot, or small enough to choke on.",
+     "es": "Permita que el bebé se ponga cosas en la boca, que no sean peligrosas, para explorarlas. Así es como los bebés aprenden. Por ejemplo, déjelo que vea, escuche y toque cosas que no sean filosas, que no estén calientes ni sean tan pequeñas que puedan hacerlo atragantar."
+    },
+    {
+     "id": "4.tip04",
+     "en": "Talk, read, and sing to your baby. This will help her learn to speak and understand words later.",
+     "es": "Háblele, léale y cántele a su bebé. Esto lo ayudará a aprender a hablar y entender palabras más adelante."
+    },
+    {
+     "id": "4.tip05",
+     "en": "Limit screen time (TV, phones, tablets, etc.) to video calling with loved ones. Screen time is not recommended for children younger than 2 years of age. Babies learn by talking, playing, and interacting with others.",
+     "es": "Limite el tiempo frente a una pantalla (televisión, teléfono, tabletas, etc.) a las videollamadas con los seres queridos. No se recomienda que los niños menores de 2 años pasen tiempo frente a una pantalla. Los bebés aprenden hablando, jugando e interactuando con otras personas."
+    },
+    {
+     "id": "4.tip06",
+     "en": "Feed only breast milk or formula to your baby. Babies are not ready for other foods, water or other drinks for about the first 6 months of life.",
+     "es": "Alimente a su bebé únicamente con leche materna o fórmula. Los bebés no están listos para otros alimentos, agua ni otras bebidas durante los primeros 6 meses de vida aproximadamente."
+    },
+    {
+     "id": "4.tip07",
+     "en": "Give your baby safe toys to play with that are easy to hold, like rattles or cloth books with colorful pictures for her age.",
+     "es": "Dele a su bebé juguetes que sean seguros y fáciles de sostener, como sonajeros o libros de tela con dibujos coloridos para su edad, para que juegue con ellos."
+    },
+    {
+     "id": "4.tip08",
+     "en": "Let your baby have time to move and interact with people and objects throughout the day. Try not to keep your baby in swings, strollers, or bouncy seats for too long.",
+     "es": "Deje que su bebé tenga tiempo para moverse e interactuar con personas y objetos a lo largo del día. Trate de no mantener a su bebé en un columpio, cochecito o silla mecedora por mucho tiempo."
+    },
+    {
+     "id": "4.tip09",
+     "en": "Set steady routines for sleeping and feeding.",
+     "es": "Establezca rutinas para dormir y alimentar al bebé."
+    },
+    {
+     "id": "4.tip10",
+     "en": "Lay your baby on her back and show her a bright-colored toy. Move the toy slowly from left to right and up and down to see if she watches how the toy moves.",
+     "es": "Acueste a su bebé boca arriba y muéstrele un juguete de colores brillantes. Muévalo despacito, de izquierda a derecha y de arriba a abajo, para ver si el bebé mira cómo se mueve el juguete."
+    },
+    {
+     "id": "4.tip11",
+     "en": "Sing and talk to your baby as you help her \"exercise\" (move her body) for a few minutes. Gently bend and move her arms and legs up and down.",
+     "es": "Cántele y háblele a su bebé mientras lo ayuda a \"hacer ejercicio\" (mover su cuerpo) durante unos minutos. Flexione y mueva suavemente sus brazos y piernas hacia arriba y hacia abajo."
+    },
+    {
+     "id": "4.tip12",
+     "en": "Play with your baby by holding him securely under his arms with his feet on your lap. Let him bounce up and down.",
+     "es": "Juegue con su bebé sosteniéndolo de forma segura debajo de los brazos y con los pies sobre su regazo. Déjelo rebotar, arriba y abajo."
+    },
+    {
+     "id": "4.tip13",
+     "en": "Play games, such as peek-a-boo. You can cover your eyes with your hands and then uncover and say \"peek-a-boo.\" Watch for your baby's smile or other signs he is enjoying the game.",
+     "es": "Juegue a \"¿Dónde está el bebé?\" (\"peek-a-boo\"), por ejemplo. Usted puede cubrirse los ojos con las manos y decir \"¿dónde está el bebé?\", y luego descubrírselos y decir \"¡acá está!\". Esté atento a la sonrisa de su bebé u otros signos de que está disfrutando el juego."
+    },
+    {
+     "id": "4.tip14",
+     "en": "Pay close attention to how your baby reacts to different things. This will help you learn what she likes and doesn't like and what makes her feel good.",
+     "es": "Preste mucha atención a cómo reacciona su bebé a diferentes cosas. Esto lo ayudará a usted a saber qué le gusta y qué no le gusta, y qué lo hace sentir bien."
+    },
+    {
+     "id": "4.tip15",
+     "en": "Copy your baby's sounds and see how long your baby \"talks\" back and forth with you.",
+     "es": "Copie los sonidos de su bebé y vea cuánto tiempo su bebé \"habla\"con usted, ida y vuelta."
+    },
+    {
+     "id": "4.tip16",
+     "en": "Call your baby by his name to help him learn it. He will start to recognize it around 9 months. For example, \"Are you ticklish, Jordan?\"",
+     "es": "Llame al bebé por su nombre para ayudarlo a que lo aprenda. Él comenzará a reconocerlo alrededor de los 9 meses. Por ejemplo, \"¿tienes cosquillas, Martín?\""
+    },
+    {
+     "id": "4.tip17",
+     "en": "Playing on the floor or play mat with your baby every day helps him to move, learn, and explore.",
+     "es": "Jugar en el piso o en una colchoneta con su bebé todos los días lo ayuda a moverse, aprender y explorar."
+    },
+    {
+     "id": "4.tip18",
+     "en": "Hold and talk to your baby; smile and be cheerful while you do.",
+     "es": "Tenga a su bebé en brazos y háblele; hágalo sonriendo y demostrando alegría."
+    },
+    {
+     "id": "4.tip19",
+     "en": "Have quiet play times when you \"read\" or sing to your baby.",
+     "es": "Dedique momentos tranquilos de juego para \"leerle\" o cantarle a su bebé."
+    }
+   ]
+  },
+  {
+   "months": 6,
+   "url": {
+    "en": "https://www.cdc.gov/act-early/milestones/6-months.html",
+    "es": "https://www.cdc.gov/act-early/es/milestones/6-months.html"
+   },
+   "milestones": [
+    {
+     "id": "6.knows_familiar",
+     "area": "social",
+     "en": "Knows familiar people",
+     "es": "Reconoce a las personas conocidas"
+    },
+    {
+     "id": "6.likes_to_look",
+     "area": "social",
+     "en": "Likes to look at self in a mirror",
+     "es": "Le gusta mirarse en el espejo"
+    },
+    {
+     "id": "6.laughs_id",
+     "area": "social",
+     "en": "Laughs",
+     "es": "Se ríe"
+    },
+    {
+     "id": "6.takes_turns",
+     "area": "language",
+     "en": "Takes turns making sounds with you",
+     "es": "Se turna con usted para hacer sonidos"
+    },
+    {
+     "id": "6.blows_raspberries",
+     "area": "language",
+     "en": "Blows “raspberries” (sticks tongue out and blows)",
+     "es": "Hace burbujas y sonidos con la boquita (saca la lengua y sopla)"
+    },
+    {
+     "id": "6.makes_squealing",
+     "area": "language",
+     "en": "Makes squealing noises",
+     "es": "Hace sonidos de placer (grititos de alegría)"
+    },
+    {
+     "id": "6.puts_things",
+     "area": "cognitive",
+     "en": "Puts things in her mouth to explore them",
+     "es": "Se pone cosas en la boca para explorarlas"
+    },
+    {
+     "id": "6.reaches_grab",
+     "area": "cognitive",
+     "en": "Reaches to grab a toy she wants",
+     "es": "Estira el brazo para agarrar el juguete que quiere"
+    },
+    {
+     "id": "6.closes_lips",
+     "area": "cognitive",
+     "en": "Closes lips to show she doesn’t want more food",
+     "es": "Cierra los labios para mostrar que no quiere más comida"
+    },
+    {
+     "id": "6.rolls_tummy",
+     "area": "movement",
+     "en": "Rolls from tummy to back",
+     "es": "Cuando está boca abajo, puede voltearse y quedar boca arriba"
+    },
+    {
+     "id": "6.pushes_up",
+     "area": "movement",
+     "en": "Pushes up with straight arms when on tummy",
+     "es": "Cuando está boca abajo, se levanta hasta sostenerse con los brazos derechos"
+    },
+    {
+     "id": "6.leans_hands",
+     "area": "movement",
+     "en": "Leans on hands to support herself when sitting",
+     "es": "Usa las manos para apoyarse cuando está sentado"
+    }
+   ],
+   "tips": [
+    {
+     "id": "6.tip01",
+     "en": "Use \"back and forth\" play with your baby. When your baby smiles, you smile; when he makes sounds, you copy them. This helps him learn to be social.",
+     "es": "Juegue con su bebé respondiendo a lo que exprese, como en una conversación. Cuando su bebé sonríe, usted sonríe, cuando él produce sonidos, usted los copia. Esto lo ayuda a aprender a ser sociable."
+    },
+    {
+     "id": "6.tip02",
+     "en": "\"Read\" to your baby every day by looking at colorful pictures in magazines or books and talk about them. Respond to her when she babbles and \"reads\" too. For example, if she makes sounds, say \"Yes, that's the doggy!\"",
+     "es": "\"Léale\" a su bebé todos los días, mirando imágenes coloridas en revistas o libros, y hable sobre lo que estén viendo. Respóndale cuando balbucee y también cuando \"lea\". Por ejemplo, si produce un sonido, diga \"¡sí, ese es el perrito!\""
+    },
+    {
+     "id": "6.tip03",
+     "en": "Point out new things to your baby and name them. For example, when on a walk, point out cars, trees, and animals.",
+     "es": "Señale cosas nuevas y dígale cómo se llaman. Por ejemplo, durante una caminata, señálele los autos, los árboles y los animales."
+    },
+    {
+     "id": "6.tip04",
+     "en": "Sing to your baby and play music. This will help his brain develop.",
+     "es": "Cántele a su bebé y póngale música. Esto ayudará al desarrollo de su cerebro."
+    },
+    {
+     "id": "6.tip05",
+     "en": "Limit screen time (TV, tablets, phones, etc.) to video calling with loved ones. Screen time is not recommended for children younger than 2 years of age. Babies learn by talking, playing, and interacting with others.",
+     "es": "Limite el tiempo que pase frente a una pantalla (televisión, tableta, teléfono, etc.) a las videollamadas con los seres queridos. No se recomienda que los niños menores de 2 años pasen tiempo frente a una pantalla. Los bebés aprenden hablando, jugando e interactuando con otras personas."
+    },
+    {
+     "id": "6.tip06",
+     "en": "When your baby looks at something, point to it and talk about it.",
+     "es": "Cuando su bebé mire hacia algo, señálelo y descríbalo."
+    },
+    {
+     "id": "6.tip07",
+     "en": "Put your baby on her tummy or back and put toys just out of reach. Encourage her to roll over to reach the toys.",
+     "es": "Ponga al bebé boca abajo o boca arriba y coloque juguetes apenas fuera de su alcance. Anímelo a que se dé vuelta para llegar a los juguetes."
+    },
+    {
+     "id": "6.tip08",
+     "en": "Learn to read your baby's moods. If he's happy, keep doing what you are doing. If he's upset, take a break and comfort your baby.",
+     "es": "Aprenda a conocer los estados de ánimo de su bebé. Si está contento, siga haciendo lo mismo. Si está molesto, deje lo que está haciendo y consuele al bebé."
+    },
+    {
+     "id": "6.tip09",
+     "en": "Talk with your baby's doctor about when to start solid foods and what foods are choking risks. Breast milk or formula is still the most important source of \"food\" for your baby.",
+     "es": "Hable con el médico de su bebé acerca de cuándo comenzar con los alimentos sólidos y qué alimentos tienen riesgo de asfixia. La leche materna o la fórmula siguen siendo la fuente de alimentación más importante para su bebé."
+    },
+    {
+     "id": "6.tip10",
+     "en": "Learn when your baby is hungry or full. Pointing to foods, opening his mouth to a spoon, or getting excited when seeing food are signs that he is hungry. Others, like pushing food away, closing his mouth, or turning his head away from food tells you that he's had enough.",
+     "es": "Aprenda cuándo su bebé tiene hambre o está satisfecho. Señalar hacia los alimentos, abrir la boca cuando le muestra una cuchara o emocionarse al ver comida son signos de que tiene hambre. Otros, como alejar los alimentos, cerrar la boca o apartar la cabeza de la comida, le dicen que ya ha tenido suficiente."
+    },
+    {
+     "id": "6.tip11",
+     "en": "Help your baby learn she can calm down. Talk softly, hold, rock, or sing to her, or let her suck on her fingers or a pacifier. You may offer a favorite toy or stuffed animal while you hold or rock her.",
+     "es": "Ayude a su bebé a aprender que puede calmarse. Háblele en voz baja, sosténgalo, acúnelo, cántele o déjelo chuparse los dedos o un chupete. Puede ofrecerle uno de sus juguetes o peluches preferidos mientras lo tiene en brazos o acuna."
+    },
+    {
+     "id": "6.tip12",
+     "en": "Hold your baby up while she sits. Let her look around and give her toys to look at while she learns to balance herself.",
+     "es": "Sostenga a su bebé mientras se sienta. Déjelo observar a su alrededor y dele juguetes para mirar mientras aprende a mantenerse en equilibrio."
+    },
+    {
+     "id": "6.tip13",
+     "en": "Hold your baby with both of your hands securely under her arms and let her stand. Look around with your baby and name what you can see while she is standing.",
+     "es": "Con sus dos manos, sostenga al bebé por debajo de sus brazos de una manera segura y permítale que se pare. Mire con su bebé a su alrededor y nombre lo que pueda ver mientras está parado."
+    },
+    {
+     "id": "6.tip14",
+     "en": "Introduce your baby to different sounds and voices. For example, whisper, clap, or make funny noises. See if your baby looks or is curious and see which sounds she prefers.",
+     "es": "Preséntele al bebé diferentes sonidos y voces. Por ejemplo, susurre, aplauda o haga ruidos graciosos. Fíjese si el bebé mira o tiene curiosidad y vea cuáles sonidos prefiere."
+    },
+    {
+     "id": "6.tip15",
+     "en": "Playing on the floor or play mat with your baby every day helps him to move, learn, and explore.",
+     "es": "Jugar en el piso o en una colchoneta con su bebé todos los días lo ayuda a moverse, aprender y explorar."
+    },
+    {
+     "id": "6.tip16",
+     "en": "When he drops a toy on the floor, pick it up and give it back. This game helps him learn cause and effect.",
+     "es": "Cuando el bebé deje caer un juguete al suelo, levántelo y devuélvaselo. Este juego lo ayuda a aprender el fenómeno de causa y efecto."
+    }
+   ]
+  },
+  {
+   "months": 9,
+   "url": {
+    "en": "https://www.cdc.gov/act-early/milestones/9-months.html",
+    "es": "https://www.cdc.gov/act-early/es/milestones/9-months.html"
+   },
+   "milestones": [
+    {
+     "id": "9.is_shy",
+     "area": "social",
+     "en": "Is shy, clingy, or fearful around strangers",
+     "es": "Es tímido, inseguro o se muestra asustado alrededor de extraños"
+    },
+    {
+     "id": "9.shows_several",
+     "area": "social",
+     "en": "Shows several facial expressions, like happy, sad, angry, and surprised",
+     "es": "Muestra varias expresiones faciales (contento, triste, enojado y sorprendido)"
+    },
+    {
+     "id": "9.looks_when_called",
+     "area": "social",
+     "en": "Looks when you call her name",
+     "es": "Lo mira cuando usted lo llama por su nombre"
+    },
+    {
+     "id": "9.reacts_when_leave",
+     "area": "social",
+     "en": "Reacts when you leave (looks, reaches for you, or cries)",
+     "es": "Reacciona cuando usted se va (lo busca con la mirada, estira los brazos hacia usted o llora)"
+    },
+    {
+     "id": "9.smiles_laughs",
+     "area": "social",
+     "en": "Smiles or laughs when you play peek-a-boo",
+     "es": "Sonríe o se ríe cuando usted juega a “¿Dónde está el bebé? ¡Aquí está!” (peek-a-boo)"
+    },
+    {
+     "id": "9.makes_different",
+     "area": "language",
+     "en": "Makes a lot of different sounds like “mamamama” and “bababababa”",
+     "es": "Hace sonidos diferentes como “mamamama” y “babababa”"
+    },
+    {
+     "id": "9.lifts_arms",
+     "area": "language",
+     "en": "Lifts arms up to be picked up",
+     "es": "Levanta los brazos para que lo alcen"
+    },
+    {
+     "id": "9.looks_objects",
+     "area": "cognitive",
+     "en": "Looks for objects when dropped out of sight (like his spoon or toy)",
+     "es": "Busca objetos cuando estos caen donde no se pueden ver (como su cuchara o juguete)"
+    },
+    {
+     "id": "9.bangs_two",
+     "area": "cognitive",
+     "en": "Bangs two things together",
+     "es": "Golpea un objeto contra otro"
+    },
+    {
+     "id": "9.gets_sitting",
+     "area": "movement",
+     "en": "Gets to a sitting position by herself",
+     "es": "Se sienta sin ayuda de nadie"
+    },
+    {
+     "id": "9.moves_things",
+     "area": "movement",
+     "en": "Moves things from one hand to her other hand",
+     "es": "Pasa objetos de una mano a la otra"
+    },
+    {
+     "id": "9.uses_fingers",
+     "area": "movement",
+     "en": "Uses fingers to “rake” food towards himself",
+     "es": "Usa los dedos para acercar la comida hacia él"
+    },
+    {
+     "id": "9.sits_without",
+     "area": "movement",
+     "en": "Sits without support",
+     "es": "Se sienta sin apoyo"
+    }
+   ],
+   "tips": [
+    {
+     "id": "9.tip01",
+     "en": "Repeat your baby's sounds and say simple words using those sounds. For example, if your baby says \"bababa,\" repeat \"bababa,\" then say \"book.\"",
+     "es": "Repita los sonidos que haga el bebé y diga palabras sencillas usando esos sonidos. Por ejemplo, si su bebé dice \"papapa,\" repita \"papapa,\" y luego diga \"pato\"."
+    },
+    {
+     "id": "9.tip02",
+     "en": "Place toys on the ground or on a play mat a little out of reach and encourage your baby to crawl, scoot, or roll to get them. Celebrate when she reaches them.",
+     "es": "Coloque los juguetes en el suelo o en una colchoneta un poquito fuera de su alcance y anime a su bebé a que gatee, se desplace o ruede para agarrarlos. Celebre cuando los alcance."
+    },
+    {
+     "id": "9.tip03",
+     "en": "Teach your baby to wave \"bye-bye\" or shake his head \"no.\" For example, wave and say \"bye-bye\" when you are leaving. You can also teach simple baby sign language to help your baby tell you what he wants before he can use words.",
+     "es": "Enséñele a su bebé a decir \"adiós\" con la manita o a decir \"no\" con la cabeza. Por ejemplo, salude con la mano y diga \"adiós\" cuando se vaya. También puede enseñarle un lenguaje de señas sencillo para bebés para ayudarlo a decirle lo que quiere antes de que pueda usar palabras."
+    },
+    {
+     "id": "9.tip04",
+     "en": "Play games, such as peek-a-boo. You can cover your head with a cloth and see if your baby pulls it off.",
+     "es": "Juegue a \"¿Dónde está el bebé?\" (\"peek-a-boo\"), por ejemplo. Puede cubrirse la cabeza con un paño y ver si su bebé se lo quita."
+    },
+    {
+     "id": "9.tip05",
+     "en": "Play with your baby by dumping blocks from a container and putting them back in together.",
+     "es": "Juegue con su bebé sacando los bloques de un recipiente y volviéndolos a poner juntos."
+    },
+    {
+     "id": "9.tip06",
+     "en": "Play games with your baby, such as my turn, your turn. Try this by passing a toy back and forth.",
+     "es": "Juegue con su bebé a \"mi turno, tu turno\", por ejemplo. Pruebe este juego pasándole un juguete y que él se lo devuelva, una y otra vez."
+    },
+    {
+     "id": "9.tip07",
+     "en": "\"Read\" to your baby. Reading can be talking about pictures. For example, while looking at books or magazines, name the pictures as you point to them.",
+     "es": "\"Léale\" a su bebé. La forma de \"leerle\" puede ser hablándole sobre las imágenes. Por ejemplo, miren libros o revistas y nombre las imágenes mientras las vaya señalando."
+    },
+    {
+     "id": "9.tip08",
+     "en": "Limit screen time (TV, tablets, phones, etc.) to video calling with loved ones. Screen time is not recommended for children younger than 2 years of age. Babies learn by talking, playing, and interacting with others.",
+     "es": "Limite el tiempo que pase frente a una pantalla (televisión, tableta, teléfono, etc.) a las videollamadas con los seres queridos. No se recomienda que los niños menores de 2 años pasen tiempo frente a una pantalla. Los bebés aprenden hablando, jugando e interactuando con otras personas."
+    },
+    {
+     "id": "9.tip09",
+     "en": "Find out about choking risks and safe foods to feed your baby. Let him practice feeding himself with his fingers and using a cup with a small amount of water. Sit next to your baby and enjoy mealtime together. Expect spills. Learning is messy and fun!",
+     "es": "Averigüe sobre los riesgos de asfixia y los alimentos seguros para alimentar a su bebé. Deje que practique cómo comer solo, usando sus dedos, y cómo usar una taza con una pequeña cantidad de agua. Siéntese cerca de su bebé y disfruten juntos la hora de la comida. No tenga dudas de que habrá derrames. ¡Aprender es un lío, pero es divertido!"
+    },
+    {
+     "id": "9.tip10",
+     "en": "Ask for behaviors that you want. For example, instead of saying \"don't stand,\" say \"time to sit.\"",
+     "es": "Dígale lo que desea que haga. Por ejemplo, en lugar de decir \"no te pares\", diga \"es hora de sentarse\"."
+    },
+    {
+     "id": "9.tip11",
+     "en": "Help your baby get used to foods with different tastes and textures. Foods can be smooth, mashed, or finely chopped. Your baby might not like every food on the first try. Give her a chance to try foods again and again.",
+     "es": "Ayude a su bebé a acostumbrarse a los alimentos con diferentes sabores y texturas. Los alimentos pueden estar licuados, en puré o picados finamente. Es posible que a su bebé no le gusten todos los alimentos la primera vez que los pruebe. Dele la oportunidad de probar los alimentos una y otra vez."
+    },
+    {
+     "id": "9.tip12",
+     "en": "Say a quick and cheerful goodbye instead of sneaking away so your baby knows you are leaving, even if he cries. He will learn to calm himself and what to expect. Let him know when you return by saying \"Daddy's back!\"",
+     "es": "Diga adiós rápido y de un modo alegre, en lugar de irse a escondidas, para que su bebé sepa que se está yendo, aunque llore. Él aprenderá a calmarse y a saber qué esperar. Hágale saber que ya regresó diciéndole \"¡papá ha vuelto!\"."
+    },
+    {
+     "id": "9.tip13",
+     "en": "Have routines for sleeping and feeding. Babies do better when they know what to expect.",
+     "es": "Tenga rutinas para dormir y alimentar al bebé. Los bebés están mejor cuando saben qué esperar."
+    },
+    {
+     "id": "9.tip14",
+     "en": "Stay close by as your baby explores and moves around your home so she knows that you are near.",
+     "es": "Permanezca cerca mientras su bebé explora y se mueve por su casa para que sepa que usted está cerca."
+    },
+    {
+     "id": "9.tip15",
+     "en": "Make sure your baby gets enough sleep: 4- to 12-month-olds need 12 to 16 hours of sleep a day (including naps). Consistent sleep times make it easier!",
+     "es": "Asegúrese de que su bebé esté durmiendo lo suficiente: los bebés de 4 a 12 meses necesitan de 12 a 16 horas de sueño por día (incluidas las siestas). ¡Mantener los horarios constantes hace que sea más fácil!"
+    },
+    {
+     "id": "9.tip16",
+     "en": "Take care of yourself. Parenting can be hard work! It is easier to enjoy your growing baby and be a loving parent when you feel good yourself.",
+     "es": "Cuídese. ¡La crianza de los hijos puede ser un trabajo duro! Es más fácil disfrutar de su bebé en crecimiento y ser un padre cariñoso cuando usted se siente bien."
+    },
+    {
+     "id": "9.tip17",
+     "en": "Make it a game when your baby drops things. Hand the item back to her so she can drop it again.",
+     "es": "Cuando su bebé deje caer cosas, conviértalo en un juego. Devuélvale el objeto para que lo deje caer otra vez."
+    },
+    {
+     "id": "9.tip18",
+     "en": "Pay attention to the way he reacts to new situations and people; try to continue to do things that make your baby happy and comfortable.",
+     "es": "Preste atención a la manera en que su bebé reacciona ante situaciones nuevas o personas desconocidas, trate de continuar haciendo las mismas cosas que lo hacen sentir cómodo y feliz."
+    },
+    {
+     "id": "9.tip19",
+     "en": "Describe what your baby is looking at; for example, \"red, round ball.\"",
+     "es": "Describa lo que su bebé esté mirando; por ejemplo, \"pelota redonda y roja\"."
+    },
+    {
+     "id": "9.tip20",
+     "en": "Play a game that teaches your baby to look for things she sees you hide, such as a toy under a blanket.",
+     "es": "Juegue un juego que le enseñe a su bebé a buscar cosas que él vea que usted esconde, como un juguete debajo de una manta."
+    },
+    {
+     "id": "9.tip21",
+     "en": "Give your baby safe places to explore. Baby-proof your home. For example, move sharp or breakable things out of reach. Lock away medicines, chemicals, and cleaning products. Save the Poison Help Line number, 800-222-1222, in all phones.",
+     "es": "Permita que su bebé tenga lugares seguros para explorar. Tome precauciones en su hogar para proteger a su bebé. Por ejemplo, coloque las cosas filosas o rompibles fuera del alcance del bebé. Guarde bajo llave los medicamentos, las sustancias químicas y los productos de limpieza. Guarde en todos sus teléfonos el número de la línea de ayuda para intoxicaciones y envenenamientos, 1-800-222-1222."
+    },
+    {
+     "id": "9.tip22",
+     "en": "Use your words, facial expressions, and voice to show what you think your baby is feeling (sad, mad, happy). For example, tell him \"You are sad, let's see if we can make you feel better.\"",
+     "es": "Use sus palabras, expresiones faciales y voz para mostrar lo que usted piensa que su bebé está sintiendo (triste, enojado, feliz). Por ejemplo, dígale \"estás triste, vamos a ver si podemos hacerte sentir mejor\"."
+    },
+    {
+     "id": "9.tip23",
+     "en": "Put your baby close to things that she can pull up on safely.",
+     "es": "Ponga al bebé cerca de cosas donde se pueda apoyar y pararse sin peligro."
+    }
+   ]
+  },
+  {
+   "months": 12,
+   "url": {
+    "en": "https://www.cdc.gov/act-early/milestones/1-year.html",
+    "es": "https://www.cdc.gov/act-early/es/milestones/1-year.html"
+   },
+   "milestones": [
+    {
+     "id": "12.plays_games",
+     "area": "social",
+     "en": "Plays games with you, like pat-a-cake",
+     "es": "Juega con usted, como a dar palmaditas con las manos (“pat-a-cake”)"
+    },
+    {
+     "id": "12.bye_bye",
+     "area": "language",
+     "en": "Waves “bye-bye”",
+     "es": "Dice “adiós” con la mano"
+    },
+    {
+     "id": "12.calls_parent",
+     "area": "language",
+     "en": "Calls a parent “mama” or “dada” or another special name",
+     "es": "Llama a sus padres “mamá” o “papá”, o con algún otro nombre especial"
+    },
+    {
+     "id": "12.understands_no",
+     "area": "language",
+     "en": "Understands “no” (pauses briefly or stops when you say it)",
+     "es": "Entiende la palabra “no” (hace una pausa breve o se detiene cuando usted la dice)"
+    },
+    {
+     "id": "12.puts_something",
+     "area": "cognitive",
+     "en": "Puts something in a container, like a block in a cup",
+     "es": "Pone algo en un recipiente, como un bloque de juguete dentro de una taza"
+    },
+    {
+     "id": "12.looks_things",
+     "area": "cognitive",
+     "en": "Looks for things he sees you hide, like a toy under a blanket",
+     "es": "Busca las cosas cuando ve que usted las esconde (como un juguete debajo de una manta)"
+    },
+    {
+     "id": "12.pulls_up",
+     "area": "movement",
+     "en": "Pulls up to stand",
+     "es": "Jala algo para ponerse de pie"
+    },
+    {
+     "id": "12.walks_holding",
+     "area": "movement",
+     "en": "Walks, holding on to furniture",
+     "es": "Camina apoyándose en los muebles"
+    },
+    {
+     "id": "12.drinks_cup",
+     "area": "movement",
+     "en": "Drinks from a cup without a lid, as you hold it",
+     "es": "Bebe de una taza sin tapa, mientras usted la sujeta"
+    },
+    {
+     "id": "12.picks_things",
+     "area": "movement",
+     "en": "Picks things up between thumb and pointer finger, like small bits of food",
+     "es": "Levanta cosas entre el dedo índice y el pulgar, como trozos pequeños de comida"
+    }
+   ],
+   "tips": [
+    {
+     "id": "12.tip01",
+     "en": "Teach your baby \"wanted behaviors.\" Show her what to do and use positive words or give her hugs and kisses when she does it. For example, if she pulls your pet's tail, teach her how to pet gently and give her a hug when she does it.",
+     "es": "Enséñele a su hijo los \"comportamientos deseados\". Muéstrele qué hacer y use palabras positivas o dele abrazos y besos cuando lo haga. Por ejemplo, si le tira la cola a su mascota, enséñele cómo acariciarla suavemente y dele un abrazo cuando lo haga."
+    },
+    {
+     "id": "12.tip02",
+     "en": "Talk or sing to your baby about what you're doing. For example, \"Mommy is washing your hands\" or sing, \"This is the way we wash our hands.\"",
+     "es": "Háblele o cántele a su hijo sobre las cosas que usted está haciendo. Por ejemplo, diga \"mami está lavándose las manos\" o cante \"esta es la forma en que nos lavamos las manos\"."
+    },
+    {
+     "id": "12.tip03",
+     "en": "Build on what your baby tries to say. If he says \"ta,\" say \"Yes, a truck,\" or if he says \"truck,\" say \"Yes, that's a big, blue truck.\"",
+     "es": "Forme las palabras que su bebé está tratando de decir. Si dice \"le\", diga \"sí, leche\", o si él dice \"leche\", diga \"sí, la leche es muy rica\"."
+    },
+    {
+     "id": "12.tip04",
+     "en": "Redirect your baby quickly and consistently by giving her a toy or moving her if she is getting into things you don't want her to get into. Save \"no\" for behaviors that are dangerous. When you say \"no,\" say it firmly. Do not spank, yell, or give her long explanations.",
+     "es": "Redirija a su bebé de manera rápida y uniforme dándole un juguete o cambiándolo de lugar si se está metiendo en cosas en las que usted no quiere que se meta. Guarde el \"no\" para los comportamientos que sean peligrosos. Cuando diga \"no\", dígalo con firmeza. No le pegue, grite ni dé largas explicaciones."
+    },
+    {
+     "id": "12.tip05",
+     "en": "Give your baby safe places to explore. Baby-proof your home. For example, move sharp or breakable things out of reach. Lock away medicines, chemicals, and cleaning products. Save the Poison Help Line number, 800-222-1222, in all phones.",
+     "es": "Permita que su bebé tenga lugares seguros para explorar. Tome precauciones en su hogar para proteger a su bebé. Por ejemplo, coloque las cosas filosas o rompibles fuera del alcance del bebé. Guarde bajo llave los medicamentos, las sustancias químicas y los productos de limpieza. Guarde en todos sus teléfonos el número de la línea de ayuda para intoxicaciones y envenenamientos, 1-800-222-1222."
+    },
+    {
+     "id": "12.tip06",
+     "en": "Respond with words when your baby points. Babies point to ask for things. For example, say \"You want the cup? Here is the cup. It's your cup.\" If he tries to say \"cup,\" celebrate his attempt.",
+     "es": "Responda con palabras cuando el bebé señale algo. Los bebés señalan para pedir las cosas. Por ejemplo, diga \"¿quieres la taza? Aquí está la taza. Es tu taza\". Si intenta decir \"taza\", celébrelo."
+    },
+    {
+     "id": "12.tip07",
+     "en": "Point to interesting things you see, such as a truck, bus, or animals. This will help your baby pay attention to what others are \"showing\" him through pointing.",
+     "es": "Señale cosas interesantes que vea, como un camión, un autobús o animales. Esto ayudará al bebé a prestar atención a lo que las personas le están \"mostrando\" cuando señalan algo."
+    },
+    {
+     "id": "12.tip08",
+     "en": "Limit screen time (TV, tablets, phones, etc.) to video calling with loved ones. Screen time is not recommended for children younger than 2 years of age. Babies learn by talking, playing, and interacting with others.",
+     "es": "Limite el tiempo que pase frente a una pantalla (televisión, tableta, teléfono, etc.) a las videollamadas con los seres queridos. No se recomienda que los niños menores de 2 años pasen tiempo frente a una pantalla. Los bebés aprenden hablando, jugando e interactuando con otras personas."
+    },
+    {
+     "id": "12.tip09",
+     "en": "Give your baby water, breast milk, or plain milk. You don't need to give your baby juice, but if you do, give 4 ounces or less a day of 100% fruit juice. Do not give your baby other sugary beverages, such as fruit drinks, soda, sports drinks, or flavored milks.",
+     "es": "Dele a su bebé agua, leche materna o leche sola. No es necesario que le dé jugo, pero si lo hace, dele 4 onzas o menos al día, y que sea 100 % de fruta. No le dé a su bebé otras bebidas azucaradas, como bebidas frutales, refrescos (gaseosas), bebidas deportivas o leches saborizadas."
+    },
+    {
+     "id": "12.tip10",
+     "en": "Help your baby get used to foods with different tastes and textures. Foods can be smooth, mashed, or finely chopped. Your baby might not like every food on the first try. Give your baby a chance to try foods again and again.",
+     "es": "Ayude a su bebé a acostumbrarse a los alimentos con diferentes sabores y texturas. Los alimentos pueden estar licuados, en puré o picados finamente. Es posible que a su bebé no le gusten todos los alimentos la primera vez que los pruebe. Dele la oportunidad de probarlos una y otra vez."
+    },
+    {
+     "id": "12.tip11",
+     "en": "Give your baby time to get to know a new caregiver. Bring a favorite toy, stuffed animal, or blanket to help comfort your baby.",
+     "es": "Dele tiempo a su bebé para que conozca a la nueva persona que lo va a cuidar. Lleve su juguete, muñeco de peluche o mantita preferidos para ayudar a consolar a su bebé."
+    },
+    {
+     "id": "12.tip12",
+     "en": "Give your baby pots and pans or a small musical instrument like a drum or cymbals. Encourage your baby to make noise.",
+     "es": "Dele a su bebé ollas y sartenes o un instrumento musical pequeño, como un tambor o platillos. Anime a su bebé a que haga ruido."
+    },
+    {
+     "id": "12.tip13",
+     "en": "Find out about foods that are choking risks. Let your baby practice feeding himself safe foods with his fingers and using a cup with a small amount of water. Sit next to your baby and enjoy mealtime together. Expect spills. Learning is messy and fun!",
+     "es": "Averigüe sobre los alimentos que tengan riesgo de asfixia. Deje que su bebé practique cómo comer alimentos seguros solo, usando sus dedos, y cómo usar una taza con una pequeña cantidad de agua. Siéntese cerca de su bebé y disfruten juntos la hora de la comida. No tenga dudas de que habrá derrames. ¡Aprender es un lío, pero es divertido!"
+    },
+    {
+     "id": "12.tip14",
+     "en": "Make sure your baby gets enough sleep: 4- to 12-month-olds need 12 to 16 hours of sleep a day (including naps). Consistent sleep times make it easier!",
+     "es": "Asegúrese de que su bebé esté durmiendo lo suficiente: los bebés de 4 a 12 meses necesitan de 12 a 16 horas de sueño por día (incluidas las siestas). ¡Mantener los horarios constantes hace que sea más fácil!"
+    },
+    {
+     "id": "12.tip15",
+     "en": "\"Read\" books with your baby. Reading can be talking about pictures. Babies this age like books with things they can feel or flaps they can lift.",
+     "es": "\"Lea\" libros con su bebé. La forma de \"leerle\" puede ser hablándole sobre las imágenes. A los bebés de esta edad les gustan los libros con cosas que pueden sentir o pestañas que pueden levantar."
+    },
+    {
+     "id": "12.tip16",
+     "en": "Play together with blocks and other toys that encourage your baby to use her hands.",
+     "es": "Jueguen juntos con bloques y otro tipo de juguetes que animen a su bebé a usar las manos."
+    },
+    {
+     "id": "12.tip17",
+     "en": "Babies learn to calm themselves from caregivers who are calm and make them feel safe. Help your baby learn she can calm down by talking softly, holding, rocking, or singing to her. Let her suck on her fingers or a pacifier.",
+     "es": "Los bebés aprenden a calmarse ellos mismos cuando sus cuidadores están tranquilos y los hacen sentir seguros. Ayude a su bebé a aprender que puede calmarse al hablarle en voz baja, sostenerlo en brazos, acunarlo o cantarle. Déjelo que se chupe los dedos o un chupete."
+    },
+    {
+     "id": "12.tip18",
+     "en": "Let your baby push things around, such as empty boxes, a \"kiddie chair,\" or \"push toys,\" so he can practice walking.",
+     "es": "Deje que su bebé empuje cosas a su alrededor, como cajas vacías, una \"silla para niños\" o \"juguetes para empujar\", para que pueda practicar cómo caminar."
+    },
+    {
+     "id": "12.tip19",
+     "en": "Encourage your baby to practice walking on her own. Baby walkers are not recommended. Let her hold your hands or hold onto furniture that is safe.",
+     "es": "Anime a su bebé a que practique caminar solo. No se recomiendan los andadores. Déjelo que le tome las manos o que se agarre de los muebles que sean seguros."
+    }
+   ]
+  },
+  {
+   "months": 15,
+   "url": {
+    "en": "https://www.cdc.gov/act-early/milestones/15-months.html",
+    "es": "https://www.cdc.gov/act-early/es/milestones/15-months.html"
+   },
+   "milestones": [
+    {
+     "id": "15.copies_other",
+     "area": "social",
+     "en": "Copies other children while playing, like taking toys out of a container when another child does",
+     "es": "Copia a otros niños mientras juega, como sacar juguetes de un contenedor cuando otro niño lo hace"
+    },
+    {
+     "id": "15.shows_object",
+     "area": "social",
+     "en": "Shows you an object she likes",
+     "es": "Le muestra a usted un objeto que le gusta"
+    },
+    {
+     "id": "15.claps_excited",
+     "area": "social",
+     "en": "Claps when excited",
+     "es": "Aplaude cuando se emociona"
+    },
+    {
+     "id": "15.hugs_doll",
+     "area": "social",
+     "en": "Hugs stuffed doll or other toy",
+     "es": "Abraza una muñeca u otro juguete de peluche"
+    },
+    {
+     "id": "15.shows_affection",
+     "area": "social",
+     "en": "Shows you affection (hugs, cuddles, or kisses you)",
+     "es": "Le muestra afecto (lo abraza, acaricia o besa)"
+    },
+    {
+     "id": "15.tries_say",
+     "area": "language",
+     "en": "Tries to say one or two words besides “mama” or “dada,” like “ba” for ball or “da” for dog",
+     "es": "Trata de decir una o dos palabras, además de “mamá” o “papá”, como “ota” (por “pelota”) o “ito” (por “perrito”)"
+    },
+    {
+     "id": "15.looks_familiar",
+     "area": "language",
+     "en": "Looks at a familiar object when you name it",
+     "es": "Mira un objeto conocido cuando usted lo nombra"
+    },
+    {
+     "id": "15.follows_directions",
+     "area": "language",
+     "en": "Follows directions given with both a gesture and words. For example, he gives you a toy when you hold out your hand and say, “Give me the toy.”",
+     "es": "Sigue las instrucciones que se le dan con un gesto (acción). Por ejemplo le pasa un juguete cuando usted estira la mano y le dice: “Pásame el juguete”"
+    },
+    {
+     "id": "15.points_help",
+     "area": "language",
+     "en": "Points to ask for something or to get help",
+     "es": "Señala con la mano para pedir algo o para obtener ayuda"
+    },
+    {
+     "id": "15.tries_use",
+     "area": "cognitive",
+     "en": "Tries to use things the right way, like a phone, cup, or book",
+     "es": "Trata de usar las cosas de la manera correcta, como un teléfono, una taza o un libro"
+    },
+    {
+     "id": "15.stacks_small",
+     "area": "cognitive",
+     "en": "Stacks at least two small objects, like blocks",
+     "es": "Coloca, uno sobre otro, al menos 2 objetos pequeños como dos bloques"
+    },
+    {
+     "id": "15.takes_steps",
+     "area": "movement",
+     "en": "Takes a few steps on his own",
+     "es": "Da unos pasos solo"
+    },
+    {
+     "id": "15.uses_fingers",
+     "area": "movement",
+     "en": "Uses fingers to feed herself some food",
+     "es": "Usa los dedos para llevarse a la boca algunos alimentos"
+    }
+   ],
+   "tips": [
+    {
+     "id": "15.tip01",
+     "en": "Help your child learn to speak. A child's early words are not complete. Repeat and add to what he says. He may say \"ba\" for ball and you can say \"Ball, yes, that's a ball.\"",
+     "es": "Ayude a su hijo a aprender a hablar. Las palabras iniciales de los niños no son completas. Repítalas y agregue a lo que él diga. Podría decir \"pa\" por \"pato\" y usted puede agregar \"pato, sí, es un pato\"."
+    },
+    {
+     "id": "15.tip02",
+     "en": "Tell your child the names of objects when he points to them and wait a few seconds to see if he makes any sounds before handing it to him. If he does make a sound, acknowledge him, and repeat the name of the object. \"Yes! Cup.\"",
+     "es": "Cuando su hijo señale algo que quiera, dígale el nombre del objeto y espere unos segundos para ver si produce algún sonido antes de entregárselo. Si hace un sonido, reconózcalo y repita el nombre del objeto. \"¡Sí! Vaso\"."
+    },
+    {
+     "id": "15.tip03",
+     "en": "Find ways to let your child help with everyday activities. Let her get her shoes to go outside, put the snacks in the bag for the park, or put the socks in the basket.",
+     "es": "Encuentre formas que le permitan a su hijo ayudar con las tareas cotidianas. Déjelo que vaya a buscar sus zapatos antes de salir, que ponga la merienda en la bolsa para ir al parque, o que ponga los calcetines (medias) en el canasto."
+    },
+    {
+     "id": "15.tip04",
+     "en": "Have steady routines for sleeping and feeding. Create a calm, quiet bedtime for your child. Put on his pajamas, brush his teeth, and read 1 or 2 books to him. Children between 1 and 2 years of age need 11 to 14 hours of sleep a day (including naps). Consistent sleep times make it easier!",
+     "es": "Establezca rutinas para dormir y alimentar al niño. Cree un ambiente tranquilo y silencioso a la hora de dormir del niño. Póngale su pijama, lávele los dientes y léale 1 o 2 libros. Los niños que tienen entre 1 y 2 años necesitan de 11 a 14 horas de sueño por día (incluidas las siestas). ¡Mantener los horarios constantes hace que sea más fácil!"
+    },
+    {
+     "id": "15.tip05",
+     "en": "Show your child different things, such as a hat. Ask him, \"What do you do with a hat? You put it on your head.\" Put it on your head and then give it to him to see if he copies you. Do this with other objects, such as a book or a cup.",
+     "es": "Muéstrele a su hijo diferentes cosas, como un sombrero. Pregúntele, \"¿qué haces con un sombrero? Te lo pones en la cabeza\". Póngaselo usted en la cabeza y luego déselo al niño para ver si lo copia. Haga esto con otros objetos, como un libro o una taza."
+    },
+    {
+     "id": "15.tip06",
+     "en": "Sing songs with gestures, such as \"Wheels on the Bus.\" See if your child tries to do some of the actions.",
+     "es": "Cante canciones con gestos, como \"Las ruedas del autobús\". Vea si su niño trata de hacer algunos de los gestos."
+    },
+    {
+     "id": "15.tip07",
+     "en": "Say what you think your child is feeling (for example, sad, mad, frustrated, happy). Use your words, facial expressions, and voice to show what you think she is feeling. For example, say \"You are frustrated because we can't go outside, but you can't hit. Let's go look for an indoor game.\"",
+     "es": "Diga lo que usted piensa que el niño está sintiendo (por ejemplo, está triste, enojado, frustrado, feliz). Use sus palabras, expresiones faciales y voz para mostrarle lo que usted piensa que él está sintiendo. Por ejemplo, diga \"estás frustrado porque no puedes salir, pero no puedes pegar. Vayamos a buscar un juego que podamos jugar adentro\"."
+    },
+    {
+     "id": "15.tip08",
+     "en": "Expect tantrums. They are normal at this age and are more likely if your child is tired or hungry. Tantrums should become shorter and happen less as he gets older. You can try a distraction, but it is ok to let him have the tantrum without doing anything. Give him some time to calm down and move on.",
+     "es": "Espere rabietas. Son normales a esta edad y es más probable que ocurran si su hijo está cansado o tiene hambre. Las rabietas deberían ser cada vez más breves y suceder menos a medida que vaya creciendo. Puede intentar distraerlo, pero también está bien que no haga nada y lo deje tener la rabieta. Dele un tiempo para que se calme y siga adelante."
+    },
+    {
+     "id": "15.tip09",
+     "en": "Teach your child \"wanted behaviors.\" Show her what to do and use positive words or give her hugs and kisses when she does it. For example, if she pulls your pet's tail, teach her how to pet gently. Give her a hug when she does it.",
+     "es": "Enséñele a su niño los \"comportamientos deseados\". Muéstrele qué hacer y use palabras positivas o dele abrazos y besos cuando lo haga. Por ejemplo, si tira de la cola de su mascota, enséñele cómo acariciarla suavemente. Dele un abrazo cuando lo haga."
+    },
+    {
+     "id": "15.tip10",
+     "en": "Limit screen time (TV, tablets, phones, etc.) to video calling with loved ones. Screen time is not recommended for children younger than 2 years of age. Children learn by talking, playing, and interacting with others.",
+     "es": "Limite el tiempo que pase frente a una pantalla (televisión, tableta, teléfono, etc.) a las videollamadas con los seres queridos. No se recomienda que los niños menores de 2 años pasen tiempo frente a una pantalla. Los niños aprenden hablando, jugando e interactuando con otras personas."
+    },
+    {
+     "id": "15.tip11",
+     "en": "Encourage your child to play with blocks. You can stack the blocks and she can knock them down.",
+     "es": "Anime a su hijo a que juegue con bloques. Usted puede apilarlos y él puede derribarlos."
+    },
+    {
+     "id": "15.tip12",
+     "en": "Let your child use a cup without a lid for drinking and practice eating with a spoon. Learning to eat and drink is messy but fun!",
+     "es": "Deje que su hijo use un vaso sin tapa para beber y que practique comer con una cuchara. Aprender a comer y beber puede ser un lío, ¡pero es divertido!"
+    },
+    {
+     "id": "15.tip13",
+     "en": "Give your child water, breast milk, or plain milk. You don't need to give your child juice, but if you do, give 4 ounces or less a day of 100% fruit juice. Do not give your child other sugary beverages, such as fruit drinks, soda, sports drinks, or flavored milks.",
+     "es": "Dele a su hijo agua, leche materna o leche sola. No es necesario que le dé jugo, pero si lo hace, dele 4 onzas o menos al día, y que sea 100 % de fruta. No le dé a su niño otras bebidas azucaradas, como bebidas frutales, refrescos (gaseosas), bebidas deportivas o leches saborizadas."
+    },
+    {
+     "id": "15.tip14",
+     "en": "Give your baby safe places to explore. Baby-proof your home. For example, move sharp or breakable things out of reach. Lock away medicines, chemicals, and cleaning products. Save the Poison Help Line number, 800-222-1222, in all phones.",
+     "es": "Permita que su hijo tenga lugares seguros para explorar. Tome precauciones en su hogar para protegerlo. Por ejemplo, coloque las cosas filosas o rompibles fuera del alcance del niño. Guarde bajo llave los medicamentos, las sustancias químicas y los productos de limpieza. Guarde en todos sus teléfonos el número de la línea de ayuda para intoxicaciones y envenenamientos, 1-800-222-1222."
+    },
+    {
+     "id": "15.tip15",
+     "en": "Continue to talk, read, sing, and tell your child the names of things throughout the day. She will try to say and learn many new words, which can help her read later on.",
+     "es": "Continúe hablándole, leyéndole, cantándole y diciéndole a su niño los nombres de las cosas a lo largo del día. Él intentará decir y aprender muchas palabras nuevas, lo cual lo ayudará a leer más adelante."
+    },
+    {
+     "id": "15.tip16",
+     "en": "Make a \"book\" with pictures of people and pets in your child's life. Name them as you look through the book together. Include a picture of your child.",
+     "es": "Haga un \"libro\" con fotos de las personas y mascotas que forman parte de la vida del niño. Nómbrelas a medida que hojeen el libro juntos. Incluya una foto de su hijo."
+    },
+    {
+     "id": "15.tip17",
+     "en": "Sing or play children's songs and songs your family enjoys. Dance with your child.",
+     "es": "Cante o ponga canciones infantiles y canciones que le gusten a su familia. Baile con su hijo."
+    },
+    {
+     "id": "15.tip18",
+     "en": "Read a new book after a favorite one to explore and try new books. Children like to do favorite things again and again. You can use the things they like to do to introduce new things.",
+     "es": "Léale un libro nuevo después de leerle uno de sus libros preferidos para que explore y pruebe otros. A los niños les gusta hacer sus cosas preferidas una y otra vez. Usted puede usar las cosas que le gustan hacer para presentarle cosas nuevas."
+    },
+    {
+     "id": "15.tip19",
+     "en": "Play simple games, such as hide and seek. Let your child watch you hide behind a chair and then wait for her to come \"find\" you.",
+     "es": "Jueguen a juegos sencillos, como a las escondidas. Deje que su hijo lo vea esconderse detrás de una silla y luego espere a que venga a \"encontrarlo\"."
+    },
+    {
+     "id": "15.tip20",
+     "en": "Make up a simple \"cleanup song\" and sing it while you teach your child to help \"clean up.\" Have him help put toys in a basket or hand you things to put away.",
+     "es": "Invente una \"canción de limpieza\" sencilla y cántela mientras le enseña a su hijo a ayudar a \"limpiar\". Haga que lo ayude a poner los juguetes en una canasta o que le dé las cosas para guardar."
+    },
+    {
+     "id": "15.tip21",
+     "en": "You can teach simple gestures and sign language (for example, pointing and waving) to help your child \"talk\" to you and show you what she wants.",
+     "es": "Puede enseñarle a su hijo gestos sencillos y lenguaje de señas (por ejemplo, señalar y saludar) para ayudarlo a \"hablar\" con usted y mostrarle lo que quiere."
+    },
+    {
+     "id": "15.tip22",
+     "en": "\"Pretend talk\" to your child with a stuffed animal. See if your child tries to copy you or if he uses another stuffed animal to \"talk\" with the one you are holding.",
+     "es": "\"Finja hablar\" con su hijo usando un animal de peluche. Vea si el niño trata de imitarlo o si usa otro animal de peluche para \"hablar\" con el que usted tiene."
+    },
+    {
+     "id": "15.tip23",
+     "en": "Blow bubbles and let your child pop them. Say things as she pops them, such as \"Pop, pop.\"",
+     "es": "Juegue con burbujas y déjelo estallarlas. Mientras las haga estallar, diga cosas como \"pum, pum\"."
+    }
+   ]
+  },
+  {
+   "months": 18,
+   "url": {
+    "en": "https://www.cdc.gov/act-early/milestones/18-months.html",
+    "es": "https://www.cdc.gov/act-early/es/milestones/18-months.html"
+   },
+   "milestones": [
+    {
+     "id": "18.moves_away",
+     "area": "social",
+     "en": "Moves away from you, but looks to make sure you are close by",
+     "es": "Se aleja de usted, pero lo busca para asegurarse de que está cerca"
+    },
+    {
+     "id": "18.points_show",
+     "area": "social",
+     "en": "Points to show you something interesting",
+     "es": "Señala para mostrarle algo que le llama la atención"
+    },
+    {
+     "id": "18.puts_hands",
+     "area": "social",
+     "en": "Puts hands out for you to wash them",
+     "es": "Extiende las manos para que se las lave"
+    },
+    {
+     "id": "18.looks_pages",
+     "area": "social",
+     "en": "Looks at a few pages in a book with you",
+     "es": "Mira algunas páginas de un libro con usted"
+    },
+    {
+     "id": "18.helps_dress",
+     "area": "social",
+     "en": "Helps you dress him by pushing arm through sleeve or lifting up foot",
+     "es": "Ayuda cuando lo viste, pasando los brazos por las mangas o levantando los pies"
+    },
+    {
+     "id": "18.tries_words",
+     "area": "language",
+     "en": "Tries to say three or more words besides “mama” or “dada”",
+     "es": "Intenta decir tres palabras o más, además de mamá o papá"
+    },
+    {
+     "id": "18.follows_directions",
+     "area": "language",
+     "en": "Follows one-step directions without any gestures, like giving you the toy when you say, “Give it to me.”",
+     "es": "Sigue instrucciones de 1 paso sin hacerle gestos; por ejemplo, le entrega un juguete cuando le dice “dámelo”"
+    },
+    {
+     "id": "18.copies_chores",
+     "area": "cognitive",
+     "en": "Copies you doing chores, like sweeping with a broom",
+     "es": "Imita las tareas que hace usted, como barrer con la escoba"
+    },
+    {
+     "id": "18.plays_toys",
+     "area": "cognitive",
+     "en": "Plays with toys in a simple way, like pushing a toy car",
+     "es": "Juega con juguetes de manera sencilla; por ejemplo, empuja un carrito de juguete"
+    },
+    {
+     "id": "18.walks_without",
+     "area": "movement",
+     "en": "Walks without holding on to anyone or anything",
+     "es": "Camina sin agarrarse de alguien o a algo"
+    },
+    {
+     "id": "18.scribbles",
+     "area": "movement",
+     "en": "Scribbles",
+     "es": "Hace garabatos"
+    },
+    {
+     "id": "18.drinks_cup",
+     "area": "movement",
+     "en": "Drinks from a cup without a lid and may spill sometimes",
+     "es": "Bebe de una taza sin tapa y a veces puede derramar la bebida"
+    },
+    {
+     "id": "18.feeds_himself",
+     "area": "movement",
+     "en": "Feeds himself with his fingers",
+     "es": "Se alimenta usando los dedos"
+    },
+    {
+     "id": "18.tries_spoon",
+     "area": "movement",
+     "en": "Tries to use a spoon",
+     "es": "Intenta usar la cuchara"
+    },
+    {
+     "id": "18.climbs_couch",
+     "area": "movement",
+     "en": "Climbs on and off a couch or chair without help",
+     "es": "Se sube y baja de un sofá o silla sin ayuda"
+    }
+   ],
+   "tips": [
+    {
+     "id": "18.tip01",
+     "en": "Use positive words and give more attention to behaviors you want to see (\"wanted behaviors\"). For example, \"Look how nicely you put the toy away.\" Give less attention to those you don't want to see.",
+     "es": "Use palabras positivas y preste más atención a los comportamientos que desee ver (\"comportamientos deseados\"). Por ejemplo: \"mira lo bien que guardaste el juguete\". Preste menos atención a los que no quiera ver."
+    },
+    {
+     "id": "18.tip02",
+     "en": "Encourage \"pretend\" play. Give your child a spoon so she can pretend to feed her stuffed animal. Take turns pretending.",
+     "es": "Aliente los juegos de \"imaginación\". Dele a su hijo una cuchara para que juegue a darle de comer a su animal de peluche. Túrnense."
+    },
+    {
+     "id": "18.tip03",
+     "en": "Help your child learn about others' feelings and about positive ways to react. For example, when he sees a child who is sad, say \"He looks sad. Let's bring him a teddy.\"",
+     "es": "Ayude a su hijo a aprender sobre los sentimientos de los demás y las formas positivas de reaccionar. Por ejemplo, cuando él vea a un niño que está triste, diga \"se lo ve triste. Llevémosle un osito de peluche\"."
+    },
+    {
+     "id": "18.tip04",
+     "en": "Ask simple questions to help your child think about what's around her. For example, ask her, \"What is that?\"",
+     "es": "Haga preguntas sencillas para ayudar a su hijo a pensar en lo que lo rodea. Por ejemplo, pregúntele \"¿qué es eso?\""
+    },
+    {
+     "id": "18.tip05",
+     "en": "Let your child use a cup without a lid for drinking and practice eating with a spoon. Learning to eat and drink is messy but fun!",
+     "es": "Deje que su hijo use un vaso sin tapa para beber y que practique comer con una cuchara. Aprender a comer y beber puede ser un lío, ¡pero es divertido!"
+    },
+    {
+     "id": "18.tip06",
+     "en": "Give simple choices. Let your child choose between two things. For example, when dressing, ask him if he wants to wear the red or blue shirt.",
+     "es": "Ofrézcale opciones sencillas. Deje que el niño elija entre dos cosas. Por ejemplo, cuando lo vista, pregúntele si quiere ponerse la camisa roja o la azul."
+    },
+    {
+     "id": "18.tip07",
+     "en": "Have steady routines for sleeping and eating. For example, sit at the table with your child when she's eating meals and snacks. This helps set mealtime routines for your family.",
+     "es": "Establezca rutinas para dormir y comer. Por ejemplo, siéntese a la mesa con su niño cuando él esté comiendo sus comidas y sus meriendas. Esto ayuda a establecer rutinas para la hora de la comida de su familia."
+    },
+    {
+     "id": "18.tip08",
+     "en": "Limit screen time (TV, tablets, phones, etc.) to video calling with loved ones. Screen time is not recommended for children younger than 2 years of age. Children learn by talking, playing, and interacting with others. Limit your own screen time when you are with your child so you are able to respond to her words and actions.",
+     "es": "Limite el tiempo que pase frente a una pantalla (televisión, tableta, teléfono, etc.) a las videollamadas con los seres queridos. No se recomienda que los niños menores de 2 años pasen tiempo frente a una pantalla. Los niños aprenden hablando, jugando e interactuando con otras personas. Limite su propio tiempo frente a una pantalla cuando esté con su hijo para que pueda responder a lo que le diga o haga."
+    },
+    {
+     "id": "18.tip09",
+     "en": "Ask your child's doctor and/or teachers if your child is ready for toilet training. Most children are not successful at toilet training until 2 to 3 years old. If he is not ready, it can cause stress and setbacks, which can cause training to take longer.",
+     "es": "Pregúntele al médico o maestros de su hijo si está listo para aprender a usar el baño. La mayoría de los niños no aprenden a ir al baño hasta los 2 o 3 años. Si no está listo, puede causarle estrés y retrocesos, lo cual puede hacer que le lleve más tiempo lograrlo."
+    },
+    {
+     "id": "18.tip10",
+     "en": "Expect tantrums. They are normal at this age and should become shorter and happen less often as your child gets older. You can try distractions, but it's ok to ignore the tantrum. Give him some time to calm down and move on.",
+     "es": "Espere rabietas. Son normales a esta edad y deberían ser cada vez más cortas, y suceder con menos frecuencia a medida que su hijo vaya creciendo. Puede intentar distraerlo, pero está bien que ignore la rabieta. Dele un tiempo para que se calme y siga adelante."
+    },
+    {
+     "id": "18.tip11",
+     "en": "Talk with your child by facing her and getting down to her eye level when possible. This helps your child \"see\" what you're saying through your eyes and face, not just your words.",
+     "es": "Hable con su hijo mirándolo a la cara y agachándose para estar al nivel de sus ojos cuando sea posible. Esto ayuda a su hijo a \"ver\" lo que está diciendo a través de sus ojos y su rostro, no solo con sus palabras."
+    },
+    {
+     "id": "18.tip12",
+     "en": "Start to teach your child the names for body parts by pointing them out and saying things like \"Here's your nose, here's my nose,\" while pointing to her nose and your own.",
+     "es": "Empiece a enseñarle a su hijo los nombres de las partes del cuerpo, señalándolas y diciendo cosas como \"aquí está tu nariz, aquí está mi nariz\", mientras señala la nariz del niño y la suya."
+    },
+    {
+     "id": "18.tip13",
+     "en": "Try to respond to your child's behavior in a safe, and loving way. Stay consistent as much as possible.",
+     "es": "Trate de responder al comportamiento de su hijo de una manera segura y con amor. Sea constante tanto como sea posible."
+    },
+    {
+     "id": "18.tip14",
+     "en": "Teach your child more words by adding to the words she says. For example, if she says \"Dog,\" say \"Yes, that's a dog. Dogs say 'woof, woof.'\"",
+     "es": "Enséñele a su hijo más palabras añadiéndolas a las palabras que él diga. Por ejemplo, si dice \"perro\", diga: \"sí, ese es un perro. Los perros dicen guau, guau\"."
+    },
+    {
+     "id": "18.tip15",
+     "en": "Play with your child by rolling balls back and forth, pushing toy cars, and putting blocks or other items in and out of containers.",
+     "es": "Juegue con su hijo haciendo rodar una pelota ida y vuelta, empujando autitos de juguete, y metiendo y sacando bloques u otras cosas de un recipiente."
+    },
+    {
+     "id": "18.tip16",
+     "en": "Read books and talk about the pictures using simple words.",
+     "es": "Lea libros y hable acerca de las imágenes usando palabras sencillas."
+    },
+    {
+     "id": "18.tip17",
+     "en": "Play simple games where both of you have a part to play. Blow bubbles and let your child pop them. Say things as he pops them, such as \"Pop, pop.\"",
+     "es": "Juegue juegos sencillos en los que ambos tengan su propia parte al jugar. Juegue con burbujas y déjelo estallarlas. Mientras las haga estallar, diga cosas como \"pum, pum\"."
+    },
+    {
+     "id": "18.tip18",
+     "en": "Create a spot in your home for your child to go to when he's upset. Stay nearby so your child knows he is safe and can come to you for help calming as needed.",
+     "es": "Cree un lugar en su casa al que pueda ir su hijo cuando esté molesto. Quédese cerca para que el niño sepa que está seguro y que puede acudir a usted para que lo ayude a calmarse si es necesario."
+    },
+    {
+     "id": "18.tip19",
+     "en": "Give toys that your child can push or pull safely.",
+     "es": "Dele juguetes para que pueda empujar o tirar de ellos sin peligro."
+    },
+    {
+     "id": "18.tip20",
+     "en": "Give toys and things to your child that encourage \"pretend\" play, such as a doll and a baby blanket.",
+     "es": "Dele a su hijo juguetes y cosas que lo animen a jugar a juegos de \"imaginación\", como una muñeca y una manta de bebé."
+    }
+   ]
+  },
+  {
+   "months": 24,
+   "url": {
+    "en": "https://www.cdc.gov/act-early/milestones/2-years.html",
+    "es": "https://www.cdc.gov/act-early/es/milestones/2-years.html"
+   },
+   "milestones": [
+    {
+     "id": "24.notices_others",
+     "area": "social",
+     "en": "Notices when others are hurt or upset, like pausing or looking sad when someone is crying",
+     "es": "Se da cuenta cuando otra persona está lastimada o triste; por ejemplo, se detiene o pone cara triste cuando alguien está llorando"
+    },
+    {
+     "id": "24.looks_at_your_face",
+     "area": "social",
+     "en": "Looks at your face to see how to react in a new situation",
+     "es": "Lo mira a la cara para ver cómo reaccionar en una situación nueva"
+    },
+    {
+     "id": "24.points_things",
+     "area": "language",
+     "en": "Points to things in a book when you ask, like “Where is the bear?”",
+     "es": "Señala las cosas que aparecen en los libros cuando le pregunta; por ejemplo, “¿dónde está el osito?”"
+    },
+    {
+     "id": "24.says_words",
+     "area": "language",
+     "en": "Says at least two words together, like “More milk.”",
+     "es": "Dice al menos dos palabras juntas, como “más leche”"
+    },
+    {
+     "id": "24.points_body",
+     "area": "language",
+     "en": "Points to at least two body parts when you ask him to show you",
+     "es": "Señala al menos 2 partes del cuerpo cuando le pide que le muestre"
+    },
+    {
+     "id": "24.uses_gestures",
+     "area": "language",
+     "en": "Uses more gestures than just waving and pointing, like blowing a kiss or nodding yes",
+     "es": "Usa más gestos, además de solo saludar con la mano o señalar cosas, como soplar besos o decir que sí con la cabeza"
+    },
+    {
+     "id": "24.holds_something",
+     "area": "cognitive",
+     "en": "Holds something in one hand while using the other hand; for example, holding a container and taking the lid off",
+     "es": "Sostiene algo en una mano mientras usa la otra; por ejemplo, sostiene un recipiente mientras le quita la tapa"
+    },
+    {
+     "id": "24.tries_switches",
+     "area": "cognitive",
+     "en": "Tries to use switches, knobs, or buttons on a toy",
+     "es": "Intenta usar las manijas o botones de los juguetes"
+    },
+    {
+     "id": "24.plays_toys",
+     "area": "cognitive",
+     "en": "Plays with more than one toy at the same time, like putting toy food on a toy plate",
+     "es": "Juega con más de un juguete a la vez; por ejemplo, pone comida de juguete en un plato de juguete"
+    },
+    {
+     "id": "24.kicks_ball",
+     "area": "movement",
+     "en": "Kicks a ball",
+     "es": "Patea una pelota"
+    },
+    {
+     "id": "24.runs",
+     "area": "movement",
+     "en": "Runs",
+     "es": "Corre"
+    },
+    {
+     "id": "24.walks_climbs",
+     "area": "movement",
+     "en": "Walks (not climbs) up a few stairs with or without help",
+     "es": "Sube varios escalones caminando (sin gatear) con o sin ayuda"
+    },
+    {
+     "id": "24.eats_spoon",
+     "area": "movement",
+     "en": "Eats with a spoon",
+     "es": "Come con cuchara"
+    }
+   ],
+   "tips": [
+    {
+     "id": "24.tip01",
+     "en": "Help your child learn how words sound, even if he can't say them clearly yet. For example, if your child says, \"or nana,\" say \"You want more banana.\"",
+     "es": "Ayude a su hijo a aprender cómo suenan las palabras, aun si todavía no puede decirlas con claridad. Por ejemplo, si su hijo dice \"ma nana\", diga \"quieres más banana\"."
+    },
+    {
+     "id": "24.tip02",
+     "en": "Watch your child closely during playdates. Children this age play next to each other, but do not know how to share and solve problems. Show your child how to deal with conflicts by helping her share, take turns, and use words when possible.",
+     "es": "Observe a su hijo de cerca cuando juegue con otros niños. A esta edad, los niños juegan uno al lado del otro, pero no saben cómo compartir y resolver problemas. Muéstrele a su hijo cómo hacer frente a los conflictos ayudándolo a compartir, turnarse y usar palabras cuando sea posible."
+    },
+    {
+     "id": "24.tip03",
+     "en": "Have your child help you get ready for mealtime, by letting him carry things to the table, such as plastic cups or napkins. Thank your child for helping.",
+     "es": "Haga que su hijo lo ayude a prepararse para la hora de comer, dejándole llevar cosas a la mesa, como vasos de plástico o servilletas. Agradézcale al niño por ayudarlo."
+    },
+    {
+     "id": "24.tip04",
+     "en": "Give your child balls to kick, roll, and throw.",
+     "es": "Dele a su hijo pelotas para que las patee, arroje o haga rodar."
+    },
+    {
+     "id": "24.tip05",
+     "en": "Give toys that teach your child how to make things work and how to solve problems. For example, give her toys where she can push a button and something happens.",
+     "es": "Dele juguetes que le enseñen a su hijo cómo hacer que las cosas funcionen y cómo resolver problemas. Por ejemplo, dele juguetes donde pueda presionar un botón y suceda algo."
+    },
+    {
+     "id": "24.tip06",
+     "en": "Let your child play dress up with grown-up clothes, such as shoes, hats, and shirts. This helps him begin to pretend play.",
+     "es": "Deje que su hijo juegue a disfrazarse con ropa de adulto, como zapatos, sombreros y camisas. Esto lo ayudará a comenzar a jugar con su imaginación."
+    },
+    {
+     "id": "24.tip07",
+     "en": "Allow your child to eat as much or as little as she wants at each meal. Toddlers don't always eat the same amount or type of food each day. Your job is to offer her healthy foods and it's your child's job to decide if and how much she needs to eat.",
+     "es": "Permita que su hijo coma la cantidad que quiera en cada comida. Los niños pequeños no siempre comen la misma cantidad o el mismo tipo de alimento todos los días. Usted debe encargarse de ofrecerle alimentos saludables y su hijo debe decidir si necesita comer y cuánto."
+    },
+    {
+     "id": "24.tip08",
+     "en": "Have steady routines for sleeping and feeding. Create a calm, quiet bedtime for your child. Put on his pajamas, brush his teeth, and read 1 or 2 books to him. Children this age need 11 to 14 hours of sleep a day (including naps). Consistent sleep times make it easier.",
+     "es": "Establezca rutinas para dormir y alimentar al niño. Cree un ambiente tranquilo y silencioso a la hora de dormir del niño. Póngale su pijama, lávele los dientes y léale 1 o 2 libros. A esta edad, los niños necesitan de 11 a 14 horas de sueño por día (incluidas las siestas). Mantener los horarios constantes hace que sea más fácil."
+    },
+    {
+     "id": "24.tip09",
+     "en": "Ask your child's doctor and/or teachers about toilet training to know if your child is ready to start. Most children are not able to toilet train until 2 to 3 years old. Starting too early can cause stress and setbacks, which can cause training to take longer.",
+     "es": "Pregúntele al médico o a los maestros de su hijo sobre aprender a usar el baño para saber si el niño está listo para comenzar. La mayoría de los niños no son capaces de aprender a ir al baño hasta los 2 o 3 años. Comenzar demasiado pronto puede causarle estrés y retrocesos, lo cual puede hacer que le lleve más tiempo lograrlo."
+    },
+    {
+     "id": "24.tip10",
+     "en": "Use positive words when your child is being a good helper. Let him help with simple chores, such as putting toys or laundry in a basket.",
+     "es": "Use palabras positivas cuando su hijo sea un buen ayudante. Déjelo ayudar con las tareas sencillas, como guardar los juguetes o poner la ropa sucia en el canasto."
+    },
+    {
+     "id": "24.tip11",
+     "en": "Play with your child outside, by playing \"ready, set, go.\" For example, pull your child back in a swing. Say \"Ready, set....\", then wait and say \"Go\" when you push the swing.",
+     "es": "Juegue con su hijo al aire libre y diga \"en sus marcas, listo, ya\". Por ejemplo, lleve a su hijo hacia atrás en el columpio. Diga \"en sus marcas, listos...\", luego espere y diga \"ya\", cuando empuje el columpio."
+    },
+    {
+     "id": "24.tip12",
+     "en": "Let your child create simple art projects with you. Give your child crayons or put some finger paint on paper and let her explore by spreading it around and making dots. Hang it on the wall or refrigerator so your child can see it.",
+     "es": "Deje que su hijo cree proyectos de arte sencillos con usted. Dele crayones o ponga en un papel un poco de pintura para pintar con los dedos y déjelo explorar extendiendo la pintura por el papel y haciendo puntos. Cuélguelo en la pared o en el refrigerador para que su hijo pueda verlo."
+    },
+    {
+     "id": "24.tip13",
+     "en": "Use positive words and give more attention to behaviors you want to see (\"wanted behaviors\"), than to those you don't want to see. For example, say \"Look how well you're eating with your spoon.\"",
+     "es": "Use palabras positivas y preste más atención a los comportamientos que desee ver (\"comportamientos deseados\") que a los que no desee ver. Por ejemplo, diga \"mira lo bien que comes con la cuchara\"."
+    },
+    {
+     "id": "24.tip14",
+     "en": "Let your child play with sand toys or plastic containers, spoons, or a funnel in the tub or in a sandbox.",
+     "es": "Deje que su hijo juegue en la bañera o en un arenero con juguetes para la arena o recipientes, cucharas o un embudo de plástico."
+    },
+    {
+     "id": "24.tip15",
+     "en": "Help your child do simple puzzles with shapes, colors, or animals. Name each piece when your child puts it in place.",
+     "es": "Ayude a su hijo a armar rompecabezas sencillos que tengan formas, colores o animales. Nombre cada pieza cuando su hijo la coloque en su lugar."
+    },
+    {
+     "id": "24.tip16",
+     "en": "Encourage your child's curiosity and help her learn and explore new things. Take her to the park, take walks, or go on a bus ride.",
+     "es": "Fomente la curiosidad de su hijo y ayúdelo a aprender y a explorar cosas nuevas. Llévelo al parque, salga a caminar o dé un paseo en autobús."
+    },
+    {
+     "id": "24.tip17",
+     "en": "Sing songs, such as \"Head, Shoulders, Knees, and Toes,\" to teach names of body parts. After singing it a few times, see if your child sings some of the words when you touch a body part and wait.",
+     "es": "Cante canciones como \"Cabeza, hombros, rodillas y pies\" para enseñar los nombres de las partes del cuerpo. Después de cantarla varias veces, vea si el niño canta algunas de las palabras cuando usted se toque una parte del cuerpo y espere."
+    },
+    {
+     "id": "24.tip18",
+     "en": "Limit screen time (TV, tablets, phones, etc.) to no more than 1 hour a day of a children's program with an adult present. Children learn by talking, playing, and interacting with others.",
+     "es": "Limite el tiempo frente a una pantalla (televisión, tabletas, teléfonos, etc.) a no más de 1 hora al día para ver un programa para niños con un adulto presente. Los niños aprenden hablando, jugando e interactuando con otras personas."
+    },
+    {
+     "id": "24.tip19",
+     "en": "Encourage your child to play with blocks. Take turns building towers and knocking them down.",
+     "es": "Anime a su hijo a que juegue con bloques. Tome turnos con él para construir torres y derrumbarlas."
+    },
+    {
+     "id": "24.tip20",
+     "en": "Ask your child to help you open the drawer when you put away clothes or open the door when you go outside.",
+     "es": "Pídale a su hijo que lo ayude a abrir el cajón cuando guarde la ropa o que le abra la puerta cuando salga."
+    }
+   ]
+  }
+ ]
+}

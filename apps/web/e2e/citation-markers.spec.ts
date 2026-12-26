@@ -1,8 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page, type Route } from "@playwright/test";
-import { mkdirSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
 
 import es from "../messages/es.json";
 import { ask } from "./utils/ask";
@@ -23,9 +20,6 @@ test.beforeEach(async ({ page }) => forceKeylessDemo(page));
 
 test.use({ viewport: { width: 390, height: 844 } });
 
-const SHOTS = join(homedir(), "dev/adelia-design/shots/citations");
-mkdirSync(SHOTS, { recursive: true });
-const PHASE = process.env.SHOTS_PHASE ?? "after";
 const disclaimer = "AdelIA no sustituye a tu pediatra. Verifica con tu médico antes de tomar decisiones clínicas.";
 
 const ev = (n: number, title: string, org: string) => ({
@@ -65,8 +59,9 @@ async function askDemo(page: Page) {
   await expect(page.getByTestId("demo-answer")).toBeVisible();
 }
 
+// With the run's other results, not in a folder of whoever runs the suite.
 async function shot(page: Page, name: string) {
-  await page.screenshot({ path: join(SHOTS, `${PHASE}-${name}.png`), style: "nextjs-portal { display: none !important; }" });
+  await page.screenshot({ path: test.info().outputPath(`${name}.png`), style: "nextjs-portal { display: none !important; }" });
 }
 
 // What the eye sees in a cite: its CSS-drawn number (the model's marker stays

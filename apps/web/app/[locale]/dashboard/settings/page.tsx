@@ -43,6 +43,11 @@ export default async function SettingsPage({
   ]);
 
   return (
-    <AccountSettingsView email={session.user?.email ?? ""} billing={billing} isAdmin={isAdmin} />
+    <AccountSettingsView
+      email={session.user?.email ?? ""}
+      accountId={(session.user as { id?: string } | undefined)?.id ?? null}
+      billing={billing}
+      isAdmin={isAdmin}
+    />
   );
 }

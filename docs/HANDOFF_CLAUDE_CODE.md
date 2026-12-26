@@ -3,6 +3,75 @@
 Estado al 2 de noviembre de 2026, escrito por Hermes al pasar el trabajo a Claude Code.
 Leer entero antes de tocar nada. El diseño del agente está en `docs/specs/AGENT_GRAPH.md`.
 
+## 0. AdelIA simple (añadido el 15 de diciembre de 2026)
+
+Desde el 21 de noviembre el producto se ordena por `docs/specs/ADELIA_SIMPLE.md`: guardar todo lo
+del bebé desde que nace, verlo en Historial y preguntar, con la respuesta primero de lo suyo. Lo
+que sigue en este documento es anterior y vale como contexto (corpus, golden, herramientas).
+
+Dónde está el trabajo. Las PR #83 a #86 (`claude/simple-core`, `claude/safe-vault`,
+`claude/from-birth`, `claude/historial`) siguen abiertas. Encima de #86 está la rama
+`night/cc-fable`, local y sin subir, con cinco grupos pensados como cinco PR, un sexto que corrige
+los anteriores y se fusiona con ellos, y un séptimo con lo que Santiago decidió el 15 de diciembre:
+
+| Grupo | Termina en | Qué es |
+|---|---|---|
+| Revisión de #83 a #86 | `b35f25c` | Arreglos: hermanos que no comparten bóveda, `observed_at` nunca del modelo, percentil a la edad exacta, audio de consulta, copias |
+| 2. Desde el nacimiento | `529072e` | Datos al nacer en el alta, talla y perímetro como tipos, edad corregida, migración `0030_birth_and_growth` |
+| 3. Un campo para todo | `d52b4dd` | Clip y micro con Voxtral en el campo del panel (`POST /agent/dictation`) |
+| 4. Quitar antes de añadir | `77db540` | Menú de tres: Guardar, Historial, Preguntar (`/dashboard/preguntar`) |
+| 5. Demo | `71a7bea` (código hasta `ab31860`) | Lucía con una semana de anotaciones; `/demo/ask` contesta de ellas por código |
+| 6. Revisión de la noche | `3ad29b0` (código hasta `f176f62`) | Correcciones de una revisión independiente de los grupos 1 a 5: se fusiona con la pila, no después |
+| 7. Las 39 preguntas | la cabeza de la rama (código hasta `4583815`) | Lo decidido por Santiago, un commit por asunto; migración `0031_old_consultation_audio`. **Al desplegar se borrará el audio de las consultas antiguas que no tenían fecha**: a las 48 horas las transcritas, a los 7 días las demás |
+
+Qué leer antes de tocar esa parte:
+
+- `agent/diary.py` cuenta lo anotado. Ningún modelo suma: `read_notes` lee de la base y
+  `read_given` de una lista en memoria (la demo), y un test obliga a que den lo mismo.
+- Una pregunta sobre lo anotado la deciden las reglas (`agent/route.asks_about_notes`) y la
+  contesta el nodo `track` sin modelo. Las tres superficies siguen pasando por el mismo grafo y
+  las banderas rojas van antes.
+- La semana de Lucía es una constante (`demo/fixture.demo_notes`). La invitada la recibe como
+  filas suyas (`services/guest.py`); `/demo/ask` la lee de la constante. No va en el expediente
+  que lee el prompt de la demo.
+- El percentil es el de la OMS (`agent/pediatrics.growth_percentile`, L, M y S por día en
+  `agent/data/who_growth_lms.json`). No volver a interpolar entre las líneas impresas.
+- Un hijo que no se resuelve es `ProfileNotFound` (`enrichment/profile_service.child_of`), nunca
+  `None`: `None` es «toda la cuenta» para quien lee.
+- Hay un solo micro con cuenta (`hooks/use-voxtral-dictation.ts`). El servidor mide la duración
+  (`services/audio_length.py`) y lleva los segundos del día en memoria.
+- Ese contador, como los de `ratelimit.py`, supone un solo proceso de la API. Con un segundo
+  `worker` cada uno llevaría su cuenta: hay un test que lo impide.
+- La primera pantalla de la landing dice «IA» y «no sustituye a tu pediatra» en los tres idiomas: es
+  el aviso del art. 50 del Reglamento europeo de IA. Si algo no cabe, se recorta lo demás.
+- El menú y las puertas de «Más»: `components/mobile-bottom-nav.tsx`,
+  `components/dashboard-section-nav.tsx`, `components/agent/panel-more.tsx`. Las páginas apagadas
+  siguen existiendo.
+- «Hoy» en Guardar es una línea (`TodayLine`) y su detalle la página `/dashboard/hoy`. `GET /today`
+  da las dos cosas (`line`, `items`) y cuenta las dosis: la web no cuenta nada.
+- Lo que se suma o se dibuja en una curva filtra con `Scope.where_counted`, no con `Scope.where`:
+  una anotación sin niño solo cuenta con un hijo único.
+- Una conversación es del niño de su primer turno (`services/agent_thread.py`). La API no da al
+  modelo lo hablado de otro niño aunque el navegador se lo mande.
+- El borrador de una grabación va por cuenta (`lib/consulta-draft.ts`) y una subida tardía manda
+  `recorded_at`, que el servidor comprueba (`routers/documents.recording_start`).
+- Un cuerpo grande se corta mientras llega (`body_limit.capped_route`), no después de leerlo.
+- Antes de quitar una cadena de `messages/`, buscar la clave en todo `apps/web`: tsc no ve las que
+  faltan, y el botón «Grabar» enseñó el nombre de la suya hasta que cayó una e2e.
+- Las medidas a 390 px salen de `apps/web/scripts/redesign/simple.shots.ts` (`SHOTS_PHASE` y
+  `SHOTS_OUT`), no de mirar la pantalla.
+
+Para pasar las e2e en local sin tocar la base compartida: una base propia migrada a `head`, la API
+en un puerto propio con `ADMIN_EMAILS=e2e-analytics-admin@adelia.test` (lo pone CI; sin él fallan
+`analytics-consent` y `poc-journey`) y las claves de modelo vacías, y la web con `next build` y
+`next start` apuntando a esa API y con las variables `POSTGRES_*` (el adaptador de Auth.js las
+necesita). Tras un `next build` hay que reiniciar `next start`.
+
+Sin hacer, y no es de código: fusionar los siete grupos en orden (el sexto, con la pila), aplicar
+`0030` y `0031` al desplegar, instalar la copia diaria en el servidor (`docs/BACKUPS.md`), confirmar
+las filas nuevas de la DPIA, y mirar en la consola de Mistral la retención cero y el interruptor de
+entrenamiento. Si la regla de fiebre debe mirar la edad corregida es pregunta para un pediatra.
+
 ## 1. Cómo queremos AdelIA (visión de producto)
 
 - La usuaria es una madre con el bebé llorando y sin tiempo para leer ni escribir. Primera

@@ -96,6 +96,9 @@ export interface Profile {
   relationship: Relationship;
   date_of_birth?: string | null;
   sex?: string | null;
+  /** Week of the pregnancy she was born in (22 to 44). Under 37, her growth
+   *  is read at the corrected age until she is two. */
+  gestational_weeks?: number | null;
   is_default: boolean;
   created_at: string;
 }
@@ -106,6 +109,11 @@ export interface ProfileCreateRequest {
   date_of_birth?: string | null;
   sex?: string | null;
   is_default?: boolean;
+  /** Measured the day she was born; saved as notes dated on her birthday. */
+  birth_weight_g?: number;
+  birth_length_cm?: number;
+  birth_head_cm?: number;
+  gestational_weeks?: number;
 }
 
 export interface CoverageStats {

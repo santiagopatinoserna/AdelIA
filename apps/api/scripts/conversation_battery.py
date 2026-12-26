@@ -559,6 +559,9 @@ class _MemoryStore:
     async def save(self, draft) -> None:
         self.saved.append(draft)
 
+    async def on_birth_day(self, born):
+        return [d for d in self.saved if d.observed_at.date() == born]
+
     async def previous(self, kind: str, before):
         same = [d for d in self.saved if d.kind == kind and d.observed_at <= before]
         return same[-1] if same else None

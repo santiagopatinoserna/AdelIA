@@ -24,9 +24,14 @@ export default async function GrabarConsultaPage({
   const session = await auth();
   if (!session) redirect(`/${locale}/signin`);
 
+  // The account, for the device draft: a visit kept on a shared phone is
+  // offered back to the account that recorded it and to no other
+  // (lib/consulta-draft DraftMeta.accountId).
+  const accountId = (session.user as { id?: string } | undefined)?.id ?? null;
+
   return (
     <main className="mx-auto max-w-lg px-4 py-6 sm:px-6 sm:py-10">
-      <ConsultaRecorder />
+      <ConsultaRecorder accountId={accountId} />
     </main>
   );
 }

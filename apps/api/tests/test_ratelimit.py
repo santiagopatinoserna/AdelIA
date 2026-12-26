@@ -128,18 +128,37 @@ def test_a_malformed_cf_connecting_ip_falls_back_to_the_peer(monkeypatch):
     assert ratelimit.client_ip(_request({"CF-Connecting-IP": "not-an-ip"})) == PEER
 
 
+DOCKERFILE = Path(__file__).parents[1] / "Dockerfile"
+
+
+def _production_uvicorn_flags() -> dict:
+    """The flags of the Dockerfile's CMD, parsed by uvicorn itself."""
+    from uvicorn.main import main as uvicorn_cli
+
+    cmd = next(line for line in DOCKERFILE.read_text().splitlines()
+               if line.startswith("CMD ") and "uvicorn adelia.main:app" in line)
+    args = shlex.split(cmd.split("uvicorn adelia.main:app", 1)[1].split('"]', 1)[0])
+    return uvicorn_cli.make_context("uvicorn", ["adelia.main:app", *args]).params
+
+
+def test_the_api_runs_as_one_process():
+    """Every budget of this module lives in one process's memory, and since
+    2026-12-15 so does the day of dictation (`agent.DICTATION_DAY_SECONDS`,
+    question 44): decided because there is one process. With `--workers 2` each
+    would hand out its own half hour, and nothing would say so. Whoever adds a
+    second one moves these counters somewhere both can see first."""
+    assert _production_uvicorn_flags()["workers"] in (None, 1)
+    assert "WEB_CONCURRENCY" not in DOCKERFILE.read_text(), "uvicorn reads its workers there too"
+
+
 def _production_uvicorn_app(monkeypatch):
     """The API as the Dockerfile serves it: main.app behind whatever proxy-header
-    handling the CMD's uvicorn flags switch on, parsed by uvicorn itself."""
+    handling the CMD's uvicorn flags switch on."""
     import uvicorn
-    from uvicorn.main import main as uvicorn_cli
 
     from adelia.main import app
 
-    cmd = next(line for line in (Path(__file__).parents[1] / "Dockerfile").read_text().splitlines()
-               if line.startswith("CMD ") and "uvicorn adelia.main:app" in line)
-    args = shlex.split(cmd.split("uvicorn adelia.main:app", 1)[1].split('"]', 1)[0])
-    params = uvicorn_cli.make_context("uvicorn", ["adelia.main:app", *args]).params
+    params = _production_uvicorn_flags()
     monkeypatch.delenv("FORWARDED_ALLOW_IPS", raising=False)
     config = uvicorn.Config(app, proxy_headers=params["proxy_headers"],
                             forwarded_allow_ips=params["forwarded_allow_ips"],

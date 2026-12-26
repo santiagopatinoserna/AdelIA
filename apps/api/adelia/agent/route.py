@@ -21,6 +21,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, ValidationError
 
+from adelia.agent.record import dated_reading, growth_reading
 from adelia.clinical.red_flags import age_months_in, normalize, temperature_in
 from adelia.config import settings
 from adelia.enrichment.profile_service import ProfileFacts
@@ -156,6 +157,103 @@ _OWN_DATA = re.compile(
     r"dernier (?:bilan|compte rendu|rapport)|dernieres? analyses?|analyses? de sang|"
     r"dossier medical|son dossier)\b"
 )
+
+# What she already noted, asked back (owner's direction, 2026-11-21: any question
+# is looked up in what she saved, trends included). Before this every one of
+# these went to the classifier, and «¿cuándo le di la última dosis de apiretal?»
+# went to the guidelines by rule: her answer is in her notes, not in a source.
+# Past or progressive verbs about the child, "the last one", "how is it going".
+# A rule of thumb («cuánto debe comer», «es normal», a baby in general) is
+# `_NORMATIVE` and keeps its sourced answer; a worry keeps the plan.
+# «my baby» and «mon bébé» since 2026-12-15: the questions the Preguntar screen
+# offers cannot say «she» or «il» of a child whose sex the catalog does not
+# know, and «How much has my baby eaten this week?» went to the classifier,
+# which without a key is the short answer from the sources, not her notes.
+#
+# Her length has names that mean other things too (review of 2026-12-15): «¿cuánto
+# mide el bulto?» and «how long is she sleeping at night?» were answered with her
+# centimetres. After the verb, an article names the thing measured unless it is
+# the child herself or a day; and «how long is she» is her length only when the
+# question ends there.
+NOT_A_THING = (
+    r"(?! (?:el|la|los|las|un|una|su|sus|ese|esa|este|esta|the|her|his) "
+    r"(?!bebe|beba|nino|nina|peque|hij|mayor|gemel|semana|mes\b|ano\b|dia\b|manana|tarde|"
+    r"noche|lunes|martes|miercoles|jueves|viernes|sabado|domingo|ultim|primer|otr[oa]\b))"
+)
+HOW_LONG_IS_SHE = (
+    r"\bhow long is (?:she|he)\b(?=(?: now| today| these days)? ?(?:[?.!,;]|$))"
+)
+_NOTES_ASK = re.compile(
+    r"\bcuant[oa]s? (?:\w+ ){0,4}?(?:ha|han|he|hemos|has|lleva|llevamos|llevo|hizo|tuvo|"
+    r"tomo|comio|durmio|bebio|mamo)\b|"
+    r"\bcuanto (?:pesa|pesaba)\b|"
+    r"\bcuanto (?:mide|media(?! hora))\b" + NOT_A_THING + r"|"
+    r"\bcuando (?:fue|ha sido|era) (?:la |el |su )?ultim[oa]\b|"
+    r"\bcuando le (?:di|dimos|dio|he dado|hemos dado|ha dado|puse|pusimos)\b|"
+    r"\bcuando (?:tomo|comio|durmio|hizo|tuvo|mamo|bebio)\b|"
+    r"\ba que hora (?:le (?:di|dimos|dio|he dado)|tomo|comio|mamo|hizo|tuvo|(?:se )?durmio)\b|"
+    r"\b(?:la|el|su|sus) ultim[oa]s? (?:tomas?|biberon\w*|fiebres?|temperaturas?|cacas?|"
+    r"deposicion\w*|dosis|panal\w*|siestas?|medicin\w*|medicamento\w*|apiretal|dalsy|pesos?|"
+    r"talla|perimetro craneal|perimetro cefalico)\b|"
+    r"\bcomo (?:va|van|ha ido|han ido|evoluciona|ha evolucionado) (?:su |sus |el |la |los |las )?"
+    r"(?:peso|fiebre|temperatura|sueno|tomas|alimentacion|cacas|deposiciones|panales|siestas|"
+    r"talla|altura|crecimiento|perimetro craneal|perimetro cefalico)\b|"
+    r"\bevolucion (?:de |del |de la |de su |de sus )?(?:peso|fiebre|temperatura|sueno|tomas|"
+    r"talla|crecimiento|perimetro craneal)\b|"
+    r"\b(?:que|lo que) (?:he|hemos|has) (?:anotado|apuntado|registrado|guardado)\b|"
+    r"\bmis (?:notas|anotaciones|apuntes|registros)\b|"
+    r"\bresumen (?:de |del )?(?:hoy|ayer|dia|la semana|esta semana|sus tomas|su sueno)\b|"
+    r"\bhow (?:much|many) (?:\w+ ){0,2}?(?:has|have|did) (?:she|he|(?:the |my )?baby|it|i|we)\b|"
+    r"\bhow (?:much|many) (?:\w+ )?(?:today|yesterday|this week)\b|"
+    r"\bwhen (?:was|did) (?:\w+ ){0,2}?last\b|"
+    r"\bwhen did (?:i|we) (?:\w+ )?give\b|"
+    r"\b(?:her|his) last (?:feed|bottle|fever|temperature|dose|poo|poop|nappy|diaper|nap|weight)\b|"
+    r"\bhow is (?:her|his|(?:my|the) baby's) (?:weight|sleep|fever|temperature|feeding|growth|"
+    r"length|height|head circumference)\b|"
+    r"\bhow tall is (?:she|he)\b|" + HOW_LONG_IS_SHE + r"|"
+    r"\bwhat (?:have|did) (?:i|we) (?:noted?|logged|log|recorded|record|saved)\b|"
+    r"\bhow much does (?:she|he) weigh\b|"
+    r"\bcombien (?:de \w+ )?(?:(?:mon|le) bebe )?(?:a-t-(?:il|elle)|il a|elle a|j'ai|on a|"
+    r"lui ai)\b|"
+    r"\bcombien (?:de \w+ )?(?:aujourd'hui|hier|cette semaine)\b|"
+    r"\bquand (?:est-ce qu')?(?:a-t-(?:il|elle)|il a|elle a|j'ai|je lui ai)\b|"
+    r"\b(?:son|sa) derni(?:er|ere) (?:biberon|tetee|repas|fievre|temperature|dose|selle|couche|"
+    r"sieste|poids)\b|"
+    r"\bcomment (?:evolue|va) (?:son|sa|ses) (?:poids|fievre|temperature|sommeil|alimentation|"
+    r"taille|croissance|perimetre (?:cranien|cephalique))\b|"
+    r"\bce que j'ai note\b|"
+    r"\bcombien (?:pese-t-(?:il|elle)|il pese|elle pese|mesure-t-(?:il|elle)|il mesure|"
+    r"elle mesure)\b"
+)
+_NORMATIVE = re.compile(
+    r"\b(?:debe|deberia|deben|tiene que|tienen que|suele|suelen|necesita|normal|normales|"
+    r"should|supposed to|doit|devrait|faut-il|normale)\b|"
+    r"\b(?:un|una|los|las) (?:bebes?|ninos?|ninas?|lactantes?|recien nacidos?)\b|"
+    r"\b(?:a|most) (?:baby|newborn|infant|toddler)\b|\bbabies\b|"
+    r"\b(?:un|les) (?:bebes?|nourrissons?|enfants?)\b"
+)
+# «¿Cuántas tomas lleva esta semana?» names a window of her calendar, not how long
+# something has lasted: `_WORRY` reads «lleva <dos palabras> semana» as the latter.
+_CALENDAR_SPAN = re.compile(
+    r"\b(?:esta|la|this|cette) (?:semana|week|semaine)\b|\b(?:este|el|this|ce) (?:mes|month|mois)\b"
+)
+
+
+def asks_about_notes(n: str) -> bool:
+    """«¿Cuántas tomas lleva hoy?»: a question about what she noted.
+
+    `n` is `read_shorthand(normalize(message))`. agent/diary reads the same
+    test to answer it in code, so the route and the answer never disagree.
+    """
+    if not _NOTES_ASK.search(n) or _NORMATIVE.search(n):
+        return False
+    return not _WORRY.search(_CALENDAR_SPAN.sub(" ", n))
+
+
+def names_her_reports(n: str) -> bool:
+    """Her reports, results, check-ups or the record (`_OWN_DATA`): documents to search."""
+    return bool(_OWN_DATA.search(n))
+
 
 # What only the tools do (build step 5): briefings and profile fixes (write
 # tools, behind a confirmation card), clinical trials and drug interactions
@@ -352,7 +450,8 @@ def route_by_rules(
       track   what only the tools do: briefings, profile fixes, trials,
               interactions (needs an account, otherwise a question);
       record  a measurement reported in the past tense, nothing asked, no worry;
-      track   the child's own data (needs an account, otherwise a question);
+      track   the child's own data, or what she noted asked back (needs an
+              account, otherwise a question);
       clarify the age changes the answer and nobody knows it, or she reports
               a fever without the thermometer reading (age first: one
               question per turn);
@@ -374,7 +473,8 @@ def route_by_rules(
 
     worried = bool(_WORRY.search(n))
     if (
-        ((_PAST_REPORT.search(n) and _MEASUREMENT.search(n)) or _PRESENT_MEASURE.search(n))
+        ((_PAST_REPORT.search(n) and _MEASUREMENT.search(n)) or _PRESENT_MEASURE.search(n)
+         or dated_reading(message) or growth_reading(message))
         and not _asks_something(n)
         and not worried
     ):
@@ -382,7 +482,7 @@ def route_by_rules(
             return RouteDecision(intent="record", confidence=0.9, via="rule")
         return RouteDecision(intent="plan", confidence=0.8, via="rule")
 
-    if _OWN_DATA.search(n):
+    if _OWN_DATA.search(n) or asks_about_notes(n):
         if has_account:
             return RouteDecision(intent="track", confidence=0.9, via="rule")
         return RouteDecision(intent="question", confidence=0.8, via="rule")
@@ -472,8 +572,9 @@ Intents:
   ("is it normal that...", "at what age...", "when...", "what is...").
 - "record": the parent reports something that happened (a temperature, a feed, sleep,
   a nappy) to leave it noted. Only possible when the parent has an account.
-- "track": the parent asks about THEIR OWN child's data: percentiles, vaccines due,
-  reports, lab results, the record. Only possible when the parent has an account.
+- "track": the parent asks about THEIR OWN child's data: what they already noted (feeds,
+  sleep, temperatures, nappies, weight, medicines given) and how it is going, percentiles,
+  vaccines due, reports, lab results, the record. Only possible when the parent has an account.
 - "clarify": an essential fact is missing and the answer depends on it (no age and the
   topic is fever, feeding amounts or sleep; "something is wrong" with no symptom).
   Put the missing fact in "missing" ("age", "symptom", "temperature", "duration").

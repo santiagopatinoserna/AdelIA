@@ -487,3 +487,174 @@ async def test_erasing_the_account_deletes_audio_now_not_in_seven_days(client, m
     await sweep_blob_tombstones()
     assert s3_key in deleted
     assert (await _tombstone(s3_key)) is None
+
+
+# --- the date only ever moves closer, and a legacy recording gets one ---------
+#
+# Review of 2026-12-14 (PR #84). Two holes in "the audio is a means to a
+# transcript, never an archive":
+#
+# - `schedule_audio_deletion` wrote now + grace whatever the row already said,
+#   while its docstring promised "only ever brings the date forward". A failed
+#   consultation retried on day 6 moved its deletion from day 7 to day 13, and
+#   the page PR #84 added then showed the new date and invited the next retry:
+#   the DPIA's 7 days had no end.
+# - a consultation recorded before the tombstone was written at upload (audit
+#   1.9) has no row at all, and the end of the pipeline only moved an existing
+#   one: reprocessed, its audio still had no deletion date.
+
+
+pg_only = pytest.mark.skipif(not PG_AVAILABLE, reason="needs Postgres")
+
+
+def _pipeline_fakes(monkeypatch, *, transcript: str | None, blob: bool = True):
+    """The pipeline's network edges, faked. `transcript` None: transcription fails
+    for good (a RuntimeError is not retried). `blob` False: storage lost the file."""
+    from botocore.exceptions import ClientError
+
+    from adelia.routers import documents as docs_mod
+
+    class _FakeBody:
+        def read(self) -> bytes:
+            return b"fake-consulta-audio-bytes"
+
+    async def fake_get_object(key: str):
+        if not blob:
+            raise ClientError({"Error": {"Code": "NoSuchKey"}}, "GetObject")
+        return _FakeBody()
+
+    async def fake_transcribe(body, mime_type, diarize=False):
+        if transcript is None:
+            raise RuntimeError("transcription provider not configured")
+        return transcript
+
+    async def fake_summarize(text, **kwargs):
+        return ""
+
+    async def fake_extract(text: str):
+        return []
+
+    async def fake_embed(texts: list[str]):
+        return [[0.0] * 1024 for _ in texts]
+
+    monkeypatch.setattr(docs_mod, "RETRY_DELAYS", ())
+    monkeypatch.setattr(documents_storage, "get_object", fake_get_object)
+    monkeypatch.setattr(docs_mod, "transcribe_audio", fake_transcribe)
+    monkeypatch.setattr(docs_mod, "summarize_consultation", fake_summarize)
+    monkeypatch.setattr(docs_mod, "extract_entities", fake_extract)
+    monkeypatch.setattr(docs_mod, "embed_texts", fake_embed)
+
+
+async def _set_tombstone(s3_key: str, when: datetime) -> None:
+    from adelia.db import AsyncSessionLocal
+
+    async with AsyncSessionLocal() as session:
+        await session.merge(BlobTombstone(s3_key=s3_key, not_before=when))
+        await session.commit()
+
+
+@pg_only
+@pytest.mark.asyncio
+@pytest.mark.parametrize("transcript, left", [
+    (None, timedelta(days=1)),        # failed on day 0, retried on day 6, fails again
+    ("hola, otra vez", timedelta(hours=1)),  # transcribed at +47 h, reprocessed
+])
+async def test_a_retry_never_pushes_the_deletion_date_back(client, monkeypatch, transcript, left):
+    doc_id, s3_key = await _upload_consulta(client, monkeypatch)
+    due = datetime.now(timezone.utc) + left
+    await _set_tombstone(s3_key, due)
+    _pipeline_fakes(monkeypatch, transcript=transcript)
+
+    await _process_document_inner(uuid.UUID(doc_id), "audio/webm", True)
+
+    row = await _tombstone(s3_key)
+    assert abs(row.not_before - due) < timedelta(seconds=1)
+
+
+@pg_only
+@pytest.mark.asyncio
+async def test_the_schedule_never_moves_later_and_never_resurrects_an_erasure():
+    """At the function: the same rule for every caller, in one statement."""
+    from adelia.db import AsyncSessionLocal
+    from adelia.routers.documents import schedule_audio_deletion
+
+    key = f"users/{uuid.uuid4()}/{uuid.uuid4()}-consulta.webm"
+    erased = f"users/{uuid.uuid4()}/{uuid.uuid4()}-consulta.webm"
+    async with AsyncSessionLocal() as session:
+        await schedule_audio_deletion(session, key, timedelta(hours=48))
+        session.add(BlobTombstone(s3_key=erased, not_before=None))
+        await session.commit()
+    first = (await _tombstone(key)).not_before
+
+    async with AsyncSessionLocal() as session:
+        await schedule_audio_deletion(session, key, timedelta(days=7))   # later: ignored
+        await schedule_audio_deletion(session, erased, timedelta(days=7))  # erase now stays
+        await session.commit()
+    assert (await _tombstone(key)).not_before == first
+    assert (await _tombstone(erased)).not_before is None
+
+    async with AsyncSessionLocal() as session:
+        await schedule_audio_deletion(session, key, timedelta(hours=1))   # sooner: taken
+        await session.commit()
+    assert (await _tombstone(key)).not_before < first
+
+    async with AsyncSessionLocal() as session:
+        await session.execute(
+            sa.delete(BlobTombstone).where(BlobTombstone.s3_key.in_([key, erased])))
+        await session.commit()
+
+
+async def _legacy_consultation() -> tuple[uuid.UUID, str]:
+    """A recording from before the upload wrote the tombstone: a row and no clock."""
+    from adelia.db import AsyncSessionLocal
+
+    user_id = await make_user()
+    s3_key = f"users/{user_id}/{uuid.uuid4()}-consulta.webm"
+    async with AsyncSessionLocal() as session:
+        doc = Document(id=uuid.uuid4(), user_id=user_id, source="consulta",
+                       mime_type="audio/webm", s3_key=s3_key)
+        session.add(doc)
+        await session.commit()
+        return doc.id, s3_key
+
+
+@pg_only
+@pytest.mark.asyncio
+@pytest.mark.parametrize("transcript, low, high", [
+    ("hola, esto es una consulta de prueba", timedelta(hours=47), timedelta(hours=49)),
+    (None, timedelta(days=6, hours=23), timedelta(days=7, hours=1)),
+])
+async def test_a_consultation_with_no_deletion_date_gets_one_when_it_is_processed(
+    monkeypatch, transcript, low, high
+):
+    doc_id, s3_key = await _legacy_consultation()
+    assert (await _tombstone(s3_key)) is None
+    _pipeline_fakes(monkeypatch, transcript=transcript)
+
+    await _process_document_inner(doc_id, "audio/webm", True)
+
+    row = await _tombstone(s3_key)
+    assert row is not None, "a recording that was read must leave with a deletion date"
+    left = row.not_before - datetime.now(timezone.utc)
+    assert low < left < high
+
+    from adelia.db import AsyncSessionLocal
+
+    async with AsyncSessionLocal() as session:
+        doc = await session.get(Document, doc_id)
+        assert doc.document_metadata["audio_deleted_scheduled"] is True
+        await session.execute(sa.delete(BlobTombstone).where(BlobTombstone.s3_key == s3_key))
+        await session.commit()
+
+
+@pg_only
+@pytest.mark.asyncio
+async def test_a_recording_already_swept_is_not_given_a_new_date(monkeypatch):
+    """The sweep drops the tombstone with the blob. A retry after that finds no
+    audio: a fresh +7 days would make the page say the audio still waits."""
+    doc_id, s3_key = await _legacy_consultation()
+    _pipeline_fakes(monkeypatch, transcript="nunca se llega aquí", blob=False)
+
+    await _process_document_inner(doc_id, "audio/webm", True)
+
+    assert (await _tombstone(s3_key)) is None

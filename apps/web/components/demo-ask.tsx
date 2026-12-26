@@ -6,7 +6,9 @@ import { signIn } from "next-auth/react";
 import { ArrowUpRight, Loader2, Mic, MicOff, Phone, ShieldAlert, Stethoscope } from "lucide-react";
 import { AnswerSources } from "@/components/answer-sources";
 import { AnswerContent, type AnswerCorpusStats } from "@/components/answer-content";
+import { TrendCard } from "@/components/agent/cards/trend-card";
 import { useDictation } from "@/hooks/use-dictation";
+import type { AgentCard } from "@/lib/agent-types";
 import type { DemoAnswerKind, DemoClarify, DemoIntent, EvidenceCitation } from "@/lib/chat-types";
 import { track } from "@/lib/analytics";
 import { emergencyNumber } from "@/lib/emergency";
@@ -27,6 +29,8 @@ type DemoAnswer = {
   evidence_citations: EvidenceCitation[];
   disclaimer: string;
   clarify?: DemoClarify;
+  // Only with kind "tracked": Lucía's notes drawn, the cards the panel draws.
+  cards?: AgentCard[];
 };
 
 type Clarification = { field: DemoClarify["field"]; value: string };
@@ -387,6 +391,13 @@ export function DemoAsk({ suggested, corpusStats, hasSession = false, consentNot
           <AnswerContent>
             {result.kind === "evidence_only" ? t("evidenceOnlyNote") : result.answer}
           </AnswerContent>
+          {/* Her notes, drawn: the same card her panel shows under the same
+              numbers. It has no action, so the handler is never called. */}
+          {result.kind === "tracked" && result.cards?.filter((card) => card.type === "trend").map((card) => (
+            <div key={card.id} className="mt-4">
+              <TrendCard card={card} onAction={() => {}} />
+            </div>
+          ))}
           {/* Fixed clinical line comes from the API, unchanged (audit 3.8). */}
           <p data-testid="answer-disclaimer" className="mt-6 border-t border-line pt-4 text-sm leading-relaxed text-ink-soft">
             {result.disclaimer}
@@ -450,6 +461,7 @@ export function DemoAsk({ suggested, corpusStats, hasSession = false, consentNot
 // "Tu plan" (handoff 5.1, "Ton plan" over no_evidence in production), and
 // sources found without a composed answer are titled as sources.
 function titleKey(result: DemoAnswer) {
+  if (result.kind === "tracked") return "notesAnswerTitle";
   if (result.kind === "experience_only") return "experienceOnlyTitle";
   if (result.kind === "no_evidence") return "noEvidenceTitle";
   if (result.kind === "evidence_only") return "evidenceOnlyTitle";

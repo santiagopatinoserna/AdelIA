@@ -182,3 +182,46 @@ async def test_export_carries_her_conversations_and_the_child_each_was_about():
         ("user", "come poco"),
         ("assistant", "## Hoy\n- Ofrécele más a menudo [ev_1]."),
     ]
+
+
+@pytest.mark.asyncio
+async def test_export_carries_the_weeks_she_was_born_at_and_her_birth_measurements():
+    """What the sign-up form took (migration 0030) is hers to take away: the
+    weeks on her Patient resource, the measurements with the notes, each saying
+    it came from the form."""
+    from datetime import datetime, timezone
+
+    from adelia.db import AsyncSessionLocal
+    from adelia.models import Observation
+    from adelia.services.data_export import GESTATIONAL_WEEKS_URN
+
+    user_id = await make_user()
+    async with AsyncSessionLocal() as session:
+        early = Profile(user_id=user_id, display_name="Nora", relationship="child",
+                        date_of_birth=date(2026, 7, 10), is_default=True, gestational_weeks=32)
+        term = Profile(user_id=user_id, display_name="Adel", relationship="child")
+        session.add_all([early, term])
+        await session.flush()
+        session.add(Observation(
+            user_id=user_id, profile_id=early.id, kind="head", value=29.5, unit="cm",
+            text="al nacer", observed_at=datetime(2026, 7, 10, 10, 0, tzinfo=timezone.utc),
+            source="profile", timed=False))
+        await session.commit()
+        early_id = str(early.id)
+
+    try:
+        async with _client_as(user_id) as client:
+            body = (await client.get("/users/me/export")).json()
+    finally:
+        app.dependency_overrides.clear()
+
+    patients = {e["resource"]["name"][0]["text"]: e["resource"]
+                for e in body["fhir_bundle"]["entry"]
+                if e["resource"]["resourceType"] == "Patient"}
+    assert patients["Nora"]["extension"] == [
+        {"url": GESTATIONAL_WEEKS_URN, "valueInteger": 32}]
+    assert "extension" not in patients["Adel"]  # nobody said: not exported as a zero
+    (note,) = body["adelia"]["observations"]
+    assert (note["kind"], note["value"], note["unit"], note["source"], note["timed"]) == (
+        "head", 29.5, "cm", "profile", False)
+    assert note["profile_id"] == early_id

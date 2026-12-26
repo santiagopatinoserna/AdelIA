@@ -4,22 +4,25 @@ import logging
 import pathlib
 import re
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Annotated
+from urllib.parse import quote
 
 import sqlalchemy as sa
 import httpx
 from botocore.exceptions import ClientError, EndpointConnectionError
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile, status, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile, status, Query, Response
 from anthropic import APIError as AnthropicAPIError
 from anthropic import APIStatusError as AnthropicStatusError
 from mistralai.client.errors import MistralError
 from openai import APIError as OpenAIAPIError
 from pydantic import BaseModel, field_validator
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from adelia.auth import get_current_user_id, require_active_subscription
+from adelia.body_limit import capped_route
 from adelia.config import settings
 from adelia.db import AsyncSessionLocal, get_db
 from adelia.enrichment import profile_service
@@ -27,17 +30,28 @@ from adelia.models import BlobTombstone, Chunk, ConsentEvent, Document, Entity, 
 from adelia.schemas import DocumentOut, ExtractedEntity, ExtractionReport, derive_status
 from adelia.services import briefing_repo, usage
 from adelia.services.scope import Scope
-from adelia.storage import S3Storage
+from adelia.storage import BLOB_KEY_PREFIX, NO_FILE_FLAGS, S3Storage
 from adelia.workers.chunker import ChunkConfig, chunk_hierarchical
 from adelia.workers.embed import embed_texts
 from adelia.workers.extract import extract_entities, locate_quote
 from adelia.workers.ocr import extract_text_from_pdf
-from adelia.workers.summarize import summarize_consultation
+from adelia.workers.summarize import (
+    CUT_LINE,
+    drop_cut_sentence,
+    mark_cut,
+    summarize_consultation,
+)
 from adelia.workers.transcribe import transcribe_audio
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/documents", tags=["documents"])
+MAX_UPLOAD_BYTES = 50 * 1024 * 1024  # 50 MB — Mistral OCR limit
+TOO_BIG = "File exceeds 50 MB limit"
+# The file and the rest of its form: part headers and half a dozen short fields.
+MAX_UPLOAD_FORM_BYTES = MAX_UPLOAD_BYTES + 64 * 1024
+
+router = APIRouter(prefix="/documents", tags=["documents"],
+                   route_class=capped_route(MAX_UPLOAD_FORM_BYTES, TOO_BIG))
 # Uploading is what costs: it runs Mistral OCR / Voxtral on our key. Listing,
 # reading and deleting cost nothing and are the parent's own data.
 # The paywall (adelia/auth.require_active_subscription) is applied PER ROUTE,
@@ -62,8 +76,6 @@ def normalize_mime(content_type: str | None) -> str:
     """MediaRecorder emits 'audio/webm;codecs=opus' — compare/store bare type."""
     return (content_type or "").split(";")[0].strip()
 
-
-MAX_UPLOAD_BYTES = 50 * 1024 * 1024  # 50 MB — Mistral OCR limit
 
 # Confidence threshold below which an extracted entity is flagged for human review.
 # Per spec section 6.1: low-confidence entities should not auto-populate briefings
@@ -99,13 +111,26 @@ AUDIO_GRACE_PROCESSED = timedelta(hours=48)
 
 
 async def schedule_audio_deletion(session, s3_key: str, grace: timedelta) -> None:
-    """Upsert the blob's tombstone at now + grace.
+    """Put the blob on the deletion clock at now + grace, or leave an earlier date.
 
-    merge(), never add(): the row already exists from upload time, and the
-    end of the pipeline only ever brings the date forward.
+    One statement, so the rule holds for every caller and against the hourly
+    sweep: a new key gets its row, an existing date only ever comes forward
+    (LEAST), and the NULL an erasure wrote (delete now) is never given a date
+    back. Until 2026-12-14 this was a merge() at now + grace whatever the row
+    said, while this docstring already promised "only ever brings the date
+    forward": a consultation that failed on day 0 and was retried on day 6 moved
+    its deletion from day 7 to day 13, and each retry after that bought the
+    audio another week the DPIA does not have.
     """
-    await session.merge(
-        BlobTombstone(s3_key=s3_key, not_before=datetime.now(timezone.utc) + grace)
+    due = datetime.now(timezone.utc) + grace
+    insert = pg_insert(BlobTombstone).values(s3_key=s3_key, not_before=due)
+    await session.execute(
+        insert.on_conflict_do_update(
+            index_elements=[BlobTombstone.s3_key],
+            set_={"not_before": sa.func.least(BlobTombstone.not_before,
+                                              insert.excluded.not_before)},
+            where=BlobTombstone.not_before.is_not(None),
+        )
     )
 
 
@@ -162,6 +187,16 @@ async def _with_retry(stage: str, make_call):
     raise last_exc
 
 
+def _cut_summary(locale: str | None) -> str:
+    """The summary of a cut visit the summarizer gave nothing for (no key, a refusal,
+    retries spent): the coded cut line alone, in her locale, with no model call. Before,
+    the summary was None and only the transcript said the recording stopped, so she
+    never saw it on the visit (third QA wave 2026-11-13). Same line, same locale fallback
+    as summarize_consultation(interrupted=True)."""
+    code = (locale or "es")[:2].lower()
+    return f"- {CUT_LINE.get(code, CUT_LINE['es'])}"
+
+
 def _text_after_failure(mime_type: str, raw_text: str) -> str:
     """What survives a pipeline failure: a text document (Telegram diary,
     notes) already IS its text, so a failed extract/embed keeps it; for
@@ -176,7 +211,14 @@ def _file_name_from_key(s3_key: str) -> str:
     return leaf[37:] if len(leaf) > 37 and leaf[36] == "-" else leaf
 
 
-def _doc_to_out(doc: Document, *, entity_count: int = 0, chunk_count: int = 0) -> DocumentOut:
+def _doc_to_out(
+    doc: Document,
+    *,
+    entity_count: int = 0,
+    chunk_count: int = 0,
+    original: bool | None = None,
+    audio_until: datetime | None = None,
+) -> DocumentOut:
     return DocumentOut(
         id=doc.id,
         source=doc.source,
@@ -192,6 +234,8 @@ def _doc_to_out(doc: Document, *, entity_count: int = 0, chunk_count: int = 0) -
         summary=(doc.document_metadata or {}).get("summary"),
         diary_date=(doc.document_metadata or {}).get("diary_date"),
         extraction=(doc.document_metadata or {}).get("extraction"),
+        original=original,
+        audio_until=audio_until,
     )
 
 
@@ -369,6 +413,9 @@ async def _process_document_inner(document_id: uuid.UUID, mime_type: str, is_con
         diary_date = meta.get("diary_date") or None
         caption = (meta.get("caption") or "").strip()
         doc_locale = meta.get("locale") or "es"
+        # The recorder uploaded a recording that a reload, a closed tab or the browser
+        # itself cut short (consulta-recorder.tsx sets the flag; she never stopped it).
+        consult_cut = is_consulta and bool(meta.get("interrupted"))
         profile_name: str | None = None
         if diary_date and profile_id is not None:
             profile = await session.get(Profile, profile_id)
@@ -379,10 +426,13 @@ async def _process_document_inner(document_id: uuid.UUID, mime_type: str, is_con
     extraction_report: ExtractionReport | None = None
     entities: list[Entity] = []
     chunks: list[Chunk] = []
+    # Whether storage still had the file in this run (the retention write below).
+    blob_read = False
 
     try:
         body_stream = await storage.get_object(s3_key)
         body = await asyncio.to_thread(body_stream.read)
+        blob_read = True
 
         # Stage 1: raw text via transcribe (audio) or OCR (pdf/image)
         if _is_audio(mime_type):
@@ -408,25 +458,44 @@ async def _process_document_inner(document_id: uuid.UUID, mime_type: str, is_con
 
             raw_text = render_diary_text(raw_text, diary_date, profile_name, doc_locale)
 
+        # What the entity extractor reads: the whole text, except for a cut visit (below).
+        extract_text = raw_text
         if raw_text and is_consulta:
             # Courtesy stage for recordings: a few strict bullets so the mom
             # gets the takeaway without rereading everything. Best-effort:
             # any failure leaves summary=None and the pipeline continues.
             try:
                 summary = await _with_retry(
-                    "summarize", lambda: summarize_consultation(raw_text)
+                    "summarize",
+                    lambda: summarize_consultation(raw_text, interrupted=True, locale=doc_locale)
+                    if consult_cut else summarize_consultation(raw_text),
                 ) or None
             except Exception:  # noqa: BLE001 — courtesy, never fatal
                 logger.exception("consultation summary failed (continuing)")
                 summary = None
+            if consult_cut and not summary:
+                # A cut visit says so even when the summarizer gave nothing.
+                summary = _cut_summary(doc_locale)
+            if consult_cut:
+                # Entities come only from what was surely said whole: the fragment
+                # ("si sube de 30?", cut inside "treinta y ocho") must never be stored
+                # as a value the home or the agent could cite (third QA wave 2026-11-13).
+                extract_text = drop_cut_sentence(raw_text)
+                # The stored transcript says where it stopped, so the transcript view
+                # and the chat about this visit never read the fragment as finished
+                # (third QA wave 2026-11-13). After the summary, which leaves it out.
+                raw_text = mark_cut(raw_text, doc_locale)
 
         if raw_text:
-            # Stage 2: entity extraction (ids assigned now for entity_ranges)
-            extracted: list[ExtractedEntity] = await _with_retry(
-                "extract",
-                lambda: (extract_entities(raw_text, diary_date=diary_date) if diary_date
-                         else extract_entities(raw_text)),
-            )
+            # Stage 2: entity extraction (ids assigned now for entity_ranges). A cut
+            # visit with only its fragment has nothing whole to extract from.
+            extracted: list[ExtractedEntity] = []
+            if extract_text.strip():
+                extracted = await _with_retry(
+                    "extract",
+                    lambda: (extract_entities(extract_text, diary_date=diary_date)
+                             if diary_date else extract_entities(extract_text)),
+                )
             # Plain-list fakes carry no report; the real extractor always does.
             extraction_report = getattr(extracted, "report", None)
             entity_ranges: dict[str, tuple[int, int]] = {}
@@ -513,10 +582,9 @@ async def _process_document_inner(document_id: uuid.UUID, mime_type: str, is_con
             session, user_id=user_id, since=datetime.now(timezone.utc)
         )
         doc.processed_at = datetime.now(timezone.utc)
-        # ONLY brings an existing tombstone forward, never creates one, which
-        # is exactly what schedule_audio_deletion's docstring promises. The
-        # ingestion paths that must expire wrote theirs already: the consulta
-        # recording at upload, the Telegram voice note in
+        # Brings an existing tombstone forward and creates none, with one
+        # exception below. The ingestion paths that must expire wrote theirs
+        # already: the consulta recording at upload, the Telegram voice note in
         # telegram_diary.ingest_bytes. An audio a parent filed through the
         # ordinary upload zone (upload-zone.tsx accepts audio/*, and its
         # FormData sends no `source`, so it lands as "web") has none, and
@@ -527,12 +595,25 @@ async def _process_document_inner(document_id: uuid.UUID, mime_type: str, is_con
         existing_tombstone = (
             await session.get(BlobTombstone, s3_key) if _is_audio(mime_type) else None
         )
-        if existing_tombstone is not None and existing_tombstone.not_before is not None:
+        on_clock = existing_tombstone is not None and existing_tombstone.not_before is not None
+        # The exception: a consultation with no row at all. Recordings made
+        # before the tombstone was written at upload (audit 1.9) never got one,
+        # and since this write only moved an existing date, reprocessing such a
+        # visit left its audio in storage with no end (review of 2026-12-14).
+        # Only when the file was read in this run: the sweep drops the row with
+        # the blob, and a fresh +7 days on a recording already deleted would
+        # make its page say the audio still waits for a retry.
+        unscheduled_consultation = (
+            doc.source == "consulta" and _is_audio(mime_type)
+            and existing_tombstone is None and blob_read
+        )
+        if on_clock or unscheduled_consultation:
             # Transcription succeeded (raw_text non-empty): bring the deletion
             # forward to 48h, the window the privacy policy promises (there is
             # no playback UI, the access is to the transcript).
-            # Transcription failed (raw_text empty): leave the upload-time 7
-            # days, enough to retry/inspect before the source audio is gone.
+            # Transcription failed (raw_text empty): the upload-time 7 days,
+            # enough to retry/inspect before the source audio is gone. Never
+            # later than the date already there (schedule_audio_deletion).
             grace = AUDIO_GRACE_PROCESSED if raw_text else AUDIO_GRACE_UNPROCESSED
             await schedule_audio_deletion(session, s3_key, grace)
             doc.document_metadata = {
@@ -561,6 +642,36 @@ async def _process_document_inner(document_id: uuid.UUID, mime_type: str, is_con
             logger.exception("telegram notify failed for document_id=%s", document_id)
 
 
+def recording_start(said: str | None, born: date | None, now: datetime) -> datetime | None:
+    """When a visit uploaded late began, or None for "use the upload's time".
+
+    A visit recovered from the phone is uploaded hours or days after it
+    happened, and it was filed on the day of the upload: Historial put Monday's
+    check-up on Thursday (decided 2026-12-15). The recorder says when it
+    started, by the phone's clock. Nobody else does: never the model, which
+    would be guessing at a date.
+
+    A phone's clock can be wrong, so it is believed only where it can be true:
+    not in the future, and not before the child was born (from 00:00 in Madrid
+    of that day). With no birth date on the profile there is nothing to hold it
+    against and it is not used. Never a 4xx: the recording cannot be made again
+    and its date is not worth losing it for.
+    """
+    from adelia.agent.graph import LOCAL_TZ
+
+    if not said or born is None:
+        return None
+    try:
+        at = datetime.fromisoformat(said)
+    except ValueError:
+        return None
+    if at.tzinfo is None:  # an hour of nowhere: the recorder always sends UTC
+        return None
+    if not datetime.combine(born, time.min, tzinfo=LOCAL_TZ) <= at <= now:
+        return None
+    return at
+
+
 @router.post(
     "",
     response_model=DocumentOut,
@@ -575,6 +686,8 @@ async def upload_document(
     source: Annotated[str, Form()] = "web",
     consent_policy_version: Annotated[str | None, Form()] = None,
     locale: Annotated[str, Form()] = "es",
+    interrupted: Annotated[bool, Form()] = False,
+    recorded_at: Annotated[str | None, Form()] = None,
 ):
     content_type = normalize_mime(file.content_type)
     if content_type not in ALLOWED_MIME:
@@ -596,6 +709,7 @@ async def upload_document(
             status_code=400,
             detail="consent_policy_version exceeds 64 characters",
         )
+    born: date | None = None
     if profile_id is not None:
         # Ownership check BEFORE the S3 put (fail fast, no orphan blob) — a
         # client-supplied profile_id would otherwise let a request plant a
@@ -607,16 +721,20 @@ async def upload_document(
             )
         if owned_profile is None:
             raise HTTPException(status_code=404, detail="Profile not found")
+        born = owned_profile.date_of_birth
 
+    # What passes the form's ceiling (body_limit.capped_route) by its margin. The
+    # parser counted the file as it came, so it is refused without being read.
+    if (file.size or 0) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail=TOO_BIG)
     body = await file.read()
-    if len(body) > MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail="File exceeds 50 MB limit")
     safe_name = re.sub(r"[^\w.\-]", "_", pathlib.Path(file.filename or "upload").name)
     s3_key = f"users/{user_id}/{uuid.uuid4()}-{safe_name}"
     # Upload to S3 BEFORE acquiring a DB connection — a pooled connection held
     # across the blob upload exhausted the pool under concurrent uploads.
     await storage.put_object(s3_key, io.BytesIO(body), content_type=content_type)
 
+    uploaded = datetime.now(timezone.utc)
     # id generated client-side (not left to the Column default) — the
     # ConsentEvent below needs doc.id before the INSERT flush would assign
     # one; see the _process_document_inner docstring for the same pattern.
@@ -627,6 +745,18 @@ async def upload_document(
         mime_type=content_type,
         s3_key=s3_key,
         profile_id=profile_id,
+        # A consult recording the recorder recovered after a reload or a closed tab:
+        # the summary must say it was cut and not state its last, partial sentence
+        # (third QA wave 2026-11-13). In the row, so a boot requeue keeps it.
+        document_metadata=(
+            {"interrupted": True, "locale": locale[:8]} if is_consulta and interrupted else None
+        ),
+        # The day a visit is filed under, here and in every list. When it was
+        # uploaded stays on its ConsentEvent, and the deletion of the audio
+        # counts from the upload (schedule_audio_deletion), never from this.
+        created_at=(
+            recording_start(recorded_at, born, uploaded) if is_consulta else None
+        ) or uploaded,
     )
     async with AsyncSessionLocal() as db:
         db.add(doc)
@@ -745,7 +875,105 @@ async def get_document(
         sa.select(sa.func.count()).select_from(Chunk).where(Chunk.document_id == doc.id)
     )
 
-    return _doc_to_out(doc, entity_count=entity_count or 0, chunk_count=chunk_count or 0)
+    tombstone = await db.get(BlobTombstone, doc.s3_key)
+    return _doc_to_out(
+        doc,
+        entity_count=entity_count or 0,
+        chunk_count=chunk_count or 0,
+        original=await _original_is_kept(db, doc),
+        audio_until=(
+            tombstone.not_before if doc.source == "consulta" and tombstone is not None else None
+        ),
+    )
+
+
+# What a browser shows in a tab. Any other type she gets as a download, so a
+# file the Telegram bot accepted is never rendered as a page of this origin.
+_SHOWN_INLINE = frozenset({"application/pdf", "image/png", "image/jpeg"})
+
+
+async def _original_is_kept(db: AsyncSession, doc: Document) -> bool:
+    """Whether the file she sent is still hers to open (the vault promise,
+    docs/specs/ADELIA_SIMPLE.md, 2026-11-24). Until then the blob was written
+    at upload and read by the pipeline only: no route gave the PDF, the photo
+    of the vaccine card or the voice note back, and the export carries text.
+
+    Never the consultation audio, whatever its state: the DPIA keeps it as a
+    means to its transcript (48 h after it, 7 days if it failed), and serving
+    it would turn it into an archive. Nor any blob already on a deletion clock
+    (a Telegram voice note expires the same way): one rule, read from the
+    tombstone the retention code writes, not from a second list of types.
+
+    Nor a row that has no file behind it (review of 2026-12-14). "No tombstone"
+    alone said yes to three kinds of row: the demo documents a guest account is
+    seeded with (text only, `demo_seed`), the batch row of an Apple Health or
+    CCD import (its key is a label outside `users/`, where every writer of a
+    blob puts it), and a voice note after its sweep, which drops the tombstone
+    with the blob (`audio_deleted_scheduled` is what the pipeline left on the
+    row). Every guest saw "Abrir el archivo original" on Lucía's reports and
+    got a 404; the same rows filled the backup's `missing` count every night.
+
+    scripts/blob_archive.kept_originals and KEPT_ORIGINALS_SQL in
+    scripts/adelia_backup.py are this rule in SQL (tests/test_blob_archive.py
+    holds the three together).
+    """
+    if doc.source == "consulta" or not doc.s3_key.startswith(BLOB_KEY_PREFIX):
+        return False
+    meta = doc.document_metadata if isinstance(doc.document_metadata, dict) else {}
+    if any(meta.get(flag) is True or meta.get(flag) == "true" for flag in NO_FILE_FLAGS):
+        return False
+    return await db.get(BlobTombstone, doc.s3_key) is None
+
+
+def _content_disposition(kind: str, name: str) -> str:
+    """RFC 6266 with the UTF-8 name of RFC 5987: the upload keeps accented
+    letters ("análisis.pdf") and a header must be latin-1, so `filename` is an
+    ASCII stand-in for the clients that ignore `filename*`."""
+    plain = "".join(c if c.isascii() and c not in '"\\' else "_" for c in name)
+    return f"{kind}; filename=\"{plain}\"; filename*=UTF-8''{quote(name, safe='')}"
+
+
+@router.get("/{doc_id}/file")
+async def get_document_file(
+    doc_id: uuid.UUID,
+    user_id: Annotated[uuid.UUID, Depends(get_current_user_id)],
+):
+    """The file she sent, byte for byte. Not behind the paywall: access and
+    portability (GDPR art. 15 and 20) are not features one stops paying for.
+
+    Opaque 404 across users, for an erased document, for a recording kept only
+    as its transcript and for a blob storage no longer has. The row is read in
+    a session closed before the blob is fetched, so no pooled connection waits
+    on storage (the pool exhaustion behind the 500s of the upload route).
+    """
+    async with AsyncSessionLocal() as db:
+        doc = await db.get(Document, doc_id)
+        if doc is None or doc.user_id != user_id or doc.deleted_at is not None:
+            raise HTTPException(status_code=404, detail="Not found")
+        if not await _original_is_kept(db, doc):
+            raise HTTPException(status_code=404, detail="Not found")
+        s3_key, mime_type = doc.s3_key, doc.mime_type
+
+    try:
+        stream = await storage.get_object(s3_key)
+        content = await asyncio.to_thread(stream.read)
+    except ClientError as exc:
+        if exc.response.get("Error", {}).get("Code") not in ("NoSuchKey", "404"):
+            raise
+        logger.warning("original missing from storage doc_id=%s", doc_id)
+        raise HTTPException(status_code=404, detail="Not found") from exc
+
+    kind = "inline" if mime_type in _SHOWN_INLINE else "attachment"
+    return Response(
+        content=content,
+        media_type=mime_type,
+        headers={
+            "Content-Disposition": _content_disposition(kind, _file_name_from_key(s3_key)),
+            # Health records: never in a shared cache, never kept by the browser.
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 @router.delete("/{doc_id}", status_code=status.HTTP_204_NO_CONTENT)

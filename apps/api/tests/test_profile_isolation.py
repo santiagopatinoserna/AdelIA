@@ -268,3 +268,145 @@ async def test_create_briefing_rejects_a_profile_of_another_account():
         app.dependency_overrides.pop(require_active_subscription, None)
 
     assert res.status_code == 404
+
+
+# --- a child who does not resolve is never "the whole account" ---------------
+#
+# None means every child of the account to every reader (services/scope). The
+# review of 2026-12-15 found the ways an id she did send became that None.
+
+
+async def _delete_child(user_id, profile_id) -> None:
+    """What the profiles page does in another tab."""
+    from adelia.db import AsyncSessionLocal
+    from adelia.enrichment import profile_service
+
+    async with AsyncSessionLocal() as session:
+        assert await profile_service.soft_delete_profile(
+            session, profile_id=profile_id, user_id=user_id)
+        await session.commit()
+
+
+async def _ask_chat(user_id, profile_id, answer):
+    from httpx import ASGITransport, AsyncClient
+
+    from adelia.auth import get_current_user_id, require_active_subscription
+    from adelia.main import app
+
+    app.dependency_overrides[get_current_user_id] = lambda: user_id
+    app.dependency_overrides[require_active_subscription] = lambda: user_id
+    try:
+        transport = ASGITransport(app=app, raise_app_exceptions=False)
+        with patch("adelia.routers.chat.answer_question_streaming", answer):
+            async with AsyncClient(transport=transport, base_url="http://test") as ac:
+                return await ac.post("/chat", json={
+                    "question": "¿cuánto pesaba?",
+                    "profile_id": str(profile_id) if profile_id else None})
+    finally:
+        app.dependency_overrides.pop(get_current_user_id, None)
+        app.dependency_overrides.pop(require_active_subscription, None)
+
+
+def _answer_spy():
+    from adelia.services.chat_orchestrator import ChatEvent
+
+    asked: list = []
+
+    async def answer(**kwargs):
+        asked.append(kwargs["profile_id"])
+        yield ChatEvent(type="final", content="")
+
+    return asked, answer
+
+
+async def test_chat_about_a_deleted_or_foreign_child_is_a_404_before_the_stream():
+    """It was a 200 that read both siblings: the unresolved id became no profile,
+    and no profile is the whole account."""
+    import sqlalchemy as sa
+
+    from adelia.db import AsyncSessionLocal
+    from adelia.models import ChatSession
+
+    user_id, a_id, b_id, _docs = await _seed_two_children()
+    _other, theirs, _t, _d = await _seed_two_children()
+    await _delete_child(user_id, b_id)
+    asked, answer = _answer_spy()
+    for sent in (b_id, theirs, uuid4()):
+        res = await _ask_chat(user_id, sent, answer)
+        assert (res.status_code, res.json()) == (404, {"detail": "Profile not found"})
+    assert asked == []
+    async with AsyncSessionLocal() as session:  # and no conversation was opened
+        assert await session.scalar(sa.select(sa.func.count()).select_from(ChatSession)
+                                    .where(ChatSession.user_id == user_id)) == 0
+    # Her own child still answers, and with no id it is her default one.
+    for sent in (a_id, None):
+        assert (await _ask_chat(user_id, sent, answer)).status_code == 200
+    assert asked == [a_id, a_id]
+
+
+async def test_a_database_error_never_widens_the_chat_to_both_siblings():
+    from adelia.enrichment import profile_service
+
+    user_id, a_id, b_id, _docs = await _seed_two_children()
+    asked, answer = _answer_spy()
+    # The age cannot be read: the answer goes on without it, about the same child.
+    with patch.object(profile_service, "get_profile_facts", side_effect=RuntimeError("db")):
+        for sent in (b_id, None):
+            assert (await _ask_chat(user_id, sent, answer)).status_code == 200
+    assert asked == [b_id, a_id]
+    # Whose record it is cannot be settled: nothing is read at all.
+    asked.clear()
+    with patch.object(profile_service, "resolve_profile_id", side_effect=RuntimeError("db")):
+        for sent in (b_id, None):
+            assert (await _ask_chat(user_id, sent, answer)).status_code == 500
+    assert asked == []
+
+
+async def test_facts_that_could_not_be_read_still_name_the_child():
+    from adelia.enrichment import profile_service
+
+    user_id, a_id, _b_id, _docs = await _seed_two_children()
+    with patch.object(profile_service, "get_profile_facts", side_effect=RuntimeError("db")):
+        facts = await profile_service.load_profile_facts(user_id=user_id, profile_id=a_id)
+    assert facts == profile_service.ProfileFacts(a_id, None, None, None, None)
+
+
+async def test_a_briefing_of_a_child_deleted_meanwhile_fails_instead_of_merging():
+    """The pipeline runs after the request. With the child gone it read the whole
+    account and printed her sister's history for the paediatrician."""
+    from adelia.schemas import Specialty
+    from adelia.services import briefing_orchestrator
+
+    user_id, _a_id, b_id, _docs = await _seed_two_children()
+    await _delete_child(user_id, b_id)
+    with patch.object(
+        briefing_orchestrator, "bake_questions", new=AsyncMock(side_effect=AssertionError)
+    ), patch.object(
+        briefing_orchestrator, "_persist_briefing_status", new_callable=AsyncMock
+    ) as persist:
+        await briefing_orchestrator.run(
+            briefing_id=uuid4(), user_id=user_id, target_specialty=Specialty.PEDIATRICS,
+            profile_id=b_id)
+    kwargs = persist.call_args.kwargs
+    assert kwargs["status"] == "failed" and kwargs["payload"] is None
+    assert kwargs["html_render"] is None
+
+
+async def test_a_confirmed_card_of_a_deleted_child_does_nothing_and_says_so():
+    """Between the turn's check and the write. The briefing was made from both
+    siblings, and the profile tool answered «Dato guardado» with no row written."""
+    import sqlalchemy as sa
+
+    from adelia.agent.orchestrator import _run_write_tool
+    from adelia.db import AsyncSessionLocal
+    from adelia.models import Briefing
+
+    user_id, _a_id, b_id, _docs = await _seed_two_children()
+    await _delete_child(user_id, b_id)
+    for tool, args in (("generar_briefing", {"specialty": "pediatrics"}),
+                       ("completar_perfil", {"field": "sex", "value": "F"})):
+        outcome = await _run_write_tool(tool, args, user_id=user_id, profile_id=b_id, locale="es")
+        assert outcome.text.startswith("No he guardado nada"), tool
+    async with AsyncSessionLocal() as session:
+        assert await session.scalar(sa.select(sa.func.count()).select_from(Briefing)
+                                    .where(Briefing.user_id == user_id)) == 0

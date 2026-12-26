@@ -1,3 +1,4 @@
+import { expect, type APIRequestContext } from "@playwright/test";
 import { Pool } from "pg";
 import { SignJWT } from "jose";
 import { encode } from "next-auth/jwt";
@@ -97,4 +98,46 @@ export async function seedUserAndSessionCookie(email: string) {
       secure: false,
     },
   };
+}
+
+type Seeded = Awaited<ReturnType<typeof seedUserAndSessionCookie>>;
+
+// Takes a seeded account out the way a mother would, "Eliminar mi cuenta":
+// her rows go in one transaction and her files leave MinIO right after, which
+// is something deleting rows from here could not do. Then it looks, because a
+// cleanup that stopped working says nothing.
+export async function eraseSeededAccount(
+  request: APIRequestContext,
+  { userId, cookie }: Seeded,
+): Promise<void> {
+  const res = await request.delete("/api/backend/users/me", {
+    headers: { Cookie: `${cookie.name}=${cookie.value}` },
+  });
+  expect(res.status()).toBe(204);
+  const pool = new Pool({
+    host: env("POSTGRES_HOST", "localhost"),
+    port: Number(env("POSTGRES_PORT", "5434")),
+    user: env("POSTGRES_USER", "adelia"),
+    password: env("POSTGRES_PASSWORD", "adelia_dev"),
+    database: env("POSTGRES_DB", "adelia"),
+  });
+  try {
+    // A tombstone is dropped only once its file is gone from storage.
+    await expect
+      .poll(
+        async () =>
+          (
+            await pool.query(
+              `SELECT (SELECT count(*) FROM users WHERE id = $1)
+                    + (SELECT count(*) FROM documents WHERE user_id = $1)
+                    + (SELECT count(*) FROM blob_tombstones WHERE s3_key LIKE $2) AS left`,
+              [userId, `users/${userId}/%`],
+            )
+          ).rows[0].left,
+        { timeout: 30_000 },
+      )
+      .toBe("0");
+  } finally {
+    await pool.end();
+  }
 }

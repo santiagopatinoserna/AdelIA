@@ -44,7 +44,9 @@ from adelia.agent.pediatrics import _calendar, resolve_country
 from adelia import qa_traffic
 from adelia.config import settings
 from adelia.db import AsyncSessionLocal
-from adelia.demo.fixture import DEFAULT_LOCALE, DEMO_LOCALES, demo_profile
+from adelia.demo.fixture import (
+    DEFAULT_LOCALE, DEMO_LOCALES, REPORT_WEIGHT_KG, SEX, demo_notes, demo_profile,
+)
 from adelia.models import (
     Chunk, DemoSeedEmbedding, Document, Entity, GuestClaim, Observation, Profile, User,
 )
@@ -72,9 +74,12 @@ _LAB_ENTITIES = {
            ("Leucocytes", 9.2, "x10⁹/L")],
 }
 _GROWTH_ENTITIES = {
-    "es": [("Peso", 6.4, "kg"), ("Talla", 63, "cm"), ("Perímetro craneal", 41.5, "cm")],
-    "en": [("Weight", 6.4, "kg"), ("Length", 63, "cm"), ("Head circumference", 41.5, "cm")],
-    "fr": [("Poids", 6.4, "kg"), ("Taille", 63, "cm"), ("Périmètre crânien", 41.5, "cm")],
+    "es": [("Peso", REPORT_WEIGHT_KG, "kg"), ("Talla", 63, "cm"),
+           ("Perímetro craneal", 41.5, "cm")],
+    "en": [("Weight", REPORT_WEIGHT_KG, "kg"), ("Length", 63, "cm"),
+           ("Head circumference", 41.5, "cm")],
+    "fr": [("Poids", REPORT_WEIGHT_KG, "kg"), ("Taille", 63, "cm"),
+           ("Périmètre crânien", 41.5, "cm")],
 }
 #: Every dose the calendar of her country puts at or before this month is on
 #: her vaccination card, so "Hoy" does not open on a false overdue reminder.
@@ -130,7 +135,7 @@ async def create_guest(locale: str = DEFAULT_LOCALE, *, today: date | None = Non
                          onboarded_at=now))
         await session.flush()
         profile = Profile(user_id=user_id, display_name=story["baby_name"],
-                          relationship="child", sex="F", is_default=True,
+                          relationship="child", sex=SEX, is_default=True,
                           date_of_birth=date.fromisoformat(story["date_of_birth"]))
         session.add(profile)
         await session.flush()
@@ -182,6 +187,17 @@ async def create_guest(locale: str = DEFAULT_LOCALE, *, today: date | None = Non
         session.add(Observation(user_id=user_id, profile_id=profile.id, kind="sleep",
                                 value=5, unit="h", text=diary["lines"][0],
                                 observed_at=night, source="telegram"))
+        # Her week of notes (fixture.demo_notes, 2026-12-15): the rows a
+        # confirmed card writes, so «¿Cuánto ha comido esta semana?» is counted
+        # by agent/diary from her own record, with the trend, and Historial
+        # lists them by day. None is dated today, and yesterday's last one is
+        # before the diary line above, which stays the newest note "Hoy" reads.
+        for note in demo_notes(key, today=today):
+            at = datetime.combine(date.fromisoformat(note["date"]),
+                                  time.fromisoformat(note["time"]), tzinfo=LOCAL_TZ)
+            session.add(Observation(user_id=user_id, profile_id=profile.id, kind=note["kind"],
+                                    value=note["value"], unit=note["unit"], text=note["text"],
+                                    observed_at=at, source="agent"))
 
         known = {
             row[0]: row[1]

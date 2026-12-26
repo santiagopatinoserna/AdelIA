@@ -1,11 +1,13 @@
 from __future__ import annotations
+from datetime import datetime
 from typing import AsyncIterator, Callable
 from uuid import UUID, uuid4
 
 from adelia.agent.events import AgentEvent
-from adelia.agent import cards, development_signs
+from adelia.agent import cards, development_signs, diary
 from adelia.agent.graph import (
     ACCOUNT_CLARIFY_FIELDS,
+    LOCAL_TZ,
     GraphDeps,
     Retrieved,
     WriteOutcome,
@@ -66,6 +68,43 @@ def _system_prompt(locale: str) -> str:
     return agent_system_prompt(locale)
 
 
+def card_child(card_action: dict | None) -> UUID | None:
+    """The child a confirmation card was asked about, as the card carries it."""
+    if not card_action or card_action.get("intent") != "confirm":
+        return None
+    raw = (card_action.get("tool_args") or {}).get("profile_id")
+    try:
+        return UUID(str(raw)) if raw else None
+    except ValueError:
+        return None
+
+
+def turn_child(profile_id: UUID | None, card_action: dict | None) -> UUID | None:
+    """Whose turn this is: the card's child when she is confirming a card, else
+    the child the browser says is active.
+
+    A card used to be saved for whichever child was active at the tap. She
+    notes a feed with Nora active, the card appears, she taps her other child's
+    chip (the thread stays on screen) and confirms: the feed was written on the
+    brother's record, counted in his "Tomas, hoy" and drawn on his chart, and
+    nothing on screen named either child. The same held for a date of birth the
+    agent offered to save (`completar_perfil`), which gates every age rule, and
+    for a briefing. Review of the #83-#86 stack, 2026-12-14.
+    """
+    return card_child(card_action) or profile_id
+
+
+def _for_child(card: dict, profile_id: UUID | None) -> dict:
+    """A confirmation card names its child, so the write cannot change hands.
+    The id comes back from the browser with the rest of the args and is checked
+    like any other profile id (routers/agent.post_turn, `_DbRecordStore.save`)."""
+    if card.get("type") != "confirm" or profile_id is None:
+        return card
+    payload = card.get("payload") or {}
+    args = {**(payload.get("tool_args") or {}), "profile_id": str(profile_id)}
+    return {**card, "payload": {**payload, "tool_args": args}}
+
+
 async def run_turn(*, user_id: UUID, profile_id: UUID | None, message: str,
                    history: list[dict] | None = None, card_action: dict | None = None,
                    locale: str = "es",
@@ -92,6 +131,8 @@ async def run_turn(*, user_id: UUID, profile_id: UUID | None, message: str,
     from adelia.services import chat_orchestrator
 
     messages = sanitize_history(history)
+    # A confirmed card is about the child it was asked about (turn_child).
+    profile_id = turn_child(profile_id, card_action)
     # Who the turn is about, once. Every clinical tool needs the age and the
     # sex, and none of them should open a session to ask (audit 3.5, 3.9).
     facts = await load_profile_facts(user_id=user_id, profile_id=profile_id)
@@ -129,8 +170,12 @@ async def run_turn(*, user_id: UUID, profile_id: UUID | None, message: str,
             effort=effort,
         )
 
+    # The tools and the writes get the child the turn resolved (`pid`), not the
+    # id the browser sent: with none sent, the vaccines tool read the whole
+    # account's vaccination cards while the age was the default child's, so a
+    # brother's doses could cover hers ("no le falta ninguna").
     async def _write_tool(name: str, args: dict) -> WriteOutcome:
-        outcome = await _run_write_tool(name, args, user_id=user_id, profile_id=profile_id,
+        outcome = await _run_write_tool(name, args, user_id=user_id, profile_id=pid,
                                         locale=locale)
         return WriteOutcome(text=outcome.text, card=outcome.card)
 
@@ -138,7 +183,8 @@ async def run_turn(*, user_id: UUID, profile_id: UUID | None, message: str,
         # The tool loop sees this topic too: a new topic starts clean.
         c = state.get("conversation")
         return _track(state, messages=c.model_history if c is not None else messages,
-                      user_id=user_id, profile_id=profile_id, locale=locale, facts=facts)
+                      user_id=user_id, profile_id=pid, locale=locale, facts=facts,
+                      now=deps.now())
 
     deps = GraphDeps(
         route=_route, retrieve=_retrieve, stream=_stream,
@@ -157,7 +203,7 @@ async def run_turn(*, user_id: UUID, profile_id: UUID | None, message: str,
             if kind == "token":
                 yield AgentEvent(type="token", content=event["content"])
             elif kind == "card":
-                yield AgentEvent(type="card", card=event["card"])
+                yield AgentEvent(type="card", card=_for_child(event["card"], pid))
             elif kind == "tool_call":
                 yield AgentEvent(type="tool_call", tool_name=event["tool_name"])
             elif kind == "status":
@@ -181,7 +227,7 @@ def _as_dict(citation) -> dict:
 
 
 async def _track(state, *, messages: list[dict], user_id: UUID, profile_id: UUID | None,
-                 locale: str, facts) -> AsyncIterator[dict]:
+                 locale: str, facts, now: datetime | None = None) -> AsyncIterator[dict]:
     """The graph's `track` node for the agent: the model with the tools, MAX_STEPS at most.
 
     Her own data (percentiles, vaccines due, her reports and lab results),
@@ -191,7 +237,25 @@ async def _track(state, *, messages: list[dict], user_id: UUID, profile_id: UUID
     referral included (2026-08-31), and the guard has already run by now.
     Write tools are never run here: they become a confirmation card and the
     turn pauses until she confirms (principle 3).
+
+    A question about what she noted that the rules can read («¿cuántas tomas
+    lleva hoy?», «¿cómo va su peso?») is answered from her notes in code, with
+    no model at all (agent/diary, 2026-11-21): the numbers are her own, a model
+    could only miscount them, and the answer does not wait on a provider.
     """
+    ask = diary.parse_question(state["message"])
+    if ask is not None:
+        readings = await diary.read_notes(
+            Scope(user_id=user_id, profile_id=facts.profile_id or profile_id), ask,
+            now=now or datetime.now(LOCAL_TZ), locale=locale, facts=facts,
+        )
+        text = diary.reply(readings)
+        yield {"type": "token", "content": text}
+        for reading in readings:
+            if reading.card is not None:
+                yield {"type": "card", "card": reading.card}
+        yield {"type": "result", "answer": text, "citations": [], "evidence_citations": []}
+        return
     provider = get_provider()
     convo = list(messages) + [{"role": "user", "content": state["message"]}]
     # Citations accumulated across every tool call of the turn, so the final
@@ -248,6 +312,10 @@ async def _track(state, *, messages: list[dict], user_id: UUID, profile_id: UUID
     yield _result()
 
 
+class ProfileNotHers(Exception):
+    """A write was aimed at a profile that is not a live profile of this account."""
+
+
 class _DbRecordStore:
     """Observations for one child of one account (agent/record, migration 0023)."""
 
@@ -256,15 +324,44 @@ class _DbRecordStore:
 
     async def save(self, draft) -> None:
         from adelia.db import AsyncSessionLocal
+        from adelia.agent.record import is_at_birth
+        from adelia.enrichment.profile_service import get_profile
+        from adelia.services.birth import note_at_birth
         from adelia.services.observations import add_observation
 
         async with AsyncSessionLocal() as session:
+            # The last door before the row. `run_turn` falls back to the id the
+            # browser sent when the profile did not resolve, and the foreign key
+            # is to profiles.id alone: without this check a note could be filed
+            # under another account's child, or under one she had deleted in
+            # another tab, where no Historial would ever show it again.
+            if self.profile_id is not None:
+                child = await get_profile(
+                    session, profile_id=self.profile_id, user_id=self.user_id)
+                if child is None:
+                    raise ProfileNotHers(self.profile_id)
+                if is_at_birth(draft, child.date_of_birth) and await note_at_birth(
+                        session, user_id=self.user_id, profile_id=self.profile_id,
+                        born=child.date_of_birth, draft=draft):
+                    await session.commit()
+                    return
             await add_observation(
                 session, user_id=self.user_id, profile_id=self.profile_id, kind=draft.kind,
                 value=draft.value, unit=draft.unit, text=draft.text,
-                observed_at=draft.observed_at, source="agent",
+                observed_at=draft.observed_at, source="agent", timed=draft.timed,
             )
             await session.commit()
+
+    async def on_birth_day(self, born):
+        from adelia.agent.record import as_draft
+        from adelia.db import AsyncSessionLocal
+        from adelia.services.birth import noted_on_birth_day
+
+        if self.profile_id is None:
+            return []
+        async with AsyncSessionLocal() as session:
+            return [as_draft(row) for row in await noted_on_birth_day(
+                session, user_id=self.user_id, profile_id=self.profile_id, born=born)]
 
     async def previous(self, kind: str, before):
         from adelia.agent.record import as_draft
@@ -296,6 +393,39 @@ def _confirm_title(name: str, locale: str) -> str:
                                    "fr": "Enregistrer dans le profil ?"}}
     return titles.get(name, {}).get(locale, titles.get(name, {}).get("es", "¿Confirmas?"))
 
+_WEEKS_REFUSED = (
+    "No he guardado ese dato: las semanas de gestación al nacer van de 22 a 44. "
+    "Dímelo otra vez con el número de semanas."
+)
+
+
+#: A date of birth the record cannot use: still to come, or not a date. Kept, it
+#: would take her age away, and with it the fever rule under 3 months (review of
+#: 2026-12-15). Refused in words: the turn goes on and she can say it again.
+_BIRTH_DATE_REFUSED = {
+    "es": "No he guardado la fecha de nacimiento: tiene que ser un día que ya haya pasado. "
+          "Dímela otra vez con el día, el mes y el año.",
+    "en": "I have not saved the date of birth: it has to be a day that has already come. "
+          "Tell me again with the day, the month and the year.",
+    "fr": "Je n’ai pas enregistré la date de naissance\u00a0: ce doit être un jour déjà passé. "
+          "Redis-la-moi avec le jour, le mois et l’année.",
+}
+
+
+#: The child of the card is not a live profile any more (deleted in another tab).
+#: Saying "Dato guardado" for a row nobody wrote, or building the briefing from
+#: the whole account because the child came back as None, are the two things this
+#: line replaces (review of 2026-12-15).
+_CHILD_GONE = {
+    "es": "No he guardado nada: ese perfil ya no está en tu cuenta. Recarga la página y "
+          "dímelo otra vez.",
+    "en": "I have not saved anything: that profile is no longer in your account. Reload the "
+          "page and tell me again.",
+    "fr": "Je n’ai rien enregistré\u00a0: ce profil n’est plus dans ton compte. Recharge la "
+          "page et dis-le-moi à nouveau.",
+}
+
+
 def _to_specialty(raw: str):
     from adelia.schemas import Specialty
     try:
@@ -319,6 +449,8 @@ async def _run_write_tool(name: str, args: dict, *, user_id: UUID, profile_id: U
             pid = await profile_service.resolve_profile_id(
                 session, user_id=user_id, profile_id=profile_id
             )
+            if pid is None and profile_id is not None:
+                return ToolOutcome(text=_CHILD_GONE.get(locale, _CHILD_GONE["es"]))
             briefing = await create_briefing(session, user_id=user_id,
                                              target_specialty=specialty, profile_id=pid)
             await session.commit()
@@ -335,16 +467,37 @@ async def _run_write_tool(name: str, args: dict, *, user_id: UUID, profile_id: U
         value = args.get("value")
         async with AsyncSessionLocal() as session:
             pid = await profile_service.resolve_profile_id(session, user_id=user_id, profile_id=profile_id)
+            if pid is None and profile_id is not None:
+                return ToolOutcome(text=_CHILD_GONE.get(locale, _CHILD_GONE["es"]))
             if pid is not None:
                 kwargs: dict = {}
                 if field == "date_of_birth":
-                    kwargs["date_of_birth"] = _date.fromisoformat(value)
+                    try:
+                        kwargs["date_of_birth"] = _date.fromisoformat(str(value).strip())
+                    except ValueError:
+                        return ToolOutcome(text=_BIRTH_DATE_REFUSED.get(
+                            locale, _BIRTH_DATE_REFUSED["es"]))
                 elif field == "sex":
                     kwargs["sex"] = value
                 elif field == "display_name":
                     kwargs["display_name"] = value
+                elif field == "gestational_weeks":
+                    # «Nació en la semana 32»: what moves her growth to the
+                    # corrected age (pediatrics.growth_age). A number the model
+                    # made up or misread is refused in words, never stored.
+                    try:
+                        kwargs["gestational_weeks"] = int(str(value).strip())
+                    except ValueError:
+                        return ToolOutcome(text=_WEEKS_REFUSED)
                 if kwargs:
-                    await profile_service.update_profile(session, profile_id=pid, user_id=user_id, **kwargs)
+                    try:
+                        await profile_service.update_profile(
+                            session, profile_id=pid, user_id=user_id, **kwargs)
+                    except profile_service.BirthDateInFuture:
+                        return ToolOutcome(text=_BIRTH_DATE_REFUSED.get(
+                            locale, _BIRTH_DATE_REFUSED["es"]))
+                    except ValueError:
+                        return ToolOutcome(text=_WEEKS_REFUSED)
             await session.commit()
         return ToolOutcome(text="Dato guardado en el perfil.")
     return ToolOutcome(text="(nada que hacer)")

@@ -20,12 +20,14 @@ from adelia.routers import (
     briefings,
     chat,
     consent,
+    daily,
     demo,
     documents,
     enrichment,
     funnel,
     guest,
     health,
+    history,
     ingestion,
     ingestion_webhooks,
     clinical,
@@ -126,6 +128,25 @@ async def _daily_diary_reminder() -> None:
             logger.info("daily diary reminder sent to %d chat(s)", sent)
         except Exception:  # noqa: BLE001 — one bad day must not kill the loop
             logger.exception("daily diary reminder failed")
+
+
+async def _reminders_by_telegram() -> None:
+    """Every minute, the reminders whose hour has just come go out to the
+    parent's linked Telegram chat (services/reminders.send_due)."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from adelia.services.reminders import send_due
+
+    tz = ZoneInfo(settings.diary_reminder_tz)
+    while True:
+        await asyncio.sleep(60)
+        try:
+            sent = await send_due(datetime.now(tz))
+            if sent:
+                logger.info("reminders sent to %d chat(s)", sent)
+        except Exception:  # noqa: BLE001 - one bad minute must not kill the loop
+            logger.exception("sending reminders failed")
 
 
 #: Waits before trying again a corpus file that stopped on a 429 or a network
@@ -261,8 +282,9 @@ async def lifespan(app: FastAPI):
     sweep_task = asyncio.create_task(_periodic_tombstone_sweep())
     analytics_purge_task = asyncio.create_task(_periodic_analytics_purge())
     logger.info("periodic blob tombstone sweep scheduled every %ds", SWEEP_INTERVAL_S)
-    reminder_task = None
+    reminder_task = todo_task = None
     if settings.telegram_bot_token:
+        todo_task = asyncio.create_task(_reminders_by_telegram())
         reminder_task = asyncio.create_task(_daily_diary_reminder())
         logger.info("daily diary reminder scheduled at %02d:00 %s",
                     settings.diary_reminder_hour, settings.diary_reminder_tz)
@@ -277,7 +299,7 @@ async def lifespan(app: FastAPI):
     await drain_erasure_sweeps()
     # And the embedding fills a guest's creation starts after its 201.
     await guest.drain_seed_tasks()
-    for task in (corpus_task, sweep_task, analytics_purge_task, reminder_task):
+    for task in (corpus_task, sweep_task, analytics_purge_task, reminder_task, todo_task):
         if task is None:
             continue
         task.cancel()
@@ -390,6 +412,8 @@ app.include_router(clinical.router)
 app.include_router(billing.router)
 app.include_router(agent.router)
 app.include_router(today.router)
+app.include_router(history.router)
+app.include_router(daily.router)
 # Public, unauthenticated, and deliberately last so the list reads as
 # "everything above needs a session; these do not" (audit 4.6, 4.8). The
 # analytics reads are admin-only, but its writes are public like the funnel's.

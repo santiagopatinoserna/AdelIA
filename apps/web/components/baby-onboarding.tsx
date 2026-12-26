@@ -6,6 +6,13 @@ import { useTranslations } from "next-intl";
 import { Baby, Loader2 } from "lucide-react";
 
 import { onboarding } from "@/lib/api-client-browser";
+import {
+  BirthFields,
+  EMPTY_BIRTH,
+  birthErrorKey,
+  needsBirthDate,
+  readBirth,
+} from "@/components/birth-fields";
 import { todayInAppZone } from "@/lib/dates";
 
 // Three questions, asked once, before the panel (audit 4.3). Between the magic
@@ -17,12 +24,20 @@ import { todayInAppZone } from "@/lib/dates";
 // Skippable on purpose, and the skip is one tap: a parent arriving at 3 a.m.
 // with a feverish baby has to reach the app first and answer forms later. The
 // agent asks for the date of birth again, in context, when it needs it.
+//
+// What she was measured at birth (weight, length, head, weeks) sits folded
+// under the three questions: one line until she opens it, so the screen asks
+// no more than before of the mother who has no report at hand
+// (ADELIA_SIMPLE.md, point 2). The hint under the date went the same day: the
+// subtitle already says what the date is for, and it said it twice.
 export function BabyOnboardingForm({ locale }: { locale: string }) {
   const t = useTranslations("onboarding");
+  const tBirth = useTranslations("birth");
   const router = useRouter();
   const [name, setName] = useState("");
   const [dob, setDob] = useState("");
   const [sex, setSex] = useState("");
+  const [birth, setBirth] = useState(EMPTY_BIRTH);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -51,6 +66,15 @@ export function BabyOnboardingForm({ locale }: { locale: string }) {
       setError(t("errorFutureDob"));
       return;
     }
+    const atBirth = readBirth(birth);
+    if (atBirth.invalid) {
+      setError(tBirth(birthErrorKey(atBirth.invalid)));
+      return;
+    }
+    if (!dob && needsBirthDate(atBirth.payload)) {
+      setError(tBirth("errorNeedsDob"));
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -58,6 +82,7 @@ export function BabyOnboardingForm({ locale }: { locale: string }) {
         display_name: trimmed,
         date_of_birth: dob || null,
         sex: (sex || null) as "M" | "F" | "other" | null,
+        ...atBirth.payload,
       });
       leave();
     } catch {
@@ -113,12 +138,8 @@ export function BabyOnboardingForm({ locale }: { locale: string }) {
           max={today}
           value={dob}
           onChange={(e) => setDob(e.target.value)}
-          aria-describedby="baby-dob-hint"
           className="ad-field mt-1.5 min-h-[44px] w-full px-3 py-2 text-sm"
         />
-        <p id="baby-dob-hint" className="mt-1.5 text-xs text-ink-faint">
-          {t("dobHint")}
-        </p>
       </div>
 
       <div>
@@ -137,6 +158,8 @@ export function BabyOnboardingForm({ locale }: { locale: string }) {
           <option value="other">{t("sexOther")}</option>
         </select>
       </div>
+
+      <BirthFields value={birth} onChange={setBirth} idPrefix="baby-birth" />
 
       {error && (
         <p

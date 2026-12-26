@@ -58,6 +58,13 @@ test("no spec sends a question with a bare fill and Enter or a tap on send", () 
   expect(offenders).toEqual([]);
 });
 
+// Not about asking, but about the whole suite too: until 2026-12-15 five specs
+// left their screenshots in ~/dev/adelia-design, which is a folder of one
+// person's machine. `test.info().outputPath` puts them with the run's results.
+test("no spec reaches into the home folder of whoever runs the suite", () => {
+  expect(SPECS.filter((f) => /\bhomedir\(/.test(code(f)))).toEqual([]);
+});
+
 test("a context a spec opens with its own options gets no service worker either", async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
   const page = await context.newPage();

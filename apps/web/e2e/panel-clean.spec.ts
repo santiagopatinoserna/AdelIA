@@ -127,20 +127,33 @@ test("the first screen is the conversation; the rest is once, folded, under Más
   await expect(page.getByRole("complementary")).toHaveCount(0);
   await expect(page.getByText(LINK_TELEGRAM, { exact: true })).toBeHidden();
 
-  // Few things to tap: record, the example, Más, the field, the mic, send.
+  // Few things to tap: record, Más, the clip, the field and the mic. The
+  // example question left for "Preguntar" (2026-12-15), so one fewer than
+  // the six this allowed. "Hoy" is one line with a link to its detail since
+  // the same day (question 11 of ADELIA_SIMPLE.md): counted by its name, so
+  // the five stay five for everything else.
   const controls = await panelControls(page);
-  expect(controls.length, controls.join(" | ")).toBeLessThanOrEqual(6);
+  const others = controls.filter((name) => name !== "Ver lo de hoy");
+  expect(others.length, controls.join(" | ")).toBeLessThanOrEqual(5);
+  expect(controls.length - others.length, controls.join(" | ")).toBe(1);
+  await expect(page.getByTestId("ask-example")).toHaveCount(0);
 
   // Más: closed, one line, and each door once.
   await expect(more(page)).not.toHaveAttribute("open", "");
   await openMore(page);
-  for (const name of [es.panel.briefing, es.panel.questionnaire, es.panel.import]) {
+  for (const name of [
+    es.panel.briefing, es.consulta.navLabel, es.panel.questionnaire, es.panel.import,
+    es.enrichment.tabs.profiles, "Chat",
+  ]) {
     await expect(page.getByRole("link", { name, exact: true }), name).toHaveCount(1);
   }
+  // Switched off, not under "Más": the reference lookups have no door at all.
+  await expect(page.locator('a[href$="/dashboard/enrichment"]')).toHaveCount(0);
   await expect(more(page).getByText(LINK_TELEGRAM, { exact: true })).toHaveCount(1);
   await expect(page.getByText(LINK_TELEGRAM, { exact: true })).toHaveCount(1);
-  // Not repeated: upload, consult and settings are tabs of the bottom bar.
-  await expect(more(page).getByRole("link", { name: /Subir/ })).toHaveCount(0);
+  // Not repeated: upload is the clip of the field and settings the gear of
+  // the top bar.
+  await expect(more(page).getByRole("link", { name: /Subir|Ajustes/ })).toHaveCount(0);
   // Every control in Más is a real touch target.
   for (const el of await more(page).locator("a[href], button").all()) {
     const box = (await el.boundingBox())!;

@@ -15,8 +15,16 @@ import type { CardActionHandler } from "./cards/card-renderer";
 //     in, the Telegram diary, documents waiting. Each can be closed for good;
 //     the server remembers it per account (services/dismissals), so it does
 //     not come back after a reload or on another phone;
-//   * the doors that have no tab of their own. Upload, consult, history and
-//     settings are tabs of the bottom bar and are not repeated here
+//   * the doors that are not in the menu. Since the menu went down to
+//     Guardar, Historial and Preguntar (docs/specs/ADELIA_SIMPLE.md, "Quitar
+//     antes de añadir") this fold is where the rest lives, and the rule for
+//     what gets a row is: it keeps something of hers or does something for
+//     her. So the visit summary, consult mode, the questionnaire, imports,
+//     the children's profiles (the only way to add a sibling or correct a
+//     birth date) and the earlier chat, which keeps the conversations she had
+//     there. The reference lookups (genomics, trials, drugs, codes, lab
+//     ranges) get none: their pages are intact and nothing links to them.
+//     Settings is the gear of the top bar and is not repeated here
 //     (UX_PRINCIPLES 18).
 // A guest is trying AdelIA with Lucía: she gets the one door that keeps what
 // she did ("Guardar mi cuenta") and the visit summary, which works on Lucía's
@@ -38,16 +46,30 @@ export function PanelMore({
 }) {
   const t = useTranslations("panel");
   const tg = useTranslations("guestSpace");
+  const tc = useTranslations("consulta");
+  const te = useTranslations("enrichment.tabs");
+  const td = useTranslations("dashboard");
+  // Día a día (docs/specs/DIA_A_DIA.md, 2026-12-21) has its door here and not
+  // in the menu, which stays Guardar, Historial and Preguntar. First, because
+  // it is the one of these she is meant to open every day; a guest has it too,
+  // since Lucía has a date of birth and so a list.
+  const daily: Door = { href: "/dashboard/dia-a-dia", label: td("navDaily"), testId: "daily-door" };
   const offers = cards.filter((c) => c.type === "action" || c.type === "question");
   const doors: Door[] = isGuest
     ? [
         { href: "/dashboard/guardar", label: tg("saveLink"), testId: "save-account" },
+        daily,
         { href: "/dashboard/briefings/new", label: t("briefing") },
       ]
     : [
+        daily,
         { href: "/dashboard/briefings/new", label: t("briefing") },
+        { href: "/dashboard/consulta", label: tc("navLabel") },
         { href: "/dashboard/questionnaire", label: t("questionnaire") },
         { href: "/dashboard/ingestion", label: t("import") },
+        { href: "/dashboard/enrichment/profiles", label: te("profiles") },
+        // "Chat" in the three languages, as the menu named it.
+        { href: "/dashboard/chat", label: "Chat" },
       ];
   return (
     <details data-testid="panel-more" className="group/more mt-8 border-t border-line">

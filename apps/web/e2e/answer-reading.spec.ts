@@ -1,6 +1,4 @@
 import { expect, test, type Page } from "@playwright/test";
-import { mkdir } from "node:fs/promises";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { createElement } from "react";
@@ -21,7 +19,6 @@ test.beforeEach(async ({ page }) => forceKeylessDemo(page));
 
 // These responses exercise presentation only, not the model or clinical correctness.
 test.use({ viewport: { width: 390, height: 844 } });
-const shots = join(homedir(), "dev/adelia-design/shots/answer-reading");
 const disclaimer = "AdelIA no sustituye a tu pediatra. Verifica con tu médico antes de tomar decisiones clínicas.";
 const citation = {
   tag: "ev_1", source_id: "source-1", chunk_id: "chunk-1",
@@ -41,13 +38,13 @@ async function answerWith(page: Page, answer: string, kind = "answer", withSourc
   await expect(page.getByTestId("demo-answer")).toBeVisible();
 }
 
+// With the run's other results, not in a folder of whoever runs the suite.
 async function screenshot(page: Page, name: string) {
-  await mkdir(shots, { recursive: true });
   await page.getByTestId("demo-answer").scrollIntoViewIfNeeded();
   console.log(`${name}: ${await page.getByTestId("demo-answer").innerText()}`);
   // Exclude only Next's development overlay from evidence, never product content.
   await page.screenshot({
-    path: join(shots, `${name}.png`), fullPage: true,
+    path: test.info().outputPath(`${name}.png`), fullPage: true,
     style: "nextjs-portal { display: none !important; }",
   });
 }

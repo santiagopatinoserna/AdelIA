@@ -12,13 +12,16 @@ Two auth strategies, matching repo convention:
 from __future__ import annotations
 
 import uuid
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 import sqlalchemy as sa
 
+from adelia.agent.graph import LOCAL_TZ
 from adelia.db import AsyncSessionLocal
-from adelia.models import ConsentEvent, User
+from adelia.models import BlobTombstone, ConsentEvent, Document, Profile, User
 from adelia.main import app
+from adelia.routers.documents import MAX_UPLOAD_BYTES, recording_start
 
 from tests.pg_gate import PG_AVAILABLE
 from tests.test_auth import make_token
@@ -224,3 +227,128 @@ async def test_upload_consulta_creates_consent_event_atomically(client, monkeypa
     assert len(events) == 1
     assert events[0].event_type == "recording_informed_professional"
     assert events[0].policy_version == "2026-08-17"
+
+
+# --- a visit recovered from the phone is filed when it happened (2026-12-15) ---
+
+_BORN = date(2026, 5, 10)
+_NOW = datetime(2026, 12, 15, 18, 0, tzinfo=timezone.utc)
+
+
+@pytest.mark.parametrize("said, kept", [
+    # What the recorder sends: Date.toISOString(), UTC with a Z.
+    ("2026-12-13T09:15:00.000Z", datetime(2026, 12, 13, 9, 15, tzinfo=timezone.utc)),
+    ("2026-12-13T10:15:00+01:00", datetime(2026, 12, 13, 9, 15, tzinfo=timezone.utc)),
+    ("2026-12-15T18:00:00Z", _NOW),
+    # A phone whose clock runs ahead, by a second or by a year.
+    ("2026-12-15T18:00:01Z", None),
+    ("2027-12-13T09:15:00Z", None),
+    # The day she was born counts from its first minute in Madrid (UTC+2).
+    ("2026-05-09T22:00:00Z", datetime(2026, 5, 9, 22, 0, tzinfo=timezone.utc)),
+    ("2026-05-09T21:59:59Z", None),
+    ("1970-01-01T00:00:00Z", None),
+    ("0001-01-01T00:00:00+23:59", None),
+    # Not a moment: no zone, no hour, no date, nothing.
+    ("2026-12-13T09:15:00", None),
+    ("2026-12-13", None),
+    ("el lunes", None),
+    ("", None),
+    (None, None),
+])
+def test_the_phone_s_clock_is_believed_only_where_it_can_be_true(said, kept):
+    assert recording_start(said, _BORN, _NOW) == kept
+
+
+def test_with_no_birth_date_there_is_nothing_to_hold_the_clock_against():
+    assert recording_start("2026-12-13T09:15:00Z", None, _NOW) is None
+
+
+@pytest.mark.skipif(
+    not PG_AVAILABLE,
+    reason="needs Postgres + MinIO running (docker compose up -d), same as test_documents.py",
+)
+async def test_a_recovered_visit_is_filed_on_the_day_it_was_recorded(client, monkeypatch):
+    """Recorded on Monday, uploaded on Thursday: Historial, the list and its own
+    page say Monday, and the audio still goes 7 days after the upload."""
+    from adelia.config import settings
+    from adelia.routers import documents
+
+    monkeypatch.setattr(settings, "auth_secret", "test-secret")
+
+    async def _no_pipeline(*_args):
+        """What is under test is the row the upload writes, not what follows."""
+
+    monkeypatch.setattr(documents, "process_document", _no_pipeline)
+    user_id = await _seed_user(f"consulta-hora-{uuid.uuid4()}@adelia.app")
+    now = datetime.now(timezone.utc)
+    async with AsyncSessionLocal() as session:
+        child = Profile(user_id=user_id, display_name="Leo", relationship="child",
+                        date_of_birth=now.date() - timedelta(days=200), is_default=True)
+        session.add(child)
+        await session.commit()
+        child_id = child.id
+    headers = {"Authorization": f"Bearer {make_token(str(user_id))}"}
+
+    async def upload(said: datetime | None, source: str = "consulta") -> dict:
+        data = {"source": source, "consent_policy_version": "2026-08-17", "locale": "es",
+                "profile_id": str(child_id)}
+        if said is not None:
+            data["recorded_at"] = said.isoformat()
+        resp = await client.post(
+            "/documents", headers=headers, data=data,
+            files={"file": ("c.webm", b"audio", "audio/webm;codecs=opus")})
+        assert resp.status_code == 201, resp.text
+        return resp.json()
+
+    recorded = (now - timedelta(days=3)).replace(microsecond=0)
+    visit = await upload(recorded)
+    assert datetime.fromisoformat(visit["created_at"]) == recorded
+
+    day = recorded.astimezone(LOCAL_TZ).date().isoformat()
+    shown = (await client.get(
+        "/history", headers=headers,
+        params={"profile_id": str(child_id), "month": day[:7]})).json()
+    filed = {d["day"]: [doc["id"] for doc in d["documents"]] for d in shown["days"]}
+    assert visit["id"] in filed[day]
+
+    # The clocks that cannot be true, the recording that says nothing, and a
+    # document that is not a visit: the moment of the upload.
+    for said, source in ((now + timedelta(hours=2), "consulta"),
+                         (now - timedelta(days=400), "consulta"),
+                         (None, "consulta"), (recorded, "web")):
+        out = await upload(said, source)
+        at = datetime.fromisoformat(out["created_at"])
+        assert now <= at <= datetime.now(timezone.utc), (said, source)
+
+    async with AsyncSessionLocal() as session:
+        doc = await session.get(Document, uuid.UUID(visit["id"]))
+        due = await session.scalar(
+            sa.select(BlobTombstone.not_before).where(BlobTombstone.s3_key == doc.s3_key))
+        consent = await session.scalar(
+            sa.select(ConsentEvent.created_at).where(ConsentEvent.document_id == doc.id))
+        # Left processed: an unprocessed row is a real pipeline on the next boot.
+        await session.execute(sa.update(Document).where(Document.user_id == user_id)
+                              .values(processed_at=now))
+        await session.commit()
+    assert now + timedelta(days=7) <= due <= datetime.now(timezone.utc) + timedelta(days=7)
+    assert consent >= now - timedelta(seconds=5)  # when it was uploaded is kept there
+
+
+async def test_a_file_one_byte_over_the_ceiling_is_refused_without_reading_it(
+    client, auth_headers, monkeypatch
+):
+    """Inside the margin the form is allowed (adelia/body_limit.py) and over the
+    file's own: the parser already knows its size, so it never reaches memory."""
+    from starlette.datastructures import UploadFile
+
+    async def read(self, size=-1):
+        raise AssertionError("the file was read before its size was looked at")
+
+    monkeypatch.setattr(UploadFile, "read", read)
+    resp = await client.post(
+        "/documents",
+        headers=auth_headers,
+        files={"file": ("a.pdf", b"\0" * (MAX_UPLOAD_BYTES + 1), "application/pdf")},
+    )
+    assert resp.status_code == 413
+    assert resp.json()["detail"] == "File exceeds 50 MB limit"

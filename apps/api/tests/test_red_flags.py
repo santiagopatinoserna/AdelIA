@@ -180,6 +180,84 @@ def test_everyday_questions_do_not_fire(question, age):
     assert detect(question, age_months=age) is None, question
 
 
+# A head circumference is written like a fever (review of 2026-12-15): point 2 of
+# ADELIA_SIMPLE.md asks for these lines, and each one answered "go to the
+# emergency department" to the mother of a baby under 3 months.
+
+
+@pytest.mark.parametrize("age", [1, 2])
+@pytest.mark.parametrize("line", [
+    "perímetro craneal 38,5",
+    "pesa 4,5 kg, mide 55 cm y PC 38,5",
+    "peso 4,6 kg, talla 55,5 cm, perímetro cefálico 38,2 cm",
+    "PC: 38,5",
+    "su perímetro cefálico es de 38.5",
+    "talla 55,5 cm y 38,5 de perímetro craneal",
+    "tiene 38,5 cm de cabeza",
+    "longitud 42,5",
+    "mide 41,5 centímetros",
+    "head circumference 38.5 cm",
+    "tour de tête 38,5 cm",
+    # The whole names in English and French, read like the Spanish ones
+    # (question 42, decided by Santiago on 2026-12-15).
+    "head circumference 38.5",
+    "périmètre crânien 38,5",
+    "périmètre céphalique 38,5",
+    "tour de tête 38,5",
+    "Her head circumference is 38.5",
+    "weighs 4.5 kg, length 55 cm, head circumference: 38.5",
+    "son tour de tête est de 38,5",
+    "elle pèse 4,5 kg et 38,5 de périmètre crânien",
+    "38,5 de tour de tête",
+])
+def test_a_measure_in_centimetres_is_not_a_fever(line, age):
+    assert temperature_in(line) is None, line
+    assert detect(line, age_months=age) is None, line
+
+
+@pytest.mark.parametrize("age", [1, 2])
+@pytest.mark.parametrize("line", [
+    "tiene 38,5",
+    "38,5 de fiebre",
+    "tiene 38,5 y mide 55 cm",
+    "PC 38,5 y 38,2 de temperatura",
+    "mide 55 cm, tiene 38,4",
+    # In doubt, it fires.
+    "PC 38,5 cm y tiene 38,2",           # the length goes, the fever stays
+    "talla 55, 38,5 esta mañana",        # the name already has its number
+    "mide 55 cm de talla 38,5 en la axila",
+    "tiene 38,5 de talla 55",
+    "le mide 38,5",                      # how a thermometer is told
+    "el termómetro mide 38,5",
+    "PC 38,5 y está muy caliente",
+    "PC 38,5, fiebe desde ayer",         # misspelt
+    "mide 38,5 grados",
+    "PC 38,5 °C",
+    "PC 37 y 38,5",
+    "perímetro craneal bien, 38,5",
+    # Half a name is still in doubt, and so is the name with anything of heat.
+    "perímetro 38,5",
+    "périmètre 38,5",
+    "head 38.5",
+    "head circumference 38.5 and a temperature of 38.2",
+    "head circumference 38.5, she has 38.2",
+    "head circumference 38.5 and she is really hot",
+    "head circumference 38.5, burning since last night",
+    "head circumference fine, 38.5",
+    "she has 38.5",
+    "il a 38,5 de fièvre",
+    "tour de tête 38,5 et il a 38,2",
+    "tour de tête 38,5, elle est toute chaude",
+    "tour de tête 38,5, il brûle",
+    "périmètre crânien 38,5 °C",
+    "43 de tour de tête, 38,5 ce matin",
+    "55 cm de tour de tête 38,5",
+])
+def test_a_fever_next_to_a_measure_still_fires(line, age):
+    flag = detect(line, age_months=age)
+    assert flag is not None and flag.code == "fever_under_3_months", line
+
+
 def test_empty_and_whitespace_are_not_flags():
     assert detect("") is None
     assert detect("   ") is None

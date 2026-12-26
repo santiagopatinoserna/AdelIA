@@ -5,6 +5,13 @@ import { useTranslations } from "next-intl";
 import { Users } from "lucide-react";
 
 import { enrichment } from "@/lib/api-client-browser";
+import {
+  BirthFields,
+  EMPTY_BIRTH,
+  birthErrorKey,
+  needsBirthDate,
+  readBirth,
+} from "@/components/birth-fields";
 import type { Profile, Relationship } from "@/lib/enrichment-types";
 
 const RELATIONSHIPS: Relationship[] = ["self", "child", "parent", "spouse", "sibling", "other"];
@@ -18,6 +25,9 @@ export default function ProfilesPage() {
   const [newRel, setNewRel] = useState<Relationship>("child");
   const [newDob, setNewDob] = useState("");
   const [newSex, setNewSex] = useState("");
+  // A second child starts at birth like the first one did (the baby screen,
+  // components/baby-onboarding.tsx): the same folded boxes, only for a child.
+  const [newBirth, setNewBirth] = useState(EMPTY_BIRTH);
 
   async function refresh() {
     try {
@@ -34,16 +44,28 @@ export default function ProfilesPage() {
 
   async function handleAdd() {
     if (!newName.trim()) return;
+    const atBirth = readBirth(newRel === "child" ? newBirth : EMPTY_BIRTH);
+    if (atBirth.invalid) {
+      setError(t(`birth.${birthErrorKey(atBirth.invalid)}`));
+      return;
+    }
+    if (!newDob && needsBirthDate(atBirth.payload)) {
+      setError(t("birth.errorNeedsDob"));
+      return;
+    }
+    setError(null);
     try {
       await enrichment.createProfile({
         display_name: newName,
         relationship: newRel,
         date_of_birth: newDob || null,
         sex: newSex || null,
+        ...atBirth.payload,
       });
       setNewName("");
       setNewDob("");
       setNewSex("");
+      setNewBirth(EMPTY_BIRTH);
       setShowAdd(false);
       await refresh();
     } catch (e) {
@@ -167,6 +189,9 @@ export default function ProfilesPage() {
             <option value="F">F</option>
             <option value="other">{t("enrichment.profiles.other")}</option>
           </select>
+          {newRel === "child" && (
+            <BirthFields value={newBirth} onChange={setNewBirth} idPrefix="profile-birth" />
+          )}
           <div className="flex gap-2">
             <button
               type="button"

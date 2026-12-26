@@ -8,9 +8,13 @@ who is reporting a symptom or asking for help to `other`.
 """
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import pytest
 from pydantic import ValidationError
 
+from adelia.agent import diary
 from adelia.agent.route import RouteDecision, route_by_rules
 from adelia.enrichment.profile_service import ProfileFacts
 
@@ -57,6 +61,38 @@ def test_a_report_that_asks_a_question_is_not_a_record():
     assert d is not None and d.intent == "plan"
 
 
+@pytest.mark.parametrize("message", [
+    "al nacer pesó 3,2 kg",
+    "a los 2 meses pesaba 5,1 kg",
+    "el 12 de octubre pesó 7,1 kg",
+    "hace 3 semanas pesó 6,8 kg",
+    "anteayer se tomó 150 ml",
+    "at birth she weighed 3.2 kg",
+    "à la naissance il pesait 3,2 kg",
+])
+def test_a_reading_with_its_own_day_is_a_record(message):
+    """Her record from birth (agent/record, 2026-11-24): a past day is told in the
+    preterite («pesó», «tomó»), which the compound-past rule does not read, so
+    these went to the classifier and, with it down, nowhere."""
+    d = route_by_rules(message, locale="es", has_account=True, facts=KNOWN_AGE)
+    assert d is not None and d.intent == "record" and d.via == "rule", message
+
+
+@pytest.mark.parametrize("message, intent", [
+    ("¿es normal que al nacer pesara 3,2 kg?", "question"),
+    ("¿cuánto debería pesar a los 2 meses?", "question"),
+])
+def test_a_day_in_a_question_does_not_make_it_a_record(message, intent):
+    d = route_by_rules(message, locale="es", has_account=True, facts=KNOWN_AGE)
+    assert d is not None and d.intent == intent
+
+
+def test_a_dated_reading_with_a_worry_is_not_a_record():
+    d = route_by_rules("al nacer pesó 2 kg y me preocupa", locale="es", has_account=True,
+                       facts=KNOWN_AGE)
+    assert d is None or d.intent != "record"
+
+
 # --- track: the child's own data, only with an account ----------------------
 
 
@@ -76,6 +112,69 @@ def test_a_question_about_her_own_child_data_is_track(message):
 def test_without_an_account_there_is_no_record_to_track_so_it_is_a_question():
     d = route_by_rules("que vacunas le tocan ahora", locale="es", has_account=False, facts=None)
     assert d is not None and d.intent == "question"
+
+
+# --- track: what she noted, asked back (2026-11-21) ---------------------------
+#
+# Before, every one of these went to the classifier, and the apiretal one to
+# the guidelines by rule. Her answer is in her notes (agent/diary).
+
+
+@pytest.mark.parametrize("message", [
+    "¿Cuánto ha comido hoy?",
+    "cuantas tomas lleva hoy",
+    "¿Cuántos biberones ha tomado esta semana?",
+    "¿Cómo va su peso?",
+    "¿cuánto pesa?",
+    "¿cuándo fue la última fiebre?",
+    "¿Cuándo le di la última dosis de apiretal?",
+    "¿cuántos ml de apiretal le he dado hoy?",
+    "¿cuánto durmió ayer?",
+    "a qué hora tomó el último biberón",
+    "q he anotado hoy",
+    "how much has she eaten today?",
+    "when was her last feed?",
+    "how is her weight going?",
+    "combien de biberons aujourd'hui ?",
+    "comment évolue son poids ?",
+    "quand a-t-il mangé la dernière fois ?",
+    # «my baby» and «mon bébé»: a catalog cannot say «she» or «il» of a child
+    # whose sex it does not know, and these went to the classifier.
+    "How much has my baby eaten this week?",
+    "How is my baby's weight going?",
+    "How is my baby’s weight going?",
+    "how many bottles did the baby have yesterday?",
+    "Combien mon bébé a-t-il mangé cette semaine ?",
+    "combien de biberons mon bébé a-t-il pris hier ?",
+])
+def test_a_question_about_what_she_noted_is_track(message):
+    d = route_by_rules(message, locale="es", has_account=True, facts=KNOWN_AGE)
+    assert d is not None and d.intent == "track" and d.via == "rule"
+
+
+def test_without_an_account_a_question_about_notes_is_a_question():
+    d = route_by_rules("¿cuánto ha comido hoy?", locale="es", has_account=False, facts=None)
+    assert d is not None and d.intent == "question"
+
+
+@pytest.mark.parametrize("message", [
+    # A rule of thumb keeps its sourced answer.
+    "¿cuánto debe comer un bebé de 4 meses?",
+    "¿cuánto pesa un bebé de 6 meses?",
+    "hoy ha comido poco, ¿es normal?",
+    "¿cuántos ml toma un bebé de 2 meses?",
+    "how much should a 3 month old eat?",
+    "how much should my baby eat?",
+    "combien de biberons doit boire un bébé de 3 mois ?",
+    "combien mon bébé doit-il manger ?",
+    "combien un bébé de 3 mois a-t-il besoin de dormir ?",
+    # A worry keeps the plan.
+    "¿cuántas veces ha vomitado? estoy preocupada",
+    "no ha comido nada desde ayer y está muy decaída, qué hago",
+])
+def test_a_rule_of_thumb_or_a_worry_is_not_her_notes(message):
+    d = route_by_rules(message, locale="es", has_account=True, facts=KNOWN_AGE)
+    assert d is None or d.intent != "track"
 
 
 # --- plan: she wants to know what to do --------------------------------------
@@ -309,3 +408,76 @@ def test_vitamin_k_is_not_shorthand():
 
     assert read_shorthand("le pusieron la vitamina k al nacer") == (
         "le pusieron la vitamina k al nacer")
+
+
+# --- length and head circumference (2026-12-14) -------------------------------
+
+
+@pytest.mark.parametrize("message", [
+    "ya mide 72 cm",
+    "talla 68 cm, PC 43",
+    "perímetro craneal 43 cm",
+    "En la revisión: peso 7,2 kg, talla 68 cm, PC 43 cm",
+    "al nacer midió 50 cm",
+])
+def test_a_length_or_a_head_circumference_is_noted_by_rule(message):
+    """A check-up is written as nouns with no verb. Without this rule, and with
+    no model to ask, such a line was answered as a question."""
+    d = route_by_rules(message, locale="es", has_account=True, facts=KNOWN_AGE)
+    assert d is not None and d.intent == "record", message
+
+
+@pytest.mark.parametrize("message", [
+    "¿cuánto mide?",
+    "¿cómo va su talla?",
+    "¿cómo va su perímetro craneal?",
+    "¿cómo va su crecimiento?",
+    "how tall is she?",
+    "combien mesure-t-elle ?",
+])
+def test_a_question_about_her_growth_is_looked_up_in_her_notes(message):
+    d = route_by_rules(message, locale="es", has_account=True, facts=KNOWN_AGE)
+    assert d is not None and d.intent == "track", message
+
+
+@pytest.mark.parametrize("message,locale", [
+    ("how long is she sleeping at night?", "en"),
+    ("how long is she awake?", "en"),
+    ("¿cuánto mide el bulto?", "es"),
+])
+def test_a_long_night_or_a_lump_is_not_looked_up_as_her_length(message, locale):
+    """Her notes hold her own centimetres, nothing about these (review of
+    2026-12-15): they go where they went before her length was a kind."""
+    d = route_by_rules(message, locale=locale, has_account=True, facts=KNOWN_AGE)
+    assert d is None or d.intent != "track", message
+
+
+def test_a_measurement_with_a_worry_is_not_filed_away():
+    d = route_by_rules("mide 68 cm y me preocupa que no crezca, ¿qué hago?", locale="es",
+                       has_account=True, facts=KNOWN_AGE)
+    assert d is None or d.intent != "record"
+
+
+# --- the questions the "Preguntar" screen offers (2026-12-15) -----------------
+#
+# The screen shows two questions about her own notes, one tap each
+# (apps/web/components/agent/agent-canvas.tsx, `showcaseAsk.fed` and
+# `showcaseAsk.weight`). An example the product itself offers must not depend on
+# a classifier that is down without a key: the rule reads it, and the diary
+# knows what to count. Read from the catalogs, so a reworded example that the
+# rule no longer reads fails here and not in front of her.
+
+MESSAGES_DIR = Path(__file__).resolve().parents[3] / "apps" / "web" / "messages"
+OFFERED = {"fed": (("feed",), 7), "weight": (("weight",), None)}
+
+
+@pytest.mark.parametrize("locale", ["es", "en", "fr"])
+@pytest.mark.parametrize("key", sorted(OFFERED))
+def test_the_questions_the_ask_screen_offers_are_answered_from_her_notes(locale, key):
+    catalog = json.loads((MESSAGES_DIR / f"{locale}.json").read_text(encoding="utf-8"))
+    question = catalog["showcaseAsk"][key]
+    d = route_by_rules(question, locale=locale, has_account=True, facts=KNOWN_AGE)
+    assert d is not None and d.intent == "track" and d.via == "rule", question
+    ask = diary.parse_question(question)
+    kinds, days = OFFERED[key]
+    assert ask is not None and ask.kinds == kinds and ask.days == days, question

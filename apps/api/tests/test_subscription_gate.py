@@ -94,6 +94,8 @@ PAID_ROUTES = [
     ("chat-turn", "POST", "/chat"),
     ("briefings-generate", "POST", "/briefings"),
     ("agent-turn", "POST", "/agent/turn"),
+    # Her voice into text for the panel's field: seconds of Voxtral (2026-12-14).
+    ("agent-dictation", "POST", "/agent/dictation"),
     ("enrichment", "GET", "/enrichment/coverage"),
     ("ingestion", "GET", "/ingestion/guides"),
     ("shares-create", "POST", "/shares"),
@@ -107,6 +109,14 @@ FREE_ROUTES = [
     ("agent-suggestions", "GET", "/agent/suggestions"),
     ("shares-list", "GET", "/shares"),
     ("data-export", "GET", "/users/me/export"),
+    # Her original file back (the vault promise, 2026-11-24). An unknown id is
+    # enough: a paywalled route answers 402 before it looks the document up.
+    ("documents-original", "GET", "/documents/00000000-0000-0000-0000-000000000000/file"),
+    # Historial: what she noted and filed, month by month (2026-11-25).
+    ("history", "GET", "/history"),
+    # Día a día: public lists and her own ticks, no model (2026-12-21). Without
+    # a child it answers 404, which is not the paywall's 402.
+    ("daily", "GET", "/daily"),
 ]
 
 
@@ -118,6 +128,11 @@ async def _call(client, method: str, path: str, headers: dict[str, str]):
                 headers=headers,
                 files={"file": ("informe.pdf", b"%PDF-1.4 fake", "application/pdf")},
             )
+        if path == "/agent/dictation":
+            # Not audio on purpose: past the paywall the route answers 415 and
+            # no transcriber is called, whatever key a developer's .env holds.
+            return await client.post(
+                path, headers={**headers, "Content-Type": "text/plain"}, content=b"hola")
         return await client.post(path, headers=headers, json={})
     return await client.get(path, headers=headers)
 
