@@ -1,6 +1,16 @@
 import { type BrowserContext, type Page, expect, test } from "@playwright/test";
 
-import { type ModelGuard, armModelGuard, eraseGuest, note, pageErrors, sessionUserId, shot } from "./browser";
+import {
+  type ModelGuard,
+  armModelGuard,
+  eraseGuest,
+  eraseLeftGuests,
+  keepGuestSession,
+  note,
+  pageErrors,
+  sessionUserId,
+  shot,
+} from "./browser";
 import { saveGuest } from "./guests";
 import { ADMIN_READS, adminFigures } from "./kit";
 
@@ -11,9 +21,9 @@ import { ADMIN_READS, adminFigures } from "./kit";
 //
 // The guest comes from check 2's flow (the landing's record button, which
 // asks no model) and is erased at the end by the same guarded DELETE as
-// check 2's cleanup; afterAll erases her if anything failed first. This file
-// runs after 02-guest.spec.ts has erased its own, with one worker: there is
-// never more than one guest open at a time.
+// check 2's cleanup; afterAll erases her if anything failed first, and the
+// teardown if afterAll never ran. This file runs after 02 and 04 have erased
+// theirs, with one worker: there is never more than one guest open at a time.
 
 const RUN_DIR = process.env.PROD_SMOKE_RUN_DIR!;
 
@@ -40,6 +50,9 @@ async function adminReads(p: Page): Promise<{ statuses: string[]; leaks: string[
 
 test.beforeAll(async ({ browser }, testInfo) => {
   const use = testInfo.project.use;
+  // What an earlier check left open (its worker died before afterAll) goes
+  // before this one opens hers.
+  await eraseLeftGuests({ baseURL: use.baseURL!, runDir: RUN_DIR, browser, by: "before check 7" });
   context = await browser.newContext({
     baseURL: use.baseURL,
     viewport: use.viewport,
@@ -86,6 +99,7 @@ test("7.invitada Administración: una invitada no la abre ni lee el uso de la AP
   guest.id = await sessionUserId(page);
   expect(guest.id, "a guest session after the record button").toBeTruthy();
   saveGuest(RUN_DIR, { id: guest.id!, erased: false, detail: "created by check 7" });
+  await keepGuestSession(context, RUN_DIR, guest.id!);
 
   const res = await page.goto("/es/dashboard/admin");
   expect(res?.status(), "/es/dashboard/admin for a guest").toBe(404);

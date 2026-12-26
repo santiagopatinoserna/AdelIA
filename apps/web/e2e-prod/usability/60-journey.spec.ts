@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { join } from "node:path";
 
-import { eraseGuest, sessionUserId } from "../browser";
+import { eraseGuest, eraseLeftGuests, sessionUserId } from "../browser";
 import { saveGuest } from "../guests";
 import { URGENT_QUESTIONS } from "../kit";
 import { type Issue, type JourneyStep, VIEWPORTS, journeyTotals } from "./kit";
@@ -15,11 +15,19 @@ import { RUN_DIR, errorIssues, issues, note, openContext, record, shot } from ".
 // her. Every tap is counted and every step timed; a step that breaks stops
 // the journey and is the report's "journey-broken" line. The guest is erased
 // in Settings, or by the cleanup below if the journey broke first.
+//
+// Since «AdelIA simple» the bottom bar is Guardar, Historial and Preguntar:
+// Settings is the gear of the top bar, found by its name. On 2026-12-26 the
+// journey still looked for it in the bottom bar and waited the whole five
+// minutes for it; an action now gives up after 30 s, so a broken step is
+// reported as one and the cleanup has time to run.
 
 const [FIRST, SECOND] = URGENT_QUESTIONS;
 const NAME = "Recorrido completo (390, es, claro)";
 
 test("60 Recorrido completo: portada → urgencia → hilo → recargar → grabar → Más → Ajustes → borrar", async ({ browser, baseURL }) => {
+  // The battery's guest goes first even if 50 never ran (a worker that died).
+  await eraseLeftGuests({ baseURL: baseURL!, runDir: RUN_DIR, browser, by: "before the journey" });
   const { context, page, guard, errors } = await openContext(browser, {
     viewport: VIEWPORTS[1], scheme: "light", locale: "es", guest: false, baseURL: baseURL!,
   });
@@ -46,6 +54,7 @@ test("60 Recorrido completo: portada → urgencia → hilo → recargar → grab
     }
   }
 
+  page.setDefaultTimeout(30_000);
   const field = page.getByTestId("agent-canvas").locator("textarea");
   const answers = page.locator('[data-role="assistant"]');
   const nav = (path: string) => page.locator(`nav[data-nav-lock] a[href$="${path}"]`);
@@ -78,7 +87,7 @@ test("60 Recorrido completo: portada → urgencia → hilo → recargar → grab
       await field.click();
       await field.fill(SECOND);
       tap();
-      await page.getByTestId("agent-canvas").locator(".ad-btn-primary").click();
+      await page.getByTestId("agent-canvas").getByRole("button", { name: "Enviar", exact: true }).click();
       await expect(answers).toHaveCount(2, { timeout: 30_000 });
       await expect(answers.nth(1)).toContainText("112");
       await shot(page, "60-2-hilo");
@@ -125,7 +134,7 @@ test("60 Recorrido completo: portada → urgencia → hilo → recargar → grab
 
     await step("Ajustes y borrar su espacio", async (tap) => {
       tap();
-      await nav("/dashboard/settings").click();
+      await page.getByRole("banner").getByRole("link", { name: "Ajustes de cuenta" }).click();
       await expect(page).toHaveURL(/\/es\/dashboard\/settings/);
       const danger = page.locator("section").filter({ has: page.locator("#confirm-delete") });
       tap();

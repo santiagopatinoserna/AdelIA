@@ -476,3 +476,126 @@ async def test_a_worry_that_is_not_development_is_searched_as_before(monkeypatch
     message = "Tiene diarrea desde ayer y no quiere el biberón"
     _, embedded, _ = await _development_turn(monkeypatch, message)
     assert embedded == [[message]]
+
+
+# --- F1 in production: who asks «¿Desde cuándo?» (the battery of 2026-12-26, 16:05) ------
+#
+# After #96 (route.still_missing) three first turns still got «¿Desde cuándo lo notas?» and
+# «¿Come, duerme y juega como siempre?» with intent_via=model: «tiene 38,5 y esta muy
+# llorona», «llora muchisimo todas las tardes y encoge las piernas», «le han salido granitos
+# rojos en la cara». That round is not the classifier's. Whatever it says, route_node sends a
+# named symptom to the search; the search found nothing for her sentence as written, and
+# `decide` asked its round before a refusal (conversation.ask_when_nothing_found), with the
+# intent_via the classifier left. On 2026-11-11 at 01:15 the same three turns show the
+# classifier's "plan" and no source at all; since 21f2c2d her record no longer skips the
+# round. These run the turn as production does: run_turn, the account search with its
+# lexicon and its implicit subject (both on in production), the routing model's reply as it
+# comes back. Only the embedding, the two pgvector searches and the providers are fakes.
+
+FEVER_READING = "tiene 38,5 y esta muy llorona"
+EVENING_COLIC = "llora muchisimo todas las tardes y encoge las piernas"
+RED_SPOTS = "le han salido granitos rojos en la cara"
+
+#: What the routing model may have written for them. The battery kept the questions, not
+#: this; the first is what the scenarios recorded and what 2026-11-11 01:15 shows.
+CLASSIFIER_SAYS = [
+    '{"intent": "plan", "confidence": 0.9, "missing": []}',
+    '{"intent": "clarify", "confidence": 0.8, "missing": ["duration", "symptom"]}',
+    '{"intent": "plan", "confidence": 0.4, "missing": []}',
+]
+
+
+async def _first_turn(monkeypatch, message: str, classifier: str, *, months: int,
+                      found_when: tuple[str, ...] = ()):
+    """One /dashboard first turn. The library answers only a text that names one of
+    `found_when`, as the corpus's fragments do («Tema: cómo reconocer la fiebre en un
+    bebé»); her record always comes back, as the QA guest's did on every turn."""
+    from adelia.agent.lay_terms import fold
+    from adelia.config import settings
+    from adelia.enrichment.profile_service import ProfileFacts
+    from adelia.services.retrieval import RetrievedChunk
+
+    for name, value in (("lay_query_expansion", True), ("implicit_subject_expansion", True),
+                        ("development_signs_retrieval", False),
+                        ("follow_up_own_search", False)):
+        monkeypatch.setattr(settings, name, value)
+    facts = ProfileFacts(profile_id=None, display_name="Lucía", date_of_birth=None,
+                         sex="F", age_months=months)
+    record = RetrievedChunk(
+        chunk_id=uuid4(), document_id=uuid4(), user_id=uuid4(),
+        content="Revisión de los 4 meses: peso y talla en su percentil.", parent_content=None,
+        entity_ids=[], raw_quote_hint="Revisión de los 4 meses", page=None,
+        embedding_distance=0.3)
+    embedded: list[str] = []
+    answered: list[str] = []
+    finals: list[dict] = []
+
+    async def fake_classifier(system, user, *, provider=None):
+        return classifier
+
+    async def fake_embed(batch):
+        embedded.extend(batch)
+        return [[1.0 if any(w in fold(t) for w in found_when) else 0.0] * 1024 for t in batch]
+
+    async def fake_evidence(embedding, **kwargs):
+        return [_titled("Su bebé tiene fiebre (AAP)")] if embedding and embedding[0] else []
+
+    async def fake_stream(system, user, **kwargs):
+        answered.append(user)
+        yield "Ofrécele líquidos y vigila cómo está [ev_1]."
+
+    with patch("adelia.agent.orchestrator.load_profile_facts", return_value=facts), \
+         patch("adelia.agent.route._complete_json", fake_classifier), \
+         patch("adelia.services.chat_orchestrator.detect_temporal_intent", return_value=None), \
+         patch("adelia.services.chat_orchestrator.retrieve_relevant_chunks",
+               return_value=[record]), \
+         patch("adelia.services.chat_orchestrator.embed_texts", fake_embed), \
+         patch("adelia.services.chat_orchestrator._retrieve_evidence_for_query", fake_evidence), \
+         patch("adelia.services.chat_orchestrator._stream_llm_tokens", fake_stream):
+        events = await _collect(run_turn(user_id=uuid4(), profile_id=None, message=message,
+                                         on_final=finals.append))
+    (final,) = finals
+    return events, final, embedded, answered
+
+
+@pytest.mark.parametrize("classifier", CLASSIFIER_SAYS)
+@pytest.mark.parametrize("message, months", [
+    (FEVER_READING, 10), (EVENING_COLIC, 1), (RED_SPOTS, 4)])
+async def test_a_named_worry_the_search_misses_is_asked_by_decide_not_the_classifier(
+    monkeypatch, message, months, classifier,
+):
+    events, final, _, answered = await _first_turn(monkeypatch, message, classifier,
+                                                   months=months)
+    # What the battery of 2026-12-26 recorded for all three, field by field.
+    assert (final["kind"], final["intent"], final["intent_via"]) == ("clarify", "clarify",
+                                                                     "model")
+    assert final["missing"] == ["since_when", "general_state"]
+    cards = [e.card for e in events if e.type == "card"]
+    assert [c["id"] for c in cards] == ["clarify-since_when-general_state"]
+    assert not answered
+    # And where it came from, which the report could not say.
+    assert final["asked_by"] == "decide"
+    assert final["route_decision"]["via"] == "model"
+    assert final["evidence"] == []
+
+
+@pytest.mark.parametrize("classifier", CLASSIFIER_SAYS)
+@pytest.mark.parametrize("message, months, corpus_word", [
+    (FEVER_READING, 10, "fiebre"), (EVENING_COLIC, 1, "colico")])
+async def test_a_reading_or_a_cry_with_the_legs_drawn_up_reaches_its_guides_first(
+    monkeypatch, message, months, corpus_word, classifier,
+):
+    """The fix that #96 missed: her sentence names what she sees, the fragments name the
+    condition. The mother's lexicon (on in production) now reads a temperature reading as
+    a fever and a cry with the legs drawn up as an infant colic, and the first
+    search, the one that runs while the classifier decides, carries the corpus's word."""
+    from adelia.agent.lay_terms import fold
+
+    events, final, embedded, answered = await _first_turn(
+        monkeypatch, message, classifier, months=months, found_when=(corpus_word,))
+    assert (final["kind"], final["intent"]) == ("answer", "plan")
+    assert "asked_by" not in final
+    assert not [e for e in events if e.type == "card"]
+    assert len(answered) == 1
+    widened = [t for t in embedded if corpus_word in fold(t)]
+    assert len(widened) == 1 and widened[0].startswith(message + "\n")

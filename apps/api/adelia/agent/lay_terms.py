@@ -110,6 +110,21 @@ _OTHER_PART = (
     r"|\b(le|la|les|son|sa|ses)\s+(genou|bras|jambe|main|doigt|pied|dos|bouche|dent|levre|nez)s?\b"
 )
 
+#: A reading in the fever range (38 to 42), and what may follow it that makes it
+#: something else: an age, a pregnancy week, a weight, a head circumference.
+_FEVER_NUMBER = r"(3[89]|4[0-2])([.,]\d{1,2})?(?![\d.,]*\d)"
+_NOT_A_READING = (
+    r"(?!\s*(anos?|dias?|semanas?|meses|mes\b|horas?|h\b|min\w*|ml|kg|kilos?|g\b|gramos|cm|"
+    r"centimetros|%|years?|weeks?|days?|months?|hours?|lbs?|pounds|ans?\b|jours?|"
+    r"semaines?|mois))"
+)
+_READING = _FEVER_NUMBER + _NOT_A_READING
+#: The baby's crying, never hers («lloro todas las tardes»): «lloro» is not in it.
+_CRY_ES = r"\b(llora\w*|lloran|llorar|llorando|lloron\w*|llanto|berre\w*)\b"
+_LEGS_UP_ES = (
+    r"\b(encoge|recoge|flexiona|dobla)\w*\s+(\w+\s+)?(las\s+)?(piernas|piernitas|rodillas)\b"
+)
+
 _HFM_ES = _two_of(("manos?", "pies?", "boca"))
 _HFM_EN = _two_of(("hands?", "feet|foot", "mouth"))
 _HFM_FR = _two_of(("mains?", "pieds?", "bouche"))
@@ -403,6 +418,50 @@ LEXICON: tuple[LayEntry, ...] = (
         ),
         ("traumatismo craneal", "golpe en la cabeza"),
         unless=_rx(_OTHER_PART),
+    ),
+    # A reading without the word (the battery with the real model, 2026-12-26): «tiene
+    # 38,5 y esta muy llorona», at 10 months, found nothing on its first turn and
+    # `decide` asked «¿Desde cuándo?» before a refusal; the fever guides (AEPap «Cómo
+    # actuar si un bebé tiene fiebre», AAP «Su bebé tiene fiebre») came a turn later.
+    # Only 38 to 42, after a verb that reads a thermometer or before its degrees: an
+    # age, a week of pregnancy, a weight or a head is not a fever (_NOT_A_READING). A
+    # reading under 3 months is the guard's referral, which has already run.
+    LayEntry(
+        "fiebre",
+        _rx(
+            r"\b(tiene|tenia|ha\s+tenido|tuvo|marca|marcaba|ha\s+marcado|marco|esta\s+a|"
+            r"estaba\s+a|llega\s+a|llego\s+a|ha\s+llegado\s+a|(le\s+)?(ha\s+)?subido\s+a|"
+            r"le\s+subio\s+a|sube\s+a|con)\s+(una\s+)?(temperatura\s+de\s+)?" + _READING,
+            r"\btemperatura\s+(de\s+)?" + _READING,
+            # Its degrees: «38,5°», «38,5ºC» («º» folds to «o»: attached, or before C).
+            r"\b" + _FEVER_NUMBER + r"(\s*°|o\b|\s?o\s?c\b|\s*(grados|degrees|degres)\b)",
+            r"\b(she|he|baby|it)\s*('s|\s+is|\s+was|\s+has|\s+had)\s+(a\s+)?"
+            r"(temp\w*\s+(of\s+)?)?" + _READING,
+            r"\b(thermometer|temp\w*)\s+(says|said|reads|read|shows|showed|is|was|of)\s+"
+            + _READING,
+            r"\b(il|elle|bebe)\s+(a|avait|fait|est\s+a)\s+" + _READING,
+            r"\b(thermometre|temperature)\s+(indique|affiche|marque|est\s+a|de|a)\s+" + _READING,
+        ),
+        ("fiebre",),
+    ),
+    # A cry with the legs drawn up: the infant colic as she sees it (the same run:
+    # «llora muchisimo todas las tardes y encoge las piernas», a month old, found
+    # nothing until «son colicos»; AEP «Cólicos del lactante», AEPap «¿Qué es el cólico
+    # del lactante?»; golden A17 says it the same way). An evening cry alone stays a
+    # false friend («Llora mucho por las tardes»: hunger, every baby's evening fussing).
+    # Never gas alone (B11), the nursery (B23), her own crying or a watery eye.
+    LayEntry(
+        "colico",
+        _rx(
+            rf"^(?=.*{_CRY_ES})(?=.*{_LEGS_UP_ES})",
+            r"^(?=.*\b(cri(es|ing)|cry\w*|scream\w*)\b)(?=.*\b(pulls|draws|brings)\s+"
+            r"(his|her|their|the)\s+(legs|knees)\s+up\b)",
+            r"^(?=.*\bpleur\w*)(?=.*\b(replie|ramene|remonte)\w*\s+(ses\s+|les\s+)?"
+            r"(jambes|genoux)\b)",
+        ),
+        ("cólico del lactante", "llanto"),
+        unless=_rx(r"\bguarde\w*|\bescuela|\bnursery|\bcreche|\bdaycare", r"\bojos?\b",
+                   r"\byeux\b|\beyes?\b"),
     ),
 )
 

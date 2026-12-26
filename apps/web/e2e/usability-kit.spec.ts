@@ -6,21 +6,34 @@ import smokeConfig from "../e2e-prod/playwright.config";
 import usabilityConfig from "../e2e-prod/usability/playwright.config";
 import budgets from "../e2e-prod/usability/budgets.json";
 import fixtures from "../e2e-prod/usability/fixtures.json";
-import { QA_HEADERS } from "../e2e-prod/kit";
+import es from "../messages/es.json";
+import en from "../messages/en.json";
+import fr from "../messages/fr.json";
+import { QA_HEADERS, refuseModelTurn } from "../e2e-prod/kit";
 import {
+  DAILY_FIRST_SCREEN,
+  ISSUE_KINDS,
   KEYBOARD_HEIGHT,
   LOCALES,
+  MIN_TAP,
   PERF_LIMITS,
+  PHONES,
   SCHEMES,
+  TYPED_NOTE,
   VIEWPORTS,
   budgetKey,
+  dailyReminderAdd,
+  dailyReminderField,
+  firstScreenMissing,
   type Issue,
   journeyTotals,
   median,
   overBudget,
+  panelSend,
   perfIssues,
   rankIssues,
   renderReport,
+  smallTargetIssues,
   smallTargets,
   stubTurnFor,
   usabilitySettings,
@@ -220,4 +233,101 @@ test("the report groups a kind of problem once, its cases under it, and adds wha
   expect(html.indexOf("pulgar")).toBeLessThan(html.indexOf("Zonas táctiles"));
   expect(html).toContain("&lt;baja&gt;");
   expect(html.indexOf("&lt;baja&gt;")).toBeLessThan(html.indexOf("Recorridos"));
+});
+
+// --- after «AdelIA simple» (production run of 2026-12-26) ----------------------
+
+test("the panel's send button is found by its role and accessible name, in each language", () => {
+  // One field for everything: with nothing typed its last control is the
+  // microphone, so the send button is looked for once there is text in it,
+  // by the name the catalog gives it, never by a class.
+  const catalogs = { es, en, fr };
+  for (const locale of LOCALES) {
+    const send = panelSend(locale);
+    expect(send).toBe(`[data-testid=agent-canvas] button[aria-label="${catalogs[locale].agent.send}"]`);
+    expect(send).not.toMatch(/\.ad-|\.btn/);
+    expect(dailyReminderField(locale)).toBe(
+      `[data-testid=daily-todo] input[aria-label="${catalogs[locale].daily.todoWhat}"]`,
+    );
+    expect(dailyReminderAdd(locale)).toBe(
+      `[data-testid=daily-todo] button[aria-label="${catalogs[locale].daily.todoSave}"]`,
+    );
+  }
+});
+
+test("what the keyboard check types is a note the guard would stop if it ever left", () => {
+  for (const locale of LOCALES) {
+    const note = TYPED_NOTE[locale];
+    expect(note.trim().length, locale).toBeGreaterThan(10);
+    // Not a red flag of the suite and not a fixture: sent by mistake, the
+    // model guard aborts it in the browser and the check fails.
+    expect(refuseModelTurn({ message: note, locale }), locale).toMatch(/not a red flag/);
+    expect(stubTurnFor({ message: note, locale }), locale).toBeNull();
+  }
+});
+
+test("on a screen whose links are its actions, a link inside a sentence counts too", () => {
+  const targets = [
+    { name: "privacidad", x: 0, y: 0, width: 60, height: 20, inline: true },
+    { name: "Anotar", x: 0, y: 0, width: 67, height: 24, inline: false },
+    { name: "Añadir", x: 0, y: 0, width: 48, height: 48, inline: false },
+  ];
+  // Elsewhere WCAG 2.5.8 keeps exempting it (the test above).
+  expect(smallTargets(targets).map((t) => t.name)).toEqual(["Anotar"]);
+  expect(smallTargets(targets, MIN_TAP, true).map((t) => t.name)).toEqual(["privacidad", "Anotar"]);
+  // The report says which ones are links in a sentence; the others read as before.
+  expect(smallTargetIssues(targets, "daily.390.es.light")).toEqual([
+    { kind: "small-target", where: "daily.390.es.light", detail: "«Anotar» 67x24" },
+  ]);
+  expect(
+    smallTargetIssues(
+      [...targets, { name: "Fuente", x: 0, y: 0, width: 281.6, height: 40.96, inline: true }],
+      "daily.390.es.light",
+      { countInline: true },
+    ),
+  ).toEqual([
+    { kind: "small-target", where: "daily.390.es.light", detail: "«privacidad» 60x20, enlace dentro de una frase" },
+    { kind: "small-target", where: "daily.390.es.light", detail: "«Anotar» 67x24" },
+    { kind: "small-target", where: "daily.390.es.light", detail: "«Fuente» 281.6x41, enlace dentro de una frase" },
+  ]);
+});
+
+test("Día a día: name, age, the two figures and the game fit the first screen (DIA_A_DIA.md)", () => {
+  expect(DAILY_FIRST_SCREEN.map((p) => p.name)).toEqual(["el nombre", "la edad", "las dos cifras", "el juego"]);
+  for (const p of DAILY_FIRST_SCREEN) expect(p.selector).toMatch(/^(main h1|\[data-testid=[a-z-]+\])$/);
+  // Measured against the top of the bottom bar: what sits under it is not seen.
+  const seen = [
+    { name: "el nombre", top: 88, bottom: 124 },
+    { name: "la edad", top: 132, bottom: 160 },
+    { name: "las dos cifras", top: 208, bottom: 256 },
+    { name: "el juego", top: 276, bottom: 647 },
+  ];
+  expect(firstScreenMissing(seen, 723)).toEqual([]);
+  expect(firstScreenMissing(seen, 600)).toEqual(["el juego"]);
+  expect(firstScreenMissing([{ name: "la edad", top: -4, bottom: 20 }, { name: "el juego", top: null, bottom: null }], 723))
+    .toEqual(["la edad", "el juego"]);
+  // A first screen that hides one of them ranks just under a badly ordered
+  // answer and over small targets.
+  const kinds = rankIssues([
+    { kind: "small-target", where: "a", detail: "x" },
+    { kind: "first-screen-missing", where: "a", detail: "y" },
+    { kind: "reading-order", where: "a", detail: "z" },
+  ]).map((r) => r.kind);
+  expect(kinds).toEqual(["reading-order", "first-screen-missing", "small-target"]);
+  expect(ISSUE_KINDS["first-screen-missing"].label).toMatch(/primera pantalla/);
+});
+
+test("budgets.json has a first-screen budget for Día a día at every phone width and language", () => {
+  expect(PHONES.map((v) => v.name)).toEqual(["360", "390", "430"]);
+  for (const v of PHONES) {
+    for (const locale of LOCALES) {
+      const b = (budgets as Record<string, { blocks: number; taps: number; words: number }>)[
+        budgetKey("daily", v, locale)
+      ];
+      expect(b, budgetKey("daily", v, locale)).toBeTruthy();
+      expect(b.blocks).toBeGreaterThan(0);
+      expect(b.taps).toBeGreaterThan(0);
+      expect(b.words).toBeGreaterThan(0);
+    }
+  }
 });

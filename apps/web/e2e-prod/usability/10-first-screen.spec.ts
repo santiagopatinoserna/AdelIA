@@ -5,11 +5,13 @@ import {
   KEYBOARD_HEIGHT,
   LOCALES,
   SCHEMES,
+  TYPED_NOTE,
   VIEWPORTS,
   type FirstScreen,
   type Issue,
   budgetKey,
   overBudget,
+  panelSend,
 } from "./kit";
 import {
   errorIssues,
@@ -28,6 +30,8 @@ import {
 // of the battery's guest before any question, at every width, scheme and
 // language: the first-screen budget, covered controls, sideways scrolling,
 // 44 px targets (the folded "Más" opened too) and the keyboard over the field.
+// On the panel she types a note first: one field for everything, its send
+// button only exists with something in it (kit.panelSend).
 
 const BUDGETS = budgets as Record<string, FirstScreen>;
 
@@ -95,8 +99,9 @@ for (const v of VIEWPORTS) {
           await page.getByTestId("panel-more").locator(":scope > summary").click();
           const kb = await keyboardProblems(
             page, "[data-testid=agent-canvas] textarea", v, KEYBOARD_HEIGHT(v),
-            ["[data-testid=agent-canvas] .ad-btn-primary"],
+            [panelSend(locale)],
             scheme === "light" ? `11-panel-${v.name}-${locale}-keyboard` : undefined,
+            TYPED_NOTE[locale],
           );
           found.push(...kb.map((detail) => ({ kind: "keyboard-covers" as const, where, detail })));
           found.push(...errorIssues(errors, where));

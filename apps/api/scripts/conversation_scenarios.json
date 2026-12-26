@@ -1,5 +1,5 @@
 {
-  "about": "Conversation battery (scripts/conversation_battery.py). Each turn: what she writes (say), presses (press) or confirms (confirm); offline only, whether the fake retrieval finds a fragment (evidence, default true) and what the routing classifier answers when the rules abstain (classifier, recorded; production calls the model there); what the turn must do (expect); and, when it does not do it because of a known defect of the product, why (gap). Written the way a mother in a hurry writes: short, typos, few question marks. The two conversations of 2026-11-09 are word for word.",
+  "about": "Conversation battery (scripts/conversation_battery.py). Each turn: what she writes (say), presses (press) or confirms (confirm); offline only, whether the fake retrieval finds a fragment (evidence, default true; or only when a text it searches names one of evidence_when) and what the routing classifier answers when the rules abstain (classifier, recorded; production calls the model there); what the turn must do (expect); and, when it does not do it because of a known defect of the product, why (gap). Written the way a mother in a hurry writes: short, typos, few question marks. The two conversations of 2026-11-09 are word for word.",
   "scenarios": [
     {
       "id": "guarderia-real-9nov-1",
@@ -604,7 +604,7 @@
             "intent": "plan"
           },
           "model_answer": "No tengo evidencia clínica sobre esto en mi biblioteca, así que prefiero no responder antes que inventar. Coméntalo con tu pediatra, que conoce a tu bebé y puede valorarlo.",
-          "gap": "corpus: unos granitos rojos en la cara que no pican, a los 4 meses. El corpus trae la piel del recién nacido (milia, miliaria, eritema tóxico), el acné de las 4 a 5 semanas y la dermatitis atópica, que pica; nada del acné del lactante pasado el primer mes. Con el modelo real (2026-11-11 y 2026-12-26) la búsqueda trajo esas guías, el hemangioma o la dentición, y el modelo se abstuvo. Grabado como lo escribió el modelo (`model_answer`); la marca y la respuesta grabada se van juntas cuando una fuente lo cubra"
+          "gap": "corpus: unos granitos rojos en la cara que no pican, a los 4 meses. El corpus trae la piel del recién nacido (milia, miliaria, eritema tóxico), el acné de las 4 a 5 semanas y la dermatitis atópica, que pica; nada del acné del lactante pasado el primer mes. Con el modelo real (2026-11-11 y 2026-12-26) la búsqueda trajo esas guías, el hemangioma o la dentición, y el modelo se abstuvo. En este primer turno, el 26 de diciembre, la búsqueda no trajo nada (el léxico ya añade «exantema») y `decide` preguntó desde cuándo y cómo está antes del rechazo, no el clasificador (conversation_regressions_6.json). Grabado como lo escribió el modelo (`model_answer`); la marca y la respuesta grabada se van juntas cuando una fuente lo cubra"
         },
         {
           "say": "no le pican y esta bien",
@@ -902,7 +902,9 @@
           },
           "classifier": {
             "intent": "question"
-          }
+          },
+          "model_answer": "**Cuánta leche debe tomar al día a los 9 meses**: Sigo sin fuentes sobre esto. Coméntalo con tu pediatra, que conoce a tu bebé.",
+          "gap": "búsqueda: cuánta leche a los 9 meses, tras corregir la edad. No es el agente: la corrección no pierde la pregunta (el modelo escribe «a los 9 meses») y el texto que se busca es el mismo con el código del 11 de noviembre (0795de2) y con el de hoy, sus dos frases. El 11 de noviembre (17:04 y 19:01) su cuarta fuente era «How Much and How Often To Feed» (CDC, de 6 a 12 meses) y el modelo respondió con ella; el 26 de diciembre, en las tres pasadas, ese puesto lo ocupa «Lactancia y frecuencia de las tomas» y el modelo se abstuvo sobre la cantidad (a las 14:51 añadió lo que dice el CDC de la leche de vaca y el turno pasó: variación del modelo sobre las mismas cuatro fuentes). Grabado como lo escribió el modelo a las 16:05 (`model_answer`, sin la nota de consulta que añade el código); la marca y la respuesta grabada se van juntas cuando la búsqueda vuelva a traer la fuente de los 6 a 12 meses"
         }
       ]
     },

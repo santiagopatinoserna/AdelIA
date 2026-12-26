@@ -32,12 +32,15 @@ las invitadas que abrió con si se borraron. El proceso sale con 1 si algo falla
    Privacidad, botón de grabar la consulta, ninguna petición a un endpoint que responda.
 2. Invitada: el botón de grabar crea su espacio y abre la grabadora con el consentimiento; el
    panel muestra Lucía, «Hoy con Lucía», «Grabar la consulta» sin desplazarse y, dentro de
-   «Más», «Guardar mi cuenta» una vez y nada de Telegram; la pregunta de ejemplo no nombra otra
-   edad que la de Lucía.
+   «Más», «Guardar mi cuenta» una vez y nada de Telegram; en «Preguntar» (donde viven desde
+   «AdelIA simple»), las preguntas de ejemplo no nombran otra edad que la de Lucía.
 3. Conversación sin modelo: dos preguntas urgentes, el campo pasa a «Pregunta más sobre esto»,
    la segunda petición lleva el historial, cuatro mensajes, y tras recargar «Seguir la
    conversación» devuelve el hilo.
-4. Limpieza: borra la invitada en Ajustes y `/dashboard` ya no deja entrar.
+4. Borrar su espacio desde Ajustes, con una invitada propia (`04-erase.spec.ts`), así que corre
+   aunque fallen la 2 o la 3: del panel a Ajustes por el engranaje de la barra de arriba, la
+   casilla, «Lucía» y el botón; termina en la portada con el botón de grabar, sin sesión, y
+   `/dashboard` ya no deja entrar.
 5. `/healthz` y `/api/version` responden; las versiones van al detalle.
 6. Banner de la analítica en la portada, a 390 px: aparece en es/en/fr, «Aceptar» y «Rechazar»
    son el mismo botón, no tapa la caja de pregunta, el dictado, «Preguntar» ni el botón de grabar;
@@ -63,12 +66,15 @@ las invitadas que abrió con si se borraron. El proceso sale con 1 si algo falla
   (`apps/api/tests/test_prod_smoke_questions.py` lo comprueba en CI). Además, en el navegador,
   `browser.ts` aborta todo POST a `/api/demo/ask`, `/api/chat`, `/api/agent` y
   `/api/backend/chat`, y todo turno del agente con otro mensaje, una aclaración o una tarjeta.
-- Nunca hay dos invitadas abiertas a la vez, y se borran siempre: la de las comprobaciones 2 a 4
-  y la de la 7, una detrás de otra (un solo worker). Si una comprobación falla antes de borrarla,
-  `afterAll` la borra con `DELETE /users/me`, y solo si la sesión sigue siendo esa misma
-  invitada y la API dice que es invitada. Una invitada que quede sin borrar pone `ok: false`; su
-  id está en `summary.json` (`guests`) y se borra a mano dentro del contenedor de la API, primero
-  en seco y luego con `--yes`:
+- Nunca hay dos invitadas abiertas a la vez, y se borran siempre: la de las comprobaciones 2 y 3,
+  la de la 4 y la de la 7, una detrás de otra (un solo worker). La de 2 y 3 la borra siempre su
+  `afterAll` con `DELETE /users/me`; la de la 4 se borra en Ajustes y, si algo falla antes, su
+  `afterAll`; la de la 7, la propia comprobación o su `afterAll`. Solo si la sesión sigue siendo
+  esa misma invitada y la API dice que es invitada. Si el worker muere antes de `afterAll`,
+  `teardown.ts` la borra igual, con la sesión que la comprobación guardó al crearla
+  (`guest-<id>.json` en la carpeta de la ejecución, `browser.keepGuestSession`). Una invitada
+  que quede sin borrar pone `ok: false`; su id está en `summary.json` (`guests`) y se borra a mano
+  dentro del contenedor de la API, primero en seco y luego con `--yes`:
   `/app/.venv/bin/python scripts/erase_user.py --id <id> [--yes]`. Solo borra invitadas.
 - Nunca pulsa «Grabar» (mandaría audio a la transcripción) ni abre una pregunta de ejemplo.
 
@@ -77,5 +83,7 @@ las invitadas que abrió con si se borraron. El proceso sale con 1 si algo falla
 Un archivo `NN-nombre.spec.ts` en esta carpeta, con el título empezando por su número (`"6 ..."`
 o `"1.es ..."`): ese prefijo es el `id` del resumen. Usa `note()` para el detalle y `shot()` para
 las capturas (`browser.ts`). Si abre una página que pueda preguntar, arma antes
-`armModelGuard(context)`. Las piezas puras (qué se puede enviar, qué cuenta como fuga o como cifra
+`armModelGuard(context)`. Si abre una invitada, `saveGuest` y `keepGuestSession` nada más
+crearla, y un `afterAll` que la borre. Busca los controles por `data-testid` o por su rol y su
+nombre accesible, no por clases. Las piezas puras (qué se puede enviar, qué cuenta como fuga o como cifra
 de administración) van en `kit.ts` y se fijan en CI en `e2e/prod-smoke-kit.spec.ts`.
