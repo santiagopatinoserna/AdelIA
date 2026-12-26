@@ -425,6 +425,8 @@ async def _drive(scenario: dict, turn_fn: TurnFn,
 def _from_final(state: dict) -> dict:
     c = state.get("conversation")
     kind = state.get("kind")
+    asks = list(state.get("missing") or []) if kind == "clarify" else []
+    decided = state.get("route_decision") or {}
     return {
         "turn_type": c.kind if c is not None else None,
         "kind": kind,
@@ -434,7 +436,16 @@ def _from_final(state: dict) -> dict:
         # provider's refusal (with its status) or a reply that did not validate.
         "route_s": state.get("route_s"),
         "route_reason": state.get("route_reason"),
-        "asks": list(state.get("missing") or []) if kind == "clarify" else [],
+        "asks": asks,
+        # Who asked each question: "rule", "classifier" or "decide" (the round before a
+        # refusal, once the search found nothing). After #96 the run of 2026-12-26 at
+        # 16:05 kept only the questions, and #96 had guessed the classifier: it was
+        # `decide` (tests/test_agent_orchestrator.py replays it through run_turn).
+        "asks_from": {f: state.get("asked_by") for f in asks},
+        # What the routing model wrote (intent, confidence, `missing` in its own names,
+        # turn), before the graph adjusted it; None when the rules or the fallback
+        # decided. Never her words: its rewritten search is not kept.
+        "classifier": decided if decided.get("via") == "model" else None,
         # The contract and the thinking effort the answering model got, and whether
         # it followed an answer with sources in its topic: what the answer settings
         # change (settings.answer_effort_*, settings.follow_up_brevity).
@@ -470,12 +481,18 @@ class _OfflineSurface:
 
     def __init__(self, store, *, evidence: bool, locale: str,
                  classifier: dict | str | None = None, record: bool = False,
-                 model_answer: str | None = None, search_fails: int = 0):
+                 model_answer: str | None = None, search_fails: int = 0,
+                 evidence_when: list[str] | None = None):
         from adelia.enrichment.evidence_retrieval import EvidenceMatch
 
         self.store, self.locale = store, locale
         self.record, self.model_answer = record, model_answer
         self.search_fails = search_fails
+        # The corpus's words a search must carry to find the fragment (`evidence_when`):
+        # her sentence names what she sees, the fragments name the condition. #96
+        # replayed three first turns with `"evidence": true`, which production never had.
+        self.evidence_when = evidence_when
+        evidence = evidence or evidence_when is not None
         self.classifier, self.recorded, self.down = classifier, False, False
         self.paid: list[str] = []
         self.model_saw: dict | None = None
@@ -528,8 +545,14 @@ class _OfflineSurface:
         own = follow_up_search.own_words(state.get("search_query"), state.get("message") or "")
         self.searched = [t for t in (*corpus_variants(
             text, lay=True, development=development_signs.applies(state)), own) if t]
-        return Retrieved(evidence=list(self.evidence),
-                         patient_context=RECORD if self.record else None)
+        found = list(self.evidence)
+        if self.evidence_when is not None:
+            from adelia.agent.lay_terms import fold
+
+            named = any(fold(w) in fold(t) for t in (text, *self.searched)
+                        for w in self.evidence_when)
+            found = found if named else []
+        return Retrieved(evidence=found, patient_context=RECORD if self.record else None)
 
     def stream(self, history_default: list[dict]):
         async def _stream(system: str, user: str, history: list[dict] | None = None,
@@ -583,7 +606,8 @@ async def _offline_turn(scenario: dict, store: _MemoryStore, turn: dict, request
     surface = _OfflineSurface(store, evidence=turn.get("evidence", True), locale=locale,
                               classifier=classifier, record=turn.get("record", False),
                               model_answer=turn.get("model_answer"),
-                              search_fails=int(turn.get("search_fails") or 0))
+                              search_fails=int(turn.get("search_fails") or 0),
+                              evidence_when=turn.get("evidence_when"))
     messages = sanitize_history(request.get("history"))
     text_history = [m for m in messages if isinstance(m.get("content"), str)]
     deps = GraphDeps(
@@ -983,6 +1007,9 @@ def render_text(report: dict) -> str:
                 failed = ", ".join(k for k, v in turn["checks"].items() if not v)
                 lines.append(f"  turno {turn['n']}: falla {failed} "
                              f"(kind={turn.get('kind')}, turno={turn.get('turn_type')})")
+                if turn.get("asks_from"):
+                    lines.append("    preguntó: " + ", ".join(
+                        f"{f} ({who})" for f, who in turn["asks_from"].items()))
                 if turn.get("gap"):
                     lines.append(f"    defecto conocido: {turn['gap']}")
             elif turn.get("gap"):

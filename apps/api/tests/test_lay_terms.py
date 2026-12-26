@@ -372,3 +372,86 @@ def test_no_candidate_b_question_gets_a_term(question):
     so a term here would pull a near miss towards the corpus. B24 says
     "bolitas" and not "granitos" for this reason."""
     assert clinical_terms(question.question) == ()
+
+
+# --- a reading without the word, an evening colic without the word (2026-12-26) ------
+#
+# The battery with the real model, after #96: «tiene 38,5 y esta muy llorona» (10 months)
+# and «llora muchisimo todas las tardes y encoge las piernas» (1 month) found nothing on
+# their first turn, and `decide` asked «¿Desde cuándo?» and «¿Come, duerme y juega?»
+# before a refusal. The library has both (AEPap «Cómo actuar si un bebé tiene fiebre»,
+# AAP «Su bebé tiene fiebre», AEP «Cólicos del lactante», AEPap «¿Qué es el cólico del
+# lactante?»): a turn later, with more of her words, the search found them. Her sentence
+# gives the reading and what she sees; the fragments name the fever and the colic. The
+# colic is read from the legs drawn up, never from an evening cry alone, which stays a
+# false friend («Llora mucho por las tardes», above).
+
+@pytest.mark.parametrize("message", [
+    "tiene 38,5 y esta muy llorona",
+    "Tiene 39 y no quiere comer",
+    "le ha subido a 38.7 esta noche",
+    "ha llegado a 40,1, que hago",
+    "lleva dos dias con 38",
+    "el termómetro marca 38,4",
+    "esta a 39,2 y muy decaido",
+    "38,5º y esta llorona",
+    "tiene una temperatura de 38,9",
+    "she's 38.5 and very fussy",
+    "the thermometer says 39.1",
+    "elle a 38,5 et elle pleure",
+])
+def test_a_temperature_reading_gets_the_word_fever(message):
+    assert "fiebre" in clinical_terms(message), message
+
+
+@pytest.mark.parametrize("message", [
+    "tiene 38,5 de fiebre",            # she said it: nothing to add
+    "nació de 38 semanas",
+    "con 38 semanas de gestación",
+    "tiene 37,2, ¿es normal?",         # not a fever
+    "tiene 36,8 y esta bien",
+    "mide 38,5 cm de perímetro",
+    "su hermano tiene 38 años",
+    "tiene 39 meses",
+    "pesa 3,8 kilos",
+    "she was born at 38 weeks",
+    "il a 38 jours",
+])
+def test_a_number_that_is_not_a_fever_reading_gets_no_fever(message):
+    assert "fiebre" not in clinical_terms(message), message
+
+
+@pytest.mark.parametrize("message", [
+    "llora muchisimo todas las tardes y encoge las piernas",
+    "Mi bebé de 7 semanas llora tres horas seguidas cada tarde y encoge las piernas",  # A17
+    "llora y encoge las piernitas",
+    "está muy llorón y recoge las rodillas",
+    "se pone a llorar y dobla las piernas",
+    "he cries every evening and pulls his legs up",
+    "elle pleure et replie les jambes",
+])
+def test_a_cry_with_the_legs_drawn_up_gets_infant_colic(message):
+    terms = clinical_terms(message)
+    assert "cólico del lactante" in terms, f"{message!r} -> {terms}"
+
+
+@pytest.mark.parametrize("message", [
+    "llora cada mañana al dejarla en la guarde",     # B23: the nursery, the morning
+    "llora todas las tardes cuando lo dejo en la guardería",
+    "se toca la oreja y llora por la noche",          # A33: an ear, at night
+    "le llora un ojo todas las tardes",               # a watery eye
+    "tiene muchos gases y encoge las piernas",        # B11: gas is not colic
+    "llora mucho",                                    # crying alone says nothing more
+    "llora todas las tardes",                         # nor the evening alone (see the
+    "cada tarde llora sin consuelo durante horas",    # false friends above: hunger, the
+    "elle pleure tous les soirs",                     # evening fussiness of every baby)
+    "encoge las piernas cuando hace caca",
+    "lloro todas las tardes, estoy agotada",          # her own crying is not his colic
+])
+def test_a_cry_that_is_not_a_colic_gets_no_colic(message):
+    assert "cólico del lactante" not in clinical_terms(message), message
+
+
+def test_a_colic_she_already_named_is_not_added_again():
+    terms = clinical_terms("tiene cólico del lactante y llora todas las tardes")
+    assert "cólico del lactante" not in terms

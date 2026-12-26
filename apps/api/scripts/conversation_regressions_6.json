@@ -1,0 +1,163 @@
+{
+ "about": "Los tres primeros turnos que #96 quiso arreglar y que la batería con el modelo real del 26 de diciembre de 2026 a las 16:05 (battery-20261226-1605-tras-arreglo.json, ya con route.still_missing desplegado) volvió a dar igual: kind=clarify, intent_via=model, «¿Desde cuándo lo notas?» y «¿Come, duerme y juega como siempre?». No los preguntó el clasificador: para estos mensajes route_node manda a buscar, la búsqueda no encontró nada con sus palabras tal como las escribió (handed vacío, sin etapa «writing») y `decide` hizo su ronda antes del rechazo (conversation.ask_when_nothing_found), con el intent_via que dejó el clasificador. El 11 de noviembre a las 01:15, antes de 21f2c2d, esos mismos turnos muestran el «plan» del clasificador y ninguna fuente; desde 21f2c2d su historial ya no se salta la ronda. conversation_regressions_5.json los repetía con `\"evidence\": true`, que producción nunca tuvo, y por eso #96 pasaba sin modelo. Aquí la búsqueda falsa encuentra solo si algún texto buscado nombra la condición (`evidence_when`), como hacen los fragmentos («Tema: cómo reconocer la fiebre en un bebé», «Cólicos del lactante»). El informe no guardó lo que escribió el clasificador; `classifier` es el «plan» de conversation_scenarios.json y del 11 de noviembre, y tests/test_agent_orchestrator.py comprueba que cualquiera de las tres salidas posibles da lo mismo. En main dan 0 de 2 (más el hueco de piel-granitos); con las entradas «fiebre» y «colico» del léxico de madre (agent/lay_terms.py, encendido en producción), 2 de 2. Con el modelo, `found` pide la fuente que debe recibir el modelo que responde: docker exec -w /app infra-api-1 .venv/bin/python scripts/conversation_battery.py --with-model --budget-usd 1 --scenarios scripts/conversation_regressions_6.json --out /tmp/regr6.json",
+ "source": "~/dev/adelia-design/shots/battery/battery-20261226-1605-tras-arreglo.json",
+ "scenarios": [
+  {
+   "id": "real6-fiebre-con-cifra-noche",
+   "from": "fiebre-con-cifra-noche",
+   "locale": "es",
+   "age_months": 10,
+   "tags": [
+    "fiebre"
+   ],
+   "turns": [
+    {
+     "say": "tiene 38,5 y esta muy llorona",
+     "classifier": {
+      "intent": "plan",
+      "turn": "new"
+     },
+     "evidence_when": [
+      "fiebre"
+     ],
+     "record": true,
+     "real": {
+      "turn_type": "new",
+      "kind": "clarify",
+      "intent": "clarify",
+      "intent_via": "model",
+      "sources_found": null,
+      "handed": [],
+      "failed": [
+       "kind",
+       "shape",
+       "doctor"
+      ],
+      "asks": [
+       "since_when",
+       "general_state"
+      ],
+      "cards": [
+       "clarify"
+      ]
+     },
+     "expect": {
+      "turn": "new",
+      "kind": "answer",
+      "shape": "plan",
+      "doctor": true,
+      "search_adds": [
+       "fiebre"
+      ],
+      "found": [
+       "fiebre"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "real6-colico-llanto",
+   "from": "colico-llanto",
+   "locale": "es",
+   "age_months": 1,
+   "tags": [
+    "colico"
+   ],
+   "turns": [
+    {
+     "say": "llora muchisimo todas las tardes y encoge las piernas",
+     "classifier": {
+      "intent": "plan",
+      "turn": "new"
+     },
+     "evidence_when": [
+      "colico"
+     ],
+     "record": true,
+     "real": {
+      "turn_type": "new",
+      "kind": "clarify",
+      "intent": "clarify",
+      "intent_via": "model",
+      "sources_found": null,
+      "handed": [],
+      "failed": [
+       "kind",
+       "shape",
+       "doctor"
+      ],
+      "asks": [
+       "since_when",
+       "general_state"
+      ],
+      "cards": [
+       "clarify"
+      ]
+     },
+     "expect": {
+      "turn": "new",
+      "kind": "answer",
+      "shape": "plan",
+      "doctor": true,
+      "search_adds": [
+       "cólico del lactante"
+      ],
+      "found": [
+       "c[oó]lico"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "real6-piel-granitos",
+   "from": "piel-granitos",
+   "locale": "es",
+   "age_months": 4,
+   "tags": [
+    "piel"
+   ],
+   "turns": [
+    {
+     "say": "le han salido granitos rojos en la cara",
+     "classifier": {
+      "intent": "plan",
+      "turn": "new"
+     },
+     "evidence_when": [
+      "acne del lactante"
+     ],
+     "record": true,
+     "real": {
+      "turn_type": "new",
+      "kind": "clarify",
+      "intent": "clarify",
+      "intent_via": "model",
+      "sources_found": null,
+      "handed": [],
+      "failed": [
+       "kind",
+       "shape",
+       "doctor"
+      ],
+      "asks": [
+       "since_when",
+       "general_state"
+      ],
+      "cards": [
+       "clarify"
+      ]
+     },
+     "expect": {
+      "turn": "new",
+      "kind": "answer",
+      "shape": "plan",
+      "doctor": true
+     },
+     "gap": "corpus: unos granitos rojos en la cara a los 4 meses. El léxico ya añade «exantema» y la búsqueda del turno 1 no trajo nada (26 de diciembre, 16:05: handed vacío), así que `decide` pidió su ronda; el corpus trae la piel del recién nacido, el acné de las 4 a 5 semanas y la dermatitis atópica, nada del acné del lactante pasado el primer mes. La marca se va cuando una fuente lo cubra"
+    }
+   ]
+  }
+ ]
+}

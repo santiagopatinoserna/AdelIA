@@ -1291,3 +1291,39 @@ async def test_the_answering_model_does_not_see_our_consult_note_as_its_own_word
     assert said and not any(_NOTE_ES in a for a in said)
     assert no_evidence_reply("es") in said[0], "the refusal itself stays"
     assert [m["content"] for m in history if m["role"] == "user"] == [DOSE_T1, DOSE_T2]
+
+
+# --- who asked the round (F1 after #96, the battery of 2026-12-26 at 16:05) ------------
+#
+# #96 kept the classifier from asking «¿Desde cuándo?» of a symptom she named, and the
+# battery still showed the same round with intent_via=model: `decide` had asked it, after
+# a search that found nothing (tests/test_agent_orchestrator.py replays it). The report
+# kept the questions and not who asked them. The final state now says it.
+
+async def test_a_round_the_classifier_asked_says_so():
+    s = Surface(intent="clarify", via="model", missing=["age"])
+    _, final = await _turn(s.agent(), MILK, [], facts=_months(None))
+    assert final["kind"] == "clarify" and final["asked_by"] == "classifier"
+    assert final["route_decision"] == {"intent": "clarify", "confidence": 0.9,
+                                       "missing": ["age"], "via": "model", "reason": None,
+                                       "turn": None}
+
+
+async def test_a_round_the_routing_rules_asked_says_so():
+    s = Surface(intent="clarify", via="rule", missing=["temperature"])
+    _, final = await _turn(s.agent(), "tiene fiebre desde esta mañana", [])
+    assert final["missing"] == ["temperature"] and final["asked_by"] == "rule"
+
+
+async def test_a_behaviour_round_asked_before_routing_is_the_rules():
+    s = Surface()
+    _, final = await _turn(s.agent(), "en la guarde no juega con nadie siempre solo", [])
+    assert final["kind"] == "clarify" and final["asked_by"] == "rule"
+    assert "route" not in s.names()
+
+
+async def test_a_turn_that_asks_nothing_names_nobody():
+    s = Surface(intent="clarify", via="model", missing=["duration", "symptom"])
+    _, final = await _turn(s.agent(), GRANITOS, [], facts=_months(4))
+    assert final["kind"] == "answer" and "asked_by" not in final
+    assert final["route_decision"]["missing"] == ["duration", "symptom"]

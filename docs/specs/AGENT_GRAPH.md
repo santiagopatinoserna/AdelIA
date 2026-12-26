@@ -304,6 +304,15 @@ LangChain.
   La pasada reanudada (11-nov, 17:04, los 53 turnos que faltaban con los ajustes nuevos): 45/53;
   revisión y comando de la pasada limpia en `docs/BATERIA_MODELO_2026-11-11.md`, apartado 5. Los 4
   turnos del 429 de Mistral están en `scripts/conversation_regressions_4.json` (`search_fails`).
+  El 26-dic, tras `route.still_missing` (#96), tres primeros turnos que nombran su síntoma
+  seguían recibiendo «¿Desde cuándo?» y «¿Come, duerme y juega?» con `intent_via=model`: no
+  los preguntaba el clasificador sino `decide`, después de una búsqueda vacía para su frase tal
+  cual (la ronda de una preocupación observada, por diseño). La fiebre con cifra y el cólico
+  descrito ya los lee el léxico de madre («fiebre», «cólico del lactante»); los granitos son un
+  hueco del corpus. Cada turno del informe dice ahora quién preguntó cada campo (`asks_from`:
+  `rule`, `classifier` o `decide`) y qué escribió el clasificador (`classifier`), y un turno sin
+  modelo puede pedir que la búsqueda nombre la condición para encontrar algo (`evidence_when`,
+  `scripts/conversation_regressions_6.json`).
 
 ## Orden de construcción (cada paso desplegable por separado)
 
