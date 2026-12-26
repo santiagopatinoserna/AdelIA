@@ -106,14 +106,17 @@ export function BabyOnboardingForm({ locale }: { locale: string }) {
 
   return (
     <form
-      className="ad-card space-y-5 p-6"
+      // On a phone the form is the page, not a card inside it: the card took
+      // 50 px of a 390 px width (December redesign, problem 11). From sm it is
+      // a card again, on a canvas that has room around it.
+      className="space-y-5 sm:rounded-[1.25rem] sm:border sm:border-line sm:bg-surface sm:p-7 sm:shadow-soft"
       onSubmit={(e) => {
         e.preventDefault();
         handleSave();
       }}
     >
       <div>
-        <label htmlFor="baby-name" className="block text-sm font-medium text-ink">
+        <label htmlFor="baby-name" className="block text-[0.9375rem] font-medium text-ink">
           {t("nameLabel")}
         </label>
         <input
@@ -124,12 +127,12 @@ export function BabyOnboardingForm({ locale }: { locale: string }) {
           onChange={(e) => setName(e.target.value)}
           placeholder={t("namePlaceholder")}
           maxLength={128}
-          className="ad-field mt-1.5 min-h-[44px] w-full px-3 py-2 text-sm"
+          className="ad-field mt-1.5 min-h-12 w-full px-3.5 py-2.5 text-base"
         />
       </div>
 
       <div>
-        <label htmlFor="baby-dob" className="block text-sm font-medium text-ink">
+        <label htmlFor="baby-dob" className="block text-[0.9375rem] font-medium text-ink">
           {t("dobLabel")}
         </label>
         <input
@@ -138,19 +141,19 @@ export function BabyOnboardingForm({ locale }: { locale: string }) {
           max={today}
           value={dob}
           onChange={(e) => setDob(e.target.value)}
-          className="ad-field mt-1.5 min-h-[44px] w-full px-3 py-2 text-sm"
+          className="ad-field mt-1.5 min-h-12 w-full px-3.5 py-2.5 text-base"
         />
       </div>
 
       <div>
-        <label htmlFor="baby-sex" className="block text-sm font-medium text-ink">
+        <label htmlFor="baby-sex" className="block text-[0.9375rem] font-medium text-ink">
           {t("sexLabel")}
         </label>
         <select
           id="baby-sex"
           value={sex}
           onChange={(e) => setSex(e.target.value)}
-          className="ad-field mt-1.5 min-h-[44px] w-full px-3 py-2 text-sm"
+          className="ad-field mt-1.5 min-h-12 w-full px-3.5 py-2.5 text-base"
         >
           <option value="">{t("sexUnset")}</option>
           <option value="M">{t("sexMale")}</option>
@@ -174,7 +177,7 @@ export function BabyOnboardingForm({ locale }: { locale: string }) {
         <button
           type="submit"
           disabled={busy}
-          className="ad-btn ad-btn-primary min-h-[48px] w-full px-5 py-3 text-sm disabled:opacity-60 sm:w-auto"
+          className="ad-btn ad-btn-primary ad-btn-lg w-full px-6 disabled:opacity-60 sm:w-auto"
         >
           {busy ? (
             <>
@@ -192,13 +195,15 @@ export function BabyOnboardingForm({ locale }: { locale: string }) {
           type="button"
           onClick={handleSkip}
           disabled={busy}
-          className="ad-btn ad-btn-ghost min-h-[48px] w-full px-5 py-3 text-sm disabled:opacity-60 sm:w-auto"
+          // A way out, not a second choice of the same weight: «Guardar y
+          // entrar» is the one action of the screen.
+          className="ad-btn ad-btn-quiet w-full px-5 text-base disabled:opacity-60 sm:w-auto"
         >
           {t("skip")}
         </button>
       </div>
 
-      <p className="text-xs text-ink-faint">{t("privacy")}</p>
+      <p className="text-sm text-ink-soft">{t("privacy")}</p>
     </form>
   );
 }

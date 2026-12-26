@@ -947,3 +947,117 @@ async def test_a_resumed_report_gives_this_runs_turns_apart(monkeypatch):
     assert this_run["ttft_median_s"] == 3.0 and report["totals"]["ttft_median_s"] == 7.0
     text = cb.render_text(report)
     assert "Esta pasada: " in text and "/53" in text
+
+
+# --- the battery with the real model of 2026-12-26 (build 20261226130733) ------------
+#
+# 95 of 110 turns. Four failed on the code: three first turns that name their symptom
+# were asked since when and how he is before any search (the classifier's clarify), and
+# a refusal that copied the consult note of the turns before went out as an answer
+# without its card. scripts/conversation_regressions_5.json replays them as production
+# played them, with the three follow-ups whose search lost what she asked (below). The
+# run did not say whether the development search was on, and two of its failures
+# (no-gatea, guarderia-real-9nov-1 turn 3) depend on it.
+
+REGRESSIONS_5 = Path(cb.__file__).with_name("conversation_regressions_5.json")
+
+
+async def test_the_failures_of_26_december_pass_without_the_model():
+    """On main, 11 of 15: the four turns of the code (the three questions before any
+    search and the copied note) fail, and nothing asks for her words searched alone."""
+    report = await cb.run_offline(cb.load_scenarios(REGRESSIONS_5))
+    failing = [(s["id"], t["n"], [k for k, ok in t["checks"].items() if not ok])
+               for s in report["scenarios"] for t in s["turns"] if not t["ok"]]
+    assert failing == []
+    assert report["totals"]["turns"] == 15
+    by_id = {s["id"]: s["turns"] for s in report["scenarios"]}
+    assert [t["kind"] for t in by_id["real5-dosis-sin-fuente"]] == ["no_evidence"] * 3
+    alone = [t for s in report["scenarios"] for t in s["turns"] if "search_alone" in t["checks"]]
+    assert len(alone) == 3
+
+
+def test_each_26_december_regression_keeps_what_production_did():
+    data = json.loads(REGRESSIONS_5.read_text(encoding="utf-8"))
+    turns = [t for s in data["scenarios"] for t in s["turns"]]
+    assert sum(1 for t in turns if t["real"]["failed"]) == 7
+    missed = [t for t in turns if t["expect"].get("search_alone")]
+    assert len(missed) == 3
+    for t in missed:
+        # Production handed the topic's guides and the model refused; the turn says
+        # which source must come and records no answer to replay.
+        assert t["real"]["kind"] == "no_evidence" and t["expect"]["found"]
+        assert "model_answer" not in t
+    asked = [t for t in turns if t["real"]["kind"] == "clarify"]
+    assert len(asked) == 3
+    assert all(t["real"]["asks"] == ["since_when", "general_state"] for t in asked)
+    for t in turns:
+        if t["real"]["intent_via"] == "model":
+            assert t["classifier"]["intent"] == t["real"]["intent"]
+            assert t["classifier"]["turn"] == t["real"]["turn_type"]
+        if t["real"].get("sources_found"):
+            assert t["evidence"] is True
+    (copied,) = [t for t in turns if t["real"]["failed"] == ["kind"] and "model_answer" in t]
+    assert "Para la consulta, esto es lo que me has contado:" in copied["model_answer"]
+    assert copied["real"]["cards"] == [] and copied["expect"]["card"] == "confirm"
+
+
+async def test_a_model_report_says_whether_the_development_search_was_on(monkeypatch):
+    from adelia.config import settings
+
+    async def _record(*_, **__):
+        return None
+
+    monkeypatch.setattr(usage, "record", _record)
+    monkeypatch.setattr(settings, "development_signs_retrieval", True)
+    report = await cb.run_with_model(
+        cb.load_scenarios()[:1], budget_usd=1, turn_runner=_spending_turn(100),
+        guest=_fake_guest, set_age=_no_age,
+    )
+    assert report["settings"]["development_signs_retrieval"] is True
+
+
+# Three follow-ups whose search the topic outweighed (estreñimiento turn 3,
+# holdout-anotar-y-preguntar-xq turn 4, holdout-en-clasificador-caido turn 2): the corpus
+# has what she asked and the answering model was not handed it. Offline, `search_alone`
+# says her words were also searched on their own (settings.follow_up_own_search);
+# with the model, `found` names the source the answering model must be handed.
+
+
+def test_offline_a_follow_up_whose_words_are_not_searched_alone_fails():
+    scenario = {"locale": "es", "turns": [
+        {"expect": {"kind": "answer", "search_alone": True}}]}
+    alone = {"kind": "answer", "message": "y si le doy zumo de pera",
+             "searched": ["y si le doy zumo de pera"]}
+    mixed = {"kind": "answer", "message": "y si le doy zumo de pera",
+             "searched": ["lleva 4 dias sin hacer caca\ny si le doy zumo de pera"]}
+    assert cb.evaluate(scenario, [alone], mode="offline")[0]["checks"]["search_alone"] is True
+    assert cb.evaluate(scenario, [mixed], mode="offline")[0]["checks"]["search_alone"] is False
+    assert "search_alone" not in cb.evaluate(scenario, [mixed], mode="model")[0]["checks"]
+
+
+async def test_offline_the_fake_search_records_her_words_searched_alone_on_a_follow_up():
+    scenario = {"id": "x", "locale": "es", "age_months": 5, "tags": [], "turns": [
+        _say("lleva 4 dias sin hacer caca", classifier={"intent": "plan"},
+             expect={"turn": "new", "kind": "answer"}),
+        _say("y si le doy zumo de pera", classifier={"intent": "plan"},
+             expect={"turn": "follow_up", "kind": "answer", "search_alone": True})]}
+    report = await cb.run_offline([scenario])
+    first, juice = report["scenarios"][0]["turns"]
+    assert juice["ok"] and juice["checks"]["search_alone"] is True
+    assert "y si le doy zumo de pera" in juice["searched"]
+    assert "lleva 4 dias sin hacer caca" not in first["searched"]
+
+
+async def test_a_model_report_says_whether_her_words_were_searched_alone(monkeypatch):
+    from adelia.config import settings
+
+    async def _record(*_, **__):
+        return None
+
+    monkeypatch.setattr(usage, "record", _record)
+    monkeypatch.setattr(settings, "follow_up_own_search", True)
+    report = await cb.run_with_model(
+        cb.load_scenarios()[:1], budget_usd=1, turn_runner=_spending_turn(100),
+        guest=_fake_guest, set_age=_no_age,
+    )
+    assert report["settings"]["follow_up_own_search"] is True

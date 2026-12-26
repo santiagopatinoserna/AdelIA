@@ -17,6 +17,7 @@ a hurry writes, and says for each turn whether it did what it must:
   card        the card the turn must show (a record to confirm, a question)
   search_adds offline: what the account search adds to her words in this topic
               (the lexicon's terms, the development words), with both on
+  search_alone offline: a follow-up's own words were also searched on their own
   found       with the model: a source the answering model must be handed
 
 Two modes.
@@ -288,6 +289,8 @@ def evaluate(scenario: dict, observed: list[dict], *, mode: str) -> list[dict]:
         if "search_adds" in e and mode == "offline":
             added = "\n".join(o.get("searched") or [])
             checks["search_adds"] = all(w in added for w in e["search_adds"])
+        if e.get("search_alone") and mode == "offline":
+            checks["search_alone"] = (o.get("message") or "").strip() in (o.get("searched") or [])
         if "found" in e and mode != "offline":
             handed = [t or "" for t in o.get("handed") or []]
             checks["found"] = all(any(re.search(rx, t, re.IGNORECASE) for t in handed)
@@ -506,7 +509,7 @@ class _OfflineSurface:
                              missing=list(self.classifier.get("missing") or []))
 
     async def retrieve(self, state):
-        from adelia.agent import development_signs
+        from adelia.agent import development_signs, follow_up_search
         from adelia.agent.graph import Retrieved
         from adelia.services.chat_orchestrator import corpus_variants
 
@@ -518,11 +521,13 @@ class _OfflineSurface:
                 'available for this request, please retry later.","code":"3505"}')
         # What the account search would add to her words in this topic, with the
         # lexicon (on in production) and the development search on, whatever this
-        # process's settings say (`search_adds`). Her own words stand in for the
-        # corpus rendering: a French or English turn is not translated offline.
+        # process's settings say (`search_adds`), and a follow-up's own words searched
+        # alone (`search_alone`, settings.follow_up_own_search). Her own words stand in
+        # for the corpus rendering: a French or English turn is not translated offline.
         text = state.get("search_query") or state.get("message") or ""
-        self.searched = [t for t in corpus_variants(
-            text, lay=True, development=development_signs.applies(state)) if t]
+        own = follow_up_search.own_words(state.get("search_query"), state.get("message") or "")
+        self.searched = [t for t in (*corpus_variants(
+            text, lay=True, development=development_signs.applies(state)), own) if t]
         return Retrieved(evidence=list(self.evidence),
                          patient_context=RECORD if self.record else None)
 
@@ -698,10 +703,14 @@ def _totals(results: list[dict], *, run_turns: list[dict] | None = None) -> dict
 
 #: The settings that change what the answering model is asked or handed. A model
 #: report keeps them, so a run with them on and one with them off can be compared.
+#: The development search joined on 2026-12-26: two failures of that day's run
+#: (no-gatea, guarderia-real-9nov-1 turn 3) hang on it and the report could not say.
+#: So did a follow-up's own words searched alone, new that day and off.
 ANSWER_SETTINGS = (
     "llm_provider", "anthropic_chat_model", "answer_effort_question", "answer_effort_plan",
     "answer_effort_follow_up", "follow_up_brevity", "plan_brevity", "no_unasked_refusals",
     "warning_signs_retrieval", "lay_query_expansion", "implicit_subject_expansion",
+    "development_signs_retrieval", "follow_up_own_search",
 )
 
 

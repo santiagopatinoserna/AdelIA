@@ -24,26 +24,30 @@ export function CheckInPrompt({ initialIndex }: { initialIndex: number }) {
     setIdx(null);
   }
 
+  // One quiet line over the title (December redesign, problem 5): it was an
+  // amber box with a filled pine button, the loudest thing on a page that is
+  // for reading her record. The words and the way there are the same; the link
+  // is a word, not a second primary action.
   return (
-    <div className="ad-card ad-rise mb-6 flex items-center gap-3 border-accent-tint-line bg-accent-tint/40 p-4">
-      <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent-tint text-accent-text ring-1 ring-accent-tint-line">
-        <Sparkles className="h-4.5 w-4.5" strokeWidth={2} />
-      </span>
-      <p className="flex-1 text-sm leading-relaxed text-ink">{t(prompt.key)}</p>
-      <Link
-        href={prompt.href}
-        onClick={ack}
-        className="ad-btn ad-btn-primary min-h-[44px] shrink-0 px-4 py-2 text-xs"
-      >
-        {t(`${prompt.key}Cta`)}
-      </Link>
+    <div className="-mt-2 mb-5 flex items-center gap-2.5 text-[0.9375rem] leading-snug text-ink-soft">
+      <Sparkles className="h-4 w-4 shrink-0 text-accent-text" strokeWidth={2} aria-hidden />
+      <p className="min-w-0 flex-1">
+        {t(prompt.key)}{" "}
+        <Link
+          href={prompt.href}
+          onClick={ack}
+          className="ad-tap-inline font-semibold text-primary-text underline decoration-primary-tint-line underline-offset-4 hover:text-primary-text-hover"
+        >
+          <span>{t(`${prompt.key}Cta`)}</span>
+        </Link>
+      </p>
       <button
         type="button"
         onClick={ack}
         aria-label={t("dismiss")}
-        className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg p-1.5 text-ink-faint transition-colors hover:text-ink"
+        className="ad-btn ad-btn-quiet ad-btn-icon -mr-2 shrink-0"
       >
-        <X className="h-4 w-4" strokeWidth={2} />
+        <X className="h-4 w-4" strokeWidth={2} aria-hidden />
       </button>
     </div>
   );

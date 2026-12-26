@@ -217,7 +217,11 @@
     "prT1DevTag": "Pour les développeurs",
     "prT2Trial": "Gratuit 30 jours, sans carte",
     "metaDescription": "L’IA qui conserve tout ce qui concerne ton bébé, depuis sa naissance. Note, ajoute ses comptes rendus et pose tes questions. La réponse part de son dossier et des recommandations de pédiatrie, avec la source. Elle ne remplace pas ton pédiatre. Gratuit 30 jours.",
-    "demoLink": "Voir la démo, sans compte"
+    "demoLink": "Voir la démo, sans compte",
+    "dailyLine": "À quoi jouer aujourd’hui, ce qu’il sait faire et ce qu’il lui reste à apprendre, avec les listes des CDC.",
+    "dailyGame": "Joue à des jeux comme « coucou, caché ». Cache tes yeux avec tes mains, puis découvre-les en disant « coucou ! ». Guette son sourire ou d’autres signes qu’il aime le jeu.",
+    "dailyTry": "Le voir avec {name}",
+    "dailyOpen": "Ouvrir Au quotidien"
   },
   "dashboard": {
     "title": "Historique",

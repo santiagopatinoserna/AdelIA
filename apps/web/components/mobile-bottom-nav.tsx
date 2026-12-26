@@ -97,6 +97,10 @@ export function MobileBottomNav() {
       hidden={keyboard}
       className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface-3/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden"
     >
+      {/* Where she is, at a glance: the active tab has a pine pill behind its
+          icon and a heavier label, not only another colour (December
+          redesign, problem 9). The pill is drawn, the link stays the whole
+          third of the bar. */}
       <div className="flex h-14 items-stretch justify-around">
         {items.map((it) => {
           const active = it.exact ? pathname === it.href : pathname.startsWith(it.href);
@@ -105,12 +109,23 @@ export function MobileBottomNav() {
               key={it.href}
               href={it.href}
               aria-current={active ? "page" : undefined}
-              className={`flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 ${
-                active ? "text-primary-text" : "text-ink-faint"
+              className={`group/tab flex min-w-0 flex-1 flex-col items-center justify-center gap-1 ${
+                active ? "text-primary-text" : "text-ink-soft"
               }`}
             >
-              <it.icon className="h-5 w-5" strokeWidth={active ? 2.2 : 2} />
-              <span className="truncate text-xs font-medium leading-none">{it.label}</span>
+              {/* A div, not a span: the label is the one span of a tab
+                  (e2e/simple-menu measures it). */}
+              <div
+                aria-hidden
+                className={`flex h-7 w-14 items-center justify-center rounded-full transition-colors duration-150 ${
+                  active ? "bg-primary-tint" : "group-active/tab:bg-surface-2"
+                }`}
+              >
+                <it.icon className="h-5 w-5" strokeWidth={active ? 2.2 : 1.9} />
+              </div>
+              <span className={`truncate text-xs leading-none ${active ? "font-semibold" : "font-medium"}`}>
+                {it.label}
+              </span>
             </Link>
           );
         })}

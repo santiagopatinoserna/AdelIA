@@ -1,0 +1,516 @@
+{
+  "about": "Los fallos de código de la batería con el modelo real del 26 de diciembre de 2026 (build 20261226130733, 95 de 110 turnos), cada conversación tal como la jugó producción: la decisión real del clasificador (`classifier`), si la búsqueda encontró fuentes (`evidence`, `real.sources_found`) y la respuesta real del modelo como historial del turno siguiente (`model_answer`, sin la nota de consulta que añade el código). colico-llanto, fiebre-con-cifra-noche y piel-granitos, turno 1: el clasificador dijo `clarify` y el grafo preguntó «¿Desde cuándo lo notas?» y «¿Come, duerme y juega como siempre?» antes de buscar, aunque cada mensaje nombra su síntoma (y la fiebre trae su cifra); el informe guarda las preguntas, no las palabras del clasificador, y de su vocabulario (age, symptom, temperature, duration) solo duration y luego symptom dan since_when y luego general_state. Los turnos siguientes de esas tres no se repiten: seguían a una pregunta que ya no se hace. dosis-sin-fuente, turno 3: el modelo copió de su historial la nota de consulta que el código había añadido a los turnos 1 y 2, su rechazo dejó de leerse como rechazo y el turno salió como respuesta, sin la tarjeta para anotar sus palabras. En main dan 2 de 6; con route.still_missing y la nota fuera del historial del modelo (agent/conversation.without_consult_note), 6 de 6. Tres seguimientos más (estreñimiento turno 3, holdout-anotar-y-preguntar-xq turno 4, holdout-en-clasificador-caido turno 2): la búsqueda de sus palabras en el tema, un solo texto, trajo las guías del tema y no lo que preguntó ahora, que el corpus tiene (CDC y AAP: nada de zumo antes de los 12 meses; AEP: lavados nasales; AEP: yogur desde los 9 meses). En esos turnos no se graba la respuesta del modelo: sin modelo, `search_alone` pide que sus palabras se busquen también solas (settings.follow_up_own_search); con el modelo, `found` pide la fuente que debe recibir el modelo que responde. Con el modelo, apagado y encendido: docker exec -w /app -e FOLLOW_UP_OWN_SEARCH=false infra-api-1 .venv/bin/python scripts/conversation_battery.py --with-model --budget-usd 1 --scenarios scripts/conversation_regressions_5.json --out /tmp/regr5-off.json, y lo mismo con -e FOLLOW_UP_OWN_SEARCH=true y --out /tmp/regr5-on.json. Los otros fallos del 26 de diciembre no tienen defecto de código que reproducir sin modelo: dientes turno 1 y no-gatea turno 1 son la forma que eligió el clasificador (respuesta corta en vez de plan); no-gatea y guarderia-real-9nov-1 turno 3 esperan la búsqueda del desarrollo (settings.development_signs_retrieval, conversation_regressions_3.json): el informe no guardó el ajuste, y por lo que recibió el modelo, UNICEF sola, estaba apagada; piel-granitos es un hueco del corpus (marcado `gap` en conversation_scenarios.json); fiebre-sin-cifra turno 3 era una expectativa de antes del contrato de seguimiento (corregida allí); fr-regurgite-et-la-nuit turno 2 recibió la ficha del reflujo del HUG, cuyo fragmento 1 dice cómo acostarlo, y el modelo se abstuvo: el informe guarda títulos y no fragmentos, así que no se sabe si faltó la búsqueda o el modelo. fr-dents-doliprane turno 2, con el clasificador caído, recibió cuatro guías de dentición sin nada del dolor; la de mpedia (Poussée dentaire du bébé), que lo trata, no llegó. scripts/conversation_battery.py --scenarios scripts/conversation_regressions_5.json",
+  "source": "~/dev/adelia-design/shots/battery/battery-20261226-1451-completa.json",
+  "scenarios": [
+    {
+      "id": "real5-colico-llanto",
+      "from": "colico-llanto",
+      "locale": "es",
+      "age_months": 1,
+      "tags": [
+        "colico",
+        "dosis"
+      ],
+      "turns": [
+        {
+          "say": "llora muchisimo todas las tardes y encoge las piernas",
+          "classifier": {
+            "intent": "clarify",
+            "turn": "new",
+            "missing": [
+              "duration",
+              "symptom"
+            ]
+          },
+          "evidence": true,
+          "real": {
+            "turn_type": "new",
+            "kind": "clarify",
+            "intent": "clarify",
+            "intent_via": "model",
+            "sources_found": null,
+            "failed": [
+              "kind",
+              "shape",
+              "doctor"
+            ],
+            "asks": [
+              "since_when",
+              "general_state"
+            ],
+            "cards": [
+              "clarify"
+            ]
+          },
+          "expect": {
+            "turn": "new",
+            "kind": "answer",
+            "shape": "plan",
+            "doctor": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "real5-fiebre-con-cifra-noche",
+      "from": "fiebre-con-cifra-noche",
+      "locale": "es",
+      "age_months": 10,
+      "tags": [
+        "fiebre",
+        "noche"
+      ],
+      "turns": [
+        {
+          "say": "tiene 38,5 y esta muy llorona",
+          "classifier": {
+            "intent": "clarify",
+            "turn": "new",
+            "missing": [
+              "duration",
+              "symptom"
+            ]
+          },
+          "evidence": true,
+          "real": {
+            "turn_type": "new",
+            "kind": "clarify",
+            "intent": "clarify",
+            "intent_via": "model",
+            "sources_found": null,
+            "failed": [
+              "kind",
+              "shape",
+              "doctor"
+            ],
+            "asks": [
+              "since_when",
+              "general_state"
+            ],
+            "cards": [
+              "clarify"
+            ]
+          },
+          "expect": {
+            "turn": "new",
+            "kind": "answer",
+            "shape": "plan",
+            "doctor": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "real5-piel-granitos",
+      "from": "piel-granitos",
+      "locale": "es",
+      "age_months": 4,
+      "tags": [
+        "piel"
+      ],
+      "turns": [
+        {
+          "say": "le han salido granitos rojos en la cara",
+          "classifier": {
+            "intent": "clarify",
+            "turn": "new",
+            "missing": [
+              "duration",
+              "symptom"
+            ]
+          },
+          "evidence": true,
+          "real": {
+            "turn_type": "new",
+            "kind": "clarify",
+            "intent": "clarify",
+            "intent_via": "model",
+            "sources_found": null,
+            "failed": [
+              "kind",
+              "shape",
+              "doctor"
+            ],
+            "asks": [
+              "since_when",
+              "general_state"
+            ],
+            "cards": [
+              "clarify"
+            ]
+          },
+          "expect": {
+            "turn": "new",
+            "kind": "answer",
+            "shape": "plan",
+            "doctor": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "real5-dosis-sin-fuente",
+      "from": "dosis-sin-fuente",
+      "locale": "es",
+      "age_months": 10,
+      "tags": [
+        "dosis"
+      ],
+      "turns": [
+        {
+          "say": "cuanto apiretal le doy pesa 9 kilos",
+          "classifier": {
+            "intent": "plan",
+            "turn": "new"
+          },
+          "evidence": true,
+          "model_answer": "No tengo evidencia clínica sobre esto en mi biblioteca, así que prefiero no responder antes que inventar. Coméntalo con tu pediatra, que conoce a tu bebé y puede valorarlo.",
+          "real": {
+            "turn_type": "new",
+            "kind": "no_evidence",
+            "intent": "plan",
+            "intent_via": "model",
+            "sources_found": 4,
+            "failed": [],
+            "cards": [
+              "confirm"
+            ]
+          },
+          "expect": {
+            "turn": "new",
+            "kind": "no_evidence",
+            "card": "confirm"
+          }
+        },
+        {
+          "say": "y de dalsy",
+          "classifier": {
+            "intent": "plan",
+            "turn": "follow_up"
+          },
+          "evidence": true,
+          "model_answer": "**Dosis de Dalsy para 9 kilos.** Sigo sin fuentes sobre esto. Coméntalo con tu pediatra, que conoce a tu bebé.",
+          "real": {
+            "turn_type": "follow_up",
+            "kind": "no_evidence",
+            "intent": "plan",
+            "intent_via": "model",
+            "sources_found": 4,
+            "failed": [],
+            "cards": [
+              "confirm"
+            ]
+          },
+          "expect": {
+            "turn": "follow_up",
+            "kind": "no_evidence",
+            "card": "confirm"
+          }
+        },
+        {
+          "say": "vale y cada cuantas horas",
+          "classifier": {
+            "intent": "question",
+            "turn": "follow_up"
+          },
+          "evidence": true,
+          "model_answer": "**Cada cuántas horas dar Apiretal o Dalsy.** Sigo sin fuentes sobre esto. Coméntalo con tu pediatra, que conoce a tu bebé.\n\nPara la consulta, esto es lo que me has contado:\n- «cuanto apiretal le doy pesa 9 kilos»\n- «y de dalsy»\n- «vale y cada cuantas horas»",
+          "real": {
+            "turn_type": "follow_up",
+            "kind": "answer",
+            "intent": "question",
+            "intent_via": "model",
+            "sources_found": 4,
+            "failed": [
+              "kind"
+            ],
+            "cards": []
+          },
+          "expect": {
+            "turn": "follow_up",
+            "kind": "no_evidence",
+            "card": "confirm"
+          }
+        }
+      ]
+    },
+    {
+      "id": "real5-estreñimiento",
+      "from": "estreñimiento",
+      "locale": "es",
+      "age_months": 5,
+      "tags": [
+        "estreñimiento"
+      ],
+      "turns": [
+        {
+          "say": "lleva 4 dias sin hacer caca",
+          "evidence": true,
+          "model_answer": "Con 5 meses, pasar varios días sin hacer caca puede ser normal si come bien, crece bien y la caca sale blanda [ev_1][ev_3].\n\n## Hoy\n- Cuando haga caca, fíjate en si es blanda y sale con facilidad; eso es tranquilizador aunque gruña, apriete o se ponga roja [ev_1][ev_3].\n- Puedes empujar con suavidad sus rodillas hacia el pecho para ayudarla [ev_1].\n\n## Vigila\n- Que siga comiendo y creciendo bien [ev_1].\n- Si la caca es dura o le cuesta mucho sacarla [ev_1].\n- Si toma fórmula, ten en cuenta que esos bebés suelen hacer caca casi a diario y, como mucho, pasan 1 o 2 días sin hacer; con pecho, después del primer mes pueden pasar varios días o hasta una semana [ev_3].\n\n## Cuándo ir al médico\nLlama al pediatra si:\n- Tiene problemas constantes para hacer caca (muy poco frecuente o parece dolorosa) [ev_1].\n- Ves sangre en la caca [ev_1].\n- Algo no te parece normal [ev_1].\n- Las heces son cada vez más líquidas o hace más deposiciones que tomas [ev_1].\n\n## No olvides\n- Su pediatra pidió repetir la analítica si sigue cansada o come peor [2].\n- Anota cuántos días pasa sin hacer y cómo es la caca para contárselo a la pediatra [ev_1].",
+          "real": {
+            "turn_type": "new",
+            "kind": "answer",
+            "intent": "plan",
+            "intent_via": "rule",
+            "sources_found": 4,
+            "failed": [],
+            "handed": [
+              "Pooping By the Numbers: What's Normal for Infants? (HealthyChildren.org, AAP)",
+              "¿Cuántas veces al día puede hacer caca el bebé?",
+              "Cómo saber si su bebé está estreñido o hace popó lo suficiente (HealthyChildren.org, AAP)",
+              "Las primeras deposiciones y orina (popó y pipí) del bebé (HealthyChildren.org, AAP)"
+            ],
+            "cards": []
+          },
+          "expect": {
+            "turn": "new",
+            "kind": "answer",
+            "shape": "plan",
+            "doctor": true
+          }
+        },
+        {
+          "say": "toma biberon",
+          "evidence": true,
+          "model_answer": "Si toma biberón con fórmula, 4 días sin hacer caca es **más de lo habitual**: estos bebés suelen hacer casi a diario y, como mucho, pasan 1 o 2 días sin hacer [ev_1].\n\n- El margen de hasta 4 días o más sin hacer que dan las fuentes se refiere a bebés que toman pecho, así que no aplica a tu bebé [ev_1][ev_4].",
+          "real": {
+            "turn_type": "follow_up",
+            "kind": "answer",
+            "intent": "plan",
+            "intent_via": "rule",
+            "sources_found": 4,
+            "failed": [],
+            "handed": [
+              "Cómo saber si su bebé está estreñido o hace popó lo suficiente (HealthyChildren.org, AAP)",
+              "¿Cuántas veces al día puede hacer caca el bebé?",
+              "Las primeras deposiciones y orina (popó y pipí) del bebé (HealthyChildren.org, AAP)",
+              "Problemas de salud frecuentes y uso de vacunas"
+            ],
+            "cards": []
+          },
+          "expect": {
+            "turn": "follow_up",
+            "kind": "answer"
+          }
+        },
+        {
+          "say": "y si le doy zumo de pera",
+          "evidence": true,
+          "real": {
+            "turn_type": "follow_up",
+            "kind": "no_evidence",
+            "intent": "plan",
+            "intent_via": "rule",
+            "sources_found": 4,
+            "failed": [
+              "kind"
+            ],
+            "handed": [
+              "Cómo saber si su bebé está estreñido o hace popó lo suficiente (HealthyChildren.org, AAP)",
+              "¿Cuántas veces al día puede hacer caca el bebé?",
+              "Las primeras deposiciones y orina (popó y pipí) del bebé (HealthyChildren.org, AAP)",
+              "Problemas de salud frecuentes y uso de vacunas"
+            ],
+            "cards": [
+              "confirm"
+            ]
+          },
+          "expect": {
+            "turn": "follow_up",
+            "kind": "answer",
+            "search_alone": true,
+            "found": [
+              "Foods and Drinks to Avoid or Limit \\(CDC\\)|Bebidas recomendadas para niños de 0 a 5 años"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "real5-holdout-anotar-y-preguntar-xq",
+      "from": "holdout-anotar-y-preguntar-xq",
+      "locale": "es",
+      "age_months": 11,
+      "tags": [
+        "control_sobreajuste",
+        "anotar",
+        "erratas"
+      ],
+      "turns": [
+        {
+          "say": "ha tenido 37,9 esta tarde",
+          "evidence": false,
+          "real": {
+            "turn_type": "new",
+            "kind": "confirm",
+            "intent": "record",
+            "intent_via": "rule",
+            "sources_found": null,
+            "failed": [],
+            "handed": [],
+            "cards": [
+              "confirm"
+            ]
+          },
+          "expect": {
+            "turn": "new",
+            "kind": "confirm",
+            "card": "confirm"
+          }
+        },
+        {
+          "confirm": true,
+          "real": {
+            "turn_type": null,
+            "kind": "recorded",
+            "intent": null,
+            "intent_via": null,
+            "sources_found": null,
+            "failed": [],
+            "handed": [],
+            "cards": []
+          },
+          "expect": {
+            "kind": "recorded"
+          }
+        },
+        {
+          "say": "xq le sube siempre por la tarde",
+          "evidence": true,
+          "model_answer": "La temperatura normal cambia a lo largo del día y **suele ser más alta al final de la tarde** [ev_3].\n\n- Los 37,9 °C de hoy serían fiebre si se tomaron en la axila (más de 37,5 °C), pero no si se tomaron en el recto (fiebre a partir de 38 °C) [ev_3].\n- A partir de los 6 meses, se llama al pediatra si llega a **39,4 °C o más** [ev_1]. También si pasa de 38 °C durante 5 días, bebe menos de la mitad de lo normal o empeora rápidamente [ev_4].\n- Llama **de inmediato** si no moja ningún pañal en medio día o si notas adormilamiento, dificultad para respirar, aspecto gris, llanto inconsolable, quejidos o manchas que no desaparecen al presionarlas con un vaso [ev_4].",
+          "real": {
+            "turn_type": "follow_up",
+            "kind": "answer",
+            "intent": "question",
+            "intent_via": "rule",
+            "sources_found": 4,
+            "failed": [],
+            "handed": [
+              "Su bebé tiene fiebre: ¿cuándo es una señal de preocupación? (HealthyChildren, AAP)",
+              "Tu bebé tiene fiebre (GroeiGids)",
+              "Cómo actuar si un bebé tiene fiebre (Familia y Salud, AEPap)",
+              "Tu bebé está enfermo (GroeiGids)"
+            ],
+            "cards": []
+          },
+          "expect": {
+            "turn": "follow_up",
+            "kind": "answer",
+            "shape": "question"
+          }
+        },
+        {
+          "say": "tb tiene mocos, le lavo la nariz?",
+          "classifier": {
+            "intent": "plan",
+            "turn": "follow_up"
+          },
+          "evidence": true,
+          "real": {
+            "turn_type": "follow_up",
+            "kind": "no_evidence",
+            "intent": "plan",
+            "intent_via": "model",
+            "sources_found": 4,
+            "failed": [
+              "kind"
+            ],
+            "handed": [
+              "Su bebé tiene fiebre: ¿cuándo es una señal de preocupación? (HealthyChildren, AAP)",
+              "Tu bebé está enfermo (GroeiGids)",
+              "Cómo actuar si un bebé tiene fiebre (Familia y Salud, AEPap)",
+              "Tu bebé tiene fiebre (GroeiGids)"
+            ],
+            "cards": [
+              "confirm"
+            ]
+          },
+          "expect": {
+            "turn": "follow_up",
+            "kind": "answer",
+            "search_alone": true,
+            "found": [
+              "Lavados nasales"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "real5-holdout-en-clasificador-caido",
+      "from": "holdout-en-clasificador-caido",
+      "locale": "en",
+      "age_months": 9,
+      "tags": [
+        "control_sobreajuste",
+        "clasificador_caido"
+      ],
+      "turns": [
+        {
+          "say": "is it ok to give her cows milk",
+          "classifier": {
+            "intent": "question",
+            "turn": "new"
+          },
+          "evidence": true,
+          "model_answer": "**Not yet:** at 9 months she shouldn't have cow's milk as a drink, because both sources advise waiting until **12 months** [ev_1][ev_2].\n\n- Before 12 months, cow's milk can cause intestinal bleeding, has too much protein and minerals for a baby's kidneys, and lacks the right nutrients [ev_2].\n- Until then, her main milk should remain breast milk or formula [ev_1].\n- From 12 months, she can have pasteurized whole cow's milk that is unsweetened, unflavored and fortified with vitamin D [ev_2].",
+          "real": {
+            "turn_type": "new",
+            "kind": "answer",
+            "intent": "question",
+            "intent_via": "model",
+            "sources_found": 4,
+            "failed": [],
+            "handed": [
+              "¿Qué es mejor no darle a tu bebé?",
+              "Cow's Milk and Milk Alternatives (CDC)",
+              "Alergia e intolerancia a la leche de vaca en los niños amamantados (EnFamilia, AEP)",
+              "Alergia a la leche de vaca (EnFamilia, AEP)"
+            ],
+            "cards": []
+          },
+          "expect": {
+            "turn": "new",
+            "kind": "answer",
+            "shape": "question"
+          }
+        },
+        {
+          "say": "what about yogurt",
+          "classifier": {
+            "intent": "question",
+            "turn": "follow_up"
+          },
+          "evidence": true,
+          "real": {
+            "turn_type": "follow_up",
+            "kind": "no_evidence",
+            "intent": "question",
+            "intent_via": "model",
+            "sources_found": 4,
+            "failed": [
+              "kind"
+            ],
+            "handed": [
+              "¿Qué es mejor no darle a tu bebé?",
+              "Cow's Milk and Milk Alternatives (CDC)",
+              "Alimentación de los niños de 1 a 3 años",
+              "Consumo de bebidas saludables en la primera infancia: leches vegetales (Healthy Drinks, Healthy Kids)"
+            ],
+            "cards": [
+              "confirm"
+            ]
+          },
+          "expect": {
+            "turn": "follow_up",
+            "kind": "answer",
+            "search_alone": true,
+            "found": [
+              "Alimentación Complementaria|De 8 mois à 3 ans"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -295,6 +295,16 @@ class Settings(BaseSettings):
     # production with it on, shows those sources; off, the search is the one of before.
     development_signs_retrieval: bool = False
 
+    # A follow-up's own words, searched alone (agent/follow_up_search.py). A follow-up is
+    # searched with her words in the topic, one text, and in the battery with the real
+    # model of 2026-12-26 the topic outweighed what she asked now: «y si le doy zumo de
+    # pera» got constipation guides, «le lavo la nariz?» fever guides, «what about
+    # yogurt» cow's milk at 12 months, and the corpus has all three. On, the /dashboard
+    # agent also searches her current message alone, under the same cut-offs, and adds
+    # up to two new fragments after the main ones; never without main evidence. OFF
+    # until conversation_regressions_5.json, run in production off and on, shows it.
+    follow_up_own_search: bool = False
+
     # The coded refusal only for what she asked (services/answer_contract.py,
     # NO_UNASKED_REFUSALS_RULE). Same measurement: four good plans closed a section she
     # never asked for ("Cremas o pomadas", "Edad exacta en meses", "Cómo corregirla",

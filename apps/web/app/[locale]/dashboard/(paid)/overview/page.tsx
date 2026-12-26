@@ -147,11 +147,15 @@ export default async function DashboardOverview({
   // mother of two must see whose lines these are.
   const shown = record.month;
   return (
-    <main className="mx-auto max-w-5xl px-5 py-8 sm:px-6 sm:py-10">
+    <main className="mx-auto max-w-4xl px-5 py-7 sm:px-6 sm:py-10">
         <InstallPrompt />
+        {/* The check-in opened the page in an amber box with a filled button,
+            four lines at 390 px, louder than the title (December redesign,
+            problem 5). It is one quiet line above it now; it stays above, so
+            nothing sits between her child's name and the record
+            (e2e/redesign-screens). */}
         {checkinIndex !== null && <CheckInPrompt initialIndex={checkinIndex} />}
-
-        <h1 className="min-w-0 text-title text-ink">
+        <h1 className="min-w-0 text-balance font-display text-page text-ink">
           {record.name ? t("historyTitle", { name: record.name }) : t("title")}
         </h1>
 
@@ -196,24 +200,44 @@ export default async function DashboardOverview({
         {record.days.length === 0 ? (
           <p className="mt-6 text-ink-soft">{t("monthEmpty")}</p>
         ) : (
-          <div className="mt-6 flex flex-col gap-6">
+          <div className="mt-7 flex flex-col gap-8">
             {record.days.map((d) => (
-              <section key={d.day} aria-labelledby={`day-${d.day}`} className="min-w-0">
-                <h2 id={`day-${d.day}`} className="text-base font-semibold text-ink">
+              // From lg the day sits in the margin, beside its lines, the way a
+              // diary reads (December redesign, problem 7): the record is a
+              // column of dates on the left and what happened on the right,
+              // not a date over every block. A phone keeps it above.
+              <section
+                key={d.day}
+                aria-labelledby={`day-${d.day}`}
+                className="min-w-0 lg:grid lg:grid-cols-[11rem_minmax(0,1fr)] lg:gap-x-8"
+              >
+                {/* Hanken, not the serif: a day is a part of the page, and the
+                    one Fraunces of the screen is its title (problem 6). */}
+                <h2
+                  id={`day-${d.day}`}
+                  className="font-sans text-[0.9375rem] font-semibold text-ink-soft first-letter:uppercase lg:pt-3 lg:text-right"
+                >
                   {formatDay(d.day, locale)}
                 </h2>
+                <div className="min-w-0">
                 {/* What she noted, in the words the "¿Lo anoto así?" card used,
                     with her hour; a day she named without one shows none. */}
                 {d.notes.length > 0 && (
-                  <ul className="ad-card mt-2 flex flex-col divide-y divide-line px-4">
+                  <ul className="ad-card mt-2 flex flex-col divide-y divide-line px-4 lg:mt-0">
                     {d.notes.map((n) => (
                       <li
                         key={n.id}
                         data-kind={n.kind}
-                        className="flex min-w-0 gap-3 py-2.5 text-sm leading-snug text-ink"
+                        className="flex min-w-0 gap-4 py-3 text-base leading-snug text-ink"
                       >
-                        {n.time && (
-                          <time className="shrink-0 tabular-nums text-ink-soft">{n.time}</time>
+                        {n.time ? (
+                          <time className="w-11 shrink-0 tabular-nums text-ink-soft">{n.time}</time>
+                        ) : (
+                          // A line with no hour (a tick of her list) keeps the
+                          // text column of the timed lines of its day.
+                          d.notes.some((o) => o.time) && (
+                            <span aria-hidden className="w-11 shrink-0" />
+                          )
                         )}
                         <span className="min-w-0 break-words">{n.text}</span>
                       </li>
@@ -223,7 +247,7 @@ export default async function DashboardOverview({
                 {/* Same minmax(0,1fr) rule: this list was 404px wide on a 390px
                     phone (a long file name's min-content) and pushed the tab bar. */}
                 {d.documents.length > 0 && (
-                  <ul className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <ul className={`grid grid-cols-1 gap-3 sm:grid-cols-2 ${d.notes.length > 0 ? "mt-3" : "mt-2 lg:mt-0"}`}>
                     {d.documents.map((doc) => (
                       <li key={doc.id} className="min-w-0">
                         <DocumentCard doc={doc} locale={locale} />
@@ -231,6 +255,7 @@ export default async function DashboardOverview({
                     ))}
                   </ul>
                 )}
+                </div>
               </section>
             ))}
           </div>

@@ -3,6 +3,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 
 import { DemoAsk } from "@/components/demo-ask";
 import { DemoRecord } from "@/components/demo-record";
+import { LandingDaily } from "@/components/landing-daily";
 import { LandingConsent, TrackStep } from "@/components/analytics";
 import { FunnelVisit, StartLink } from "@/components/funnel";
 import { LocaleSwitcher } from "@/components/locale-switcher";
@@ -45,8 +46,12 @@ export async function generateMetadata({
  *
  *   1. headline, the no-account promise, the question (DemoAsk);
  *   2. who the question is about, folded and labelled as invented (DemoRecord);
- *   3. where the answers come from, in numbers counted by the API (#evidence);
- *   4. what it costs, with the trial terms (#pricing).
+ *   3. Día a día in one line and a glimpse of it (LandingDaily);
+ *   4. where the answers come from, in numbers counted by the API (#evidence);
+ *   5. what it costs, with the trial terms (#pricing).
+ *
+ * From 1080 px the question and its answer keep a reading column on the left
+ * and 2 and 3 sit beside it, so a desktop does not get the phone stretched.
  *
  * The footer stays whole: the clinical disclaimer and the privacy and terms
  * links are not optional on a health product. /demo redirects here.
@@ -187,6 +192,16 @@ export default async function HomePage() {
         </div>
         {/* The cookie banner, in the page and not over it (components/analytics). */}
         <LandingConsent />
+        {/* 3. Día a día, for the parents: one line and how it looks. After the
+            banner, so the banner stays right under the first screen; beside
+            the question on a desktop (home.module.css). */}
+        <div className={styles.daily}>
+          <LandingDaily
+            name={profile?.baby_name ?? null}
+            age={profile?.age_label ?? null}
+            hasSession={Boolean(session?.jwt)}
+          />
+        </div>
         <details className={styles.support} data-testid="home-about">
           <summary className={styles.aboutToggle}>{t("home.aboutLabel")}</summary>
           <div className={styles.aboutContent}>

@@ -231,7 +231,7 @@ function Todo({
   const writing = text.trim().length > 0;
   return (
     <section aria-labelledby="daily-todo-title" data-testid="daily-todo" className="mt-10">
-      <h2 id="daily-todo-title" className="font-sans text-xl font-semibold text-ink">
+      <h2 id="daily-todo-title" className="font-sans text-section font-semibold text-ink">
         {t("todoTitle")}
       </h2>
       {(items.length > 0 || vaccines) && (
@@ -348,7 +348,7 @@ function Todo({
   );
 }
 
-export function DailyBoard({ day, locale }: { day: DailyDTO; locale: string }) {
+export function DailyBoard({ day, locale, head }: { day: DailyDTO; locale: string; head?: React.ReactNode }) {
   const t = useTranslations("daily");
   const reached = day.reached?.items ?? [];
   const coming = day.coming?.items ?? [];
@@ -404,8 +404,15 @@ export function DailyBoard({ day, locale }: { day: DailyDTO; locale: string }) {
   ];
   const current = day.play.length > 0 ? day.play[game % day.play.length] : null;
 
+  // Two columns from lg (December redesign), placed on the page's grid: what
+  // is for today on the left (the age, the two counts, the game, the
+  // reminders) and the list of the age on the right, beside it instead of a
+  // screen below. The DOM order is the phone's, top to bottom, so nothing
+  // moves on a phone.
   return (
-    <div>
+    <>
+      <div className="min-w-0 lg:col-start-1 lg:row-start-2">
+      {head}
       {/* Announced when it appears: the eyes are on the row, not on this line. */}
       <p role="status" className={failed ? "mt-4 rounded-lg bg-warning-tint px-3 py-2 text-base text-warning-text" : "sr-only"}>
         {failed ?? ""}
@@ -453,7 +460,7 @@ export function DailyBoard({ day, locale }: { day: DailyDTO; locale: string }) {
           data-idea={current.id}
           className="mt-5 rounded-lg border border-primary-tint-line bg-primary-tint p-5"
         >
-          <h2 id="daily-play-title" className="flex items-center gap-2 font-sans text-xl font-semibold text-ink">
+          <h2 id="daily-play-title" className="flex items-center gap-2 font-sans text-section font-semibold text-ink">
             <Blocks className="h-6 w-6 shrink-0 text-primary-text" strokeWidth={2} aria-hidden />
             {t("playTitle")}
           </h2>
@@ -486,15 +493,17 @@ export function DailyBoard({ day, locale }: { day: DailyDTO; locale: string }) {
         vaccines={day.vaccines}
         onFailed={setFailed}
       />
+      </div>
 
+      <div className="min-w-0 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:pt-1.5">
       {day.reached && (
         <section
           id="daily-reached"
           aria-labelledby="daily-reached-title"
           data-testid="daily-reached"
-          className="mt-10 scroll-mt-20"
+          className="mt-10 scroll-mt-20 lg:mt-0"
         >
-          <h2 id="daily-reached-title" className="font-sans text-xl font-semibold leading-snug text-ink">
+          <h2 id="daily-reached-title" className="font-sans text-section font-semibold text-ink">
             {t("reachedTitle", { at: day.reached.at })}
           </h2>
           <p className="mt-1 text-sm text-ink-soft">{t("learnHint")}</p>
@@ -533,7 +542,7 @@ export function DailyBoard({ day, locale }: { day: DailyDTO; locale: string }) {
       )}
 
       {day.coming && (
-        <details data-testid="daily-coming" open={!day.reached} className="group/stage mt-8 border-y border-line">
+        <details data-testid="daily-coming" open={!day.reached} className={`group/stage mt-8 border-y border-line ${day.reached ? "" : "lg:mt-0"}`}>
           <summary className="flex min-h-14 cursor-pointer list-none items-center gap-3 py-2 [&::-webkit-details-marker]:hidden">
             <h2 className="min-w-0 flex-1 font-sans text-lg font-semibold leading-snug text-ink">
               {t("comingTitle", { at: day.coming.at })}
@@ -561,12 +570,13 @@ export function DailyBoard({ day, locale }: { day: DailyDTO; locale: string }) {
 
       {day.tip && (
         <section aria-labelledby="daily-tip-title" data-testid="daily-tip" data-idea={day.tip.id} className="mt-10">
-          <h2 id="daily-tip-title" className="font-sans text-xl font-semibold text-ink">
+          <h2 id="daily-tip-title" className="font-sans text-section font-semibold text-ink">
             {t("tipTitle")}
           </h2>
           <p className="mt-2 text-pretty text-base leading-relaxed text-ink">{day.tip.text}</p>
         </section>
       )}
-    </div>
+      </div>
+    </>
   );
 }

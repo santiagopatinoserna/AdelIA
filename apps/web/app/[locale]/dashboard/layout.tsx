@@ -10,6 +10,7 @@ import { MobileBottomNav } from "@/components/mobile-bottom-nav";
 import { CommandPalette } from "@/components/command-palette";
 import { OnlineStatus } from "@/components/online-status";
 import { RecordingGuardProvider } from "@/lib/recording-guard";
+import { buttonVariants } from "@/components/ui/button";
 
 // Persistent chrome for every authenticated page: wordmark (→ dashboard),
 // the three-entry menu, language and settings. Sub-pages used to render bare,
@@ -45,18 +46,18 @@ export default async function DashboardLayout({
     <RecordingGuardProvider>
     <div className="flex min-h-[100dvh] flex-col">
       <OnlineStatus />
-      <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-4 border-b border-line/70 bg-canvas/80 px-4 backdrop-blur-md md:px-6">
-        <div data-nav-lock className="flex min-w-0 items-center gap-4">
+      <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-4 border-b border-line/70 bg-canvas/85 px-3 backdrop-blur-md md:px-6">
+        <div data-nav-lock className="flex min-w-0 items-center gap-6">
           {/* min-h 44px: a touch target like every other control of the shell. */}
           <Link
             href="/dashboard"
-            className="inline-flex min-h-[44px] items-center font-display text-xl font-semibold tracking-tight text-ink"
+            className="inline-flex min-h-[44px] items-center px-2 font-display text-xl font-semibold tracking-tight text-ink md:px-0"
           >
             Adel<span className="text-accent-text">IA</span>
           </Link>
           <DashboardSectionNav />
         </div>
-        <div data-nav-lock className="flex shrink-0 items-center gap-2.5">
+        <div data-nav-lock className="flex shrink-0 items-center gap-1">
           {/* Search and language stay off the phone: keeping them here
               squeezed the section nav (and even the logo) to zero width on a
               390px viewport, and the language pill alone took 174px of it.
@@ -64,19 +65,24 @@ export default async function DashboardLayout({
           <div className="hidden sm:block">
             <CommandPalette />
           </div>
+          {/* The native picker of the landing, not three buttons with the
+              current one filled in pine: the colour of acting was spent on
+              the language, the strongest shape of the bar (December redesign,
+              problem 8). The three stay one tap away. */}
           <div className="hidden md:block">
-            <LocaleSwitcher current={locale} />
+            <LocaleSwitcher current={locale} compact />
           </div>
           {/* At every width since the tab bar went down to three: "Ajustes"
               was its fifth tab, and export, erasure, the language and signing
               out must stay one tap from any screen (GDPR art. 17 and 20).
-              `ad-btn-icon` is a 44 px box; the aria-label is its name. */}
+              `ad-btn-icon` is a 44 px box; the aria-label is its name. No
+              outline: on a phone it was the heaviest thing on the bar. */}
           <Link
             href="/dashboard/settings"
             aria-label={t("settingsLink")}
-            className="ad-btn ad-btn-ghost ad-btn-icon"
+            className={buttonVariants({ variant: "quiet", size: "icon" })}
           >
-            <Settings className="h-4 w-4" strokeWidth={2} aria-hidden />
+            <Settings className="h-5 w-5" strokeWidth={1.9} aria-hidden />
           </Link>
         </div>
       </header>
