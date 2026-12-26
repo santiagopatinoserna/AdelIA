@@ -207,6 +207,14 @@ class AgentState(TypedDict, total=False):
     #: what the battery reports to tell a late classifier from a refused one.
     route_s: float
     route_reason: str | None
+    #: What `deps.route` returned, before this graph adjusted it: intent, confidence,
+    #: `missing` in the classifier's own names, via, reason and turn. Never her words.
+    route_decision: dict
+    #: Who asked this turn's clarify round: "rule" (the routing rules or a behaviour
+    #: topic's round), "classifier" (the routing model's `missing`) or "decide" (the
+    #: round before a refusal, after a search that found nothing). After #96 the
+    #: battery of 2026-12-26 kept only the questions, and a fix went to the wrong branch.
+    asked_by: str
     # Retrieval
     #: What the account search found while the routing model was deciding
     #: (route_node), handed to `retrieve` when the decision kept it valid.
@@ -539,7 +547,7 @@ async def route_node(state: AgentState, runtime: Runtime[GraphDeps]) -> dict:
             logger.info("graph: asked before routing (%s, surface=%s)",
                         ",".join(first), state.get("surface"))
             return {"intent": "clarify", "intent_confidence": 1.0, "intent_via": "rule",
-                    "missing": first}
+                    "missing": first, "asked_by": "rule"}
     route_text = c.route_text if c is not None else state["message"]
     if c is not None and c.kind == "follow_up" and c.via != "clarify":
         # The turn, not the topic's first message, says what she wants. What
@@ -587,7 +595,12 @@ async def route_node(state: AgentState, runtime: Runtime[GraphDeps]) -> dict:
         await _drop(prefetch)
         raise
     update: dict = {"route_s": round(time.perf_counter() - started, 3),
-                    "route_reason": decision.reason}
+                    "route_reason": decision.reason,
+                    "route_decision": {
+                        "intent": decision.intent, "confidence": decision.confidence,
+                        "missing": list(decision.missing), "via": decision.via,
+                        "reason": decision.reason, "turn": decision.turn,
+                    }}
     if c is not None and not c.decided and decision.via == "model":
         c = conversation.with_kind(c, decision.turn, search_query=decision.search_query)
         update.update({"conversation": c, "search_query": c.search_query})
@@ -602,6 +615,7 @@ async def route_node(state: AgentState, runtime: Runtime[GraphDeps]) -> dict:
             intent = "plan"
         else:
             missing = askable[:deps.clarify_round]
+            update["asked_by"] = "classifier" if decision.via == "model" else "rule"
     if intent == "record" and not (
         state.get("account") and deps.can_write and deps.record_store is not None
     ):
@@ -893,7 +907,8 @@ async def decide(state: AgentState, runtime: Runtime[GraphDeps]) -> dict:
             deps, _locale(state),
         )
         if fields:
-            return {"kind": "no_evidence", "intent": "clarify", "missing": fields}
+            return {"kind": "no_evidence", "intent": "clarify", "missing": fields,
+                    "asked_by": "decide"}
     if state.get("patient_context"):
         # Her record can still answer (her pediatrician's own instruction), once.
         # In a topic already told there is no evidence, where her words can be

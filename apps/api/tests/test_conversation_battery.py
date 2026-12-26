@@ -1061,3 +1061,89 @@ async def test_a_model_report_says_whether_her_words_were_searched_alone(monkeyp
         guest=_fake_guest, set_age=_no_age,
     )
     assert report["settings"]["follow_up_own_search"] is True
+
+
+# --- who asked each question (F1 after #96) --------------------------------------------
+#
+# After #96 the run of 2026-12-26 at 16:05 still showed «¿Desde cuándo?» and «¿Come, duerme
+# y juega?» on three first turns with intent_via=model. The report kept the questions and
+# not who asked them, and #96 had guessed the classifier (conversation_regressions_5.json
+# says so in its `about`): it was `decide`, after a search that found nothing. Each turn
+# now says where each question came from and what the routing model wrote, never her words.
+
+_SAID_PLAN = {"intent": "plan", "confidence": 0.9, "missing": [], "via": "model",
+              "reason": None, "turn": None}
+
+
+def test_each_clarify_turn_says_who_asked_each_question_and_what_the_classifier_said():
+    o = cb._from_final({"kind": "clarify", "intent": "clarify", "intent_via": "model",
+                        "missing": ["since_when", "general_state"], "asked_by": "decide",
+                        "route_decision": _SAID_PLAN})
+    assert o["asks_from"] == {"since_when": "decide", "general_state": "decide"}
+    assert o["classifier"] == _SAID_PLAN
+    ruled = cb._from_final({"kind": "clarify", "intent_via": "rule", "missing": ["temperature"],
+                            "asked_by": "rule", "route_decision": {**_SAID_PLAN, "via": "rule"}})
+    assert ruled["asks_from"] == {"temperature": "rule"} and ruled["classifier"] is None
+    answered = cb._from_final({"kind": "answer", "route_decision": _SAID_PLAN})
+    assert answered["asks_from"] == {} and answered["classifier"] == _SAID_PLAN
+    assert cb._from_final({"kind": "red_flag"})["classifier"] is None
+
+
+def test_the_text_report_names_who_asked_a_failing_round():
+    turn = {"n": 1, "ok": False, "checks": {"kind": False}, "kind": "clarify",
+            "turn_type": "new", "asks_from": {"since_when": "decide", "general_state": "decide"}}
+    report = {"mode": "offline", "scenarios": [{"id": "x", "locale": "es", "total": 1, "ok": 0,
+                                              "turns": [turn]}],
+              "totals": {}}
+    lines = cb.render_text({**report, "totals": cb._totals(report["scenarios"])}).splitlines()
+    assert "    preguntó: since_when (decide), general_state (decide)" in lines
+
+
+# --- a search that finds only what names the condition (F1 after #96) ------------------
+#
+# conversation_regressions_5.json replayed the three first turns of 2026-12-26 with
+# `"evidence": true`, so offline `decide` answered and only the classifier could ask.
+# Production found nothing for her sentence as written. A turn may now say the corpus's
+# words its search must carry to find anything (`evidence_when`), as the fragments name
+# the condition and her sentence names what she sees.
+
+
+async def test_offline_a_search_finds_the_fragment_only_when_it_names_the_condition():
+    def scenario(words):
+        return {"id": "x", "locale": "es", "age_months": 10, "tags": [], "turns": [
+            _say("tiene 38,5 y esta muy llorona", classifier={"intent": "plan"},
+                 evidence_when=words, expect={"turn": "new", "kind": "answer"})]}
+
+    found = (await cb.run_offline([scenario(["fiebre"])]))["scenarios"][0]["turns"][0]
+    assert found["ok"] and found["kind"] == "answer" and found["asks_from"] == {}
+    missed = (await cb.run_offline([scenario(["exantema"])]))["scenarios"][0]["turns"][0]
+    assert not missed["ok"] and missed["kind"] == "clarify"
+    assert missed["asks_from"] == {"since_when": "decide", "general_state": "decide"}
+
+
+REGRESSIONS_6 = Path(cb.__file__).with_name("conversation_regressions_6.json")
+
+
+async def test_the_first_turns_after_96_pass_without_the_model_but_the_corpus_gap():
+    """On main, 0 of 2 (and the gap): nothing found for her sentence, `decide` asks.
+    With the lexicon's «fiebre» and «colico», the first search finds the guides."""
+    report = await cb.run_offline(cb.load_scenarios(REGRESSIONS_6))
+    turns = [(s["id"], t) for s in report["scenarios"] for t in s["turns"]]
+    assert [(sid, t["n"]) for sid, t in turns if not t["ok"] and not t.get("gap")] == []
+    (gap,) = [t for _, t in turns if t.get("gap")]
+    assert not gap["ok"] and gap["asks_from"] == {"since_when": "decide",
+                                                  "general_state": "decide"}
+    assert report["totals"]["turns"] == 3
+
+
+def test_each_regression_6_keeps_what_production_did():
+    data = json.loads(REGRESSIONS_6.read_text(encoding="utf-8"))
+    turns = [t for s in data["scenarios"] for t in s["turns"]]
+    for t in turns:
+        assert t["real"]["kind"] == "clarify" and t["real"]["intent_via"] == "model"
+        assert t["real"]["asks"] == ["since_when", "general_state"]
+        # Production handed the answering model nothing: no `"evidence": true` here.
+        assert t["real"]["handed"] == [] and "evidence" not in t and t["evidence_when"]
+    assert sorted(t["say"] for t in turns) == sorted(
+        t["say"] for s in json.loads(REGRESSIONS_5.read_text(encoding="utf-8"))["scenarios"]
+        for t in s["turns"] if t["real"]["kind"] == "clarify")
