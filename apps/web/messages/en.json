@@ -217,7 +217,11 @@
     "prT1DevTag": "For developers",
     "prT2Trial": "Free for 30 days, no card",
     "metaDescription": "The AI that keeps everything about your baby, since birth. Write it down, upload the reports and ask. The answer comes from your baby's record and from pediatric guidelines, with the source. It does not replace your pediatrician. Free for 30 days.",
-    "demoLink": "See the demo, no account"
+    "demoLink": "See the demo, no account",
+    "dailyLine": "What to play today, what your baby can do and what is still to learn, from CDC's milestone lists.",
+    "dailyGame": "Play games, such as peek-a-boo. You can cover your eyes with your hands and then uncover and say \"peek-a-boo.\" Watch for your baby's smile or other signs he is enjoying the game.",
+    "dailyTry": "See it with {name}",
+    "dailyOpen": "Open Day by day"
   },
   "dashboard": {
     "title": "History",

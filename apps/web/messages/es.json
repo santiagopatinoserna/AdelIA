@@ -217,7 +217,11 @@
     "prT1DevTag": "Para desarrolladores",
     "prT2Trial": "Prueba gratis 30 días, sin tarjeta",
     "metaDescription": "La IA que guarda todo lo de tu bebé desde que nació. Anota, sube sus informes y pregunta. Te responde con lo suyo y con las guías de pediatría, con la fuente. No sustituye a tu pediatra. Gratis 30 días.",
-    "demoLink": "Ver la demo sin cuenta"
+    "demoLink": "Ver la demo sin cuenta",
+    "dailyLine": "A qué jugar hoy, lo que ya sabe y lo que le queda por aprender, con las listas de los CDC.",
+    "dailyGame": "Jugad al cucú-tras. Tápate los ojos con las manos, destápalos y di «¡cucú!». Fíjate en si sonríe o en otras señales de que le gusta el juego.",
+    "dailyTry": "Verlo con {name}",
+    "dailyOpen": "Abrir Día a día"
   },
   "dashboard": {
     "title": "Historial",

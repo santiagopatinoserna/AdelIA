@@ -55,15 +55,15 @@ export default async function OnboardingPage({
   const t = await getTranslations("onboarding");
 
   return (
-    <main className="mx-auto flex min-h-[100dvh] max-w-lg flex-col justify-center px-6 py-10">
+    <main className="mx-auto flex min-h-[100dvh] max-w-lg flex-col px-5 py-10 sm:justify-center sm:px-6">
       {/* Only a new account is asked about the baby: this screen is the
           regular signup's funnel step (no-op without consent). */}
       <TrackStep step="signup" />
-      <h1 className="font-display text-2xl font-semibold tracking-tight text-ink">
+      <h1 className="text-balance font-display text-page text-ink">
         {t("title")}
       </h1>
-      <p className="mt-2 text-sm leading-relaxed text-ink-soft">{t("subtitle")}</p>
-      <div className="mt-6">
+      <p className="mt-3 text-base leading-relaxed text-ink-soft">{t("subtitle")}</p>
+      <div className="mt-7">
         <BabyOnboardingForm locale={locale} />
       </div>
     </main>

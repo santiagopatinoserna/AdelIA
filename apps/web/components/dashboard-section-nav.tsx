@@ -42,12 +42,12 @@ export function DashboardSectionNav() {
             <span
               className={
                 active
-                  ? "flex items-center gap-1.5 rounded-lg bg-primary-tint px-2.5 py-1.5 text-primary-text ring-1 ring-primary-tint-line"
-                  : "flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-ink-soft transition-colors group-hover/sec:bg-primary-tint group-hover/sec:text-primary-text-hover"
+                  ? "flex items-center gap-2 rounded-full bg-primary-tint px-3.5 py-2 text-primary-text"
+                  : "flex items-center gap-2 rounded-full px-3.5 py-2 text-ink-soft transition-colors duration-150 group-hover/sec:bg-surface-2 group-hover/sec:text-ink"
               }
             >
-              <it.icon className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
-              <span className="text-sm font-medium">{it.label}</span>
+              <it.icon className="h-4 w-4 shrink-0" strokeWidth={active ? 2.2 : 2} aria-hidden />
+              <span className={`text-[0.9375rem] ${active ? "font-semibold" : "font-medium"}`}>{it.label}</span>
             </span>
           </Link>
         );

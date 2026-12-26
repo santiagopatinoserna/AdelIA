@@ -79,11 +79,15 @@ export function AgentInput({ onSubmit, onStop, disabled, placeholder }: {
   // dictating, the send button once there is something to send.
   const showMic = micSupported && (mic !== "idle" || !input.trim());
 
+  // The field sits on the canvas, as wide as the column above it, in one
+  // capsule (globals.css `.ad-composer`): clip, words, micro or send. The
+  // clip and the micro have no box of their own; only «send» is filled, the
+  // one thing to press once there is something to send.
   return (
-    <div className="border-t border-line bg-surface p-3">
+    <div className="px-2.5 pb-2 pt-2 sm:px-5 md:px-0 md:pb-4">
     {note && (
       <p role={note.kind === "alert" ? "alert" : "status"} data-testid="field-note"
-        className={`mb-2 flex items-start gap-2 text-sm ${note.kind === "alert" ? "text-error-text" : "text-ink-soft"}`}>
+        className={`mb-2 flex items-start gap-2 px-2 text-sm ${note.kind === "alert" ? "text-error-text" : "text-ink-soft"}`}>
         <span className="min-w-0 flex-1 break-words">{note.text}</span>
         {note.href && (
           <Link href={note.href} className="shrink-0 font-medium text-primary-text underline">
@@ -92,15 +96,15 @@ export function AgentInput({ onSubmit, onStop, disabled, placeholder }: {
         )}
       </p>
     )}
-    {/* gap-1.5 and px-2.5, not 2 and 3: at 360 px «Demande-en plus à ce sujet»
-        was cut by a few pixels (usability run, 2026-11-11). */}
-    <div data-early-scope className="flex items-end gap-1.5">
+    {/* gap-1 and a narrow textarea padding: at 360 px «Demande-en plus à ce
+        sujet» was cut by a few pixels (usability run, 2026-11-11). */}
+    <div data-early-scope className="ad-composer">
       <button type="button" onClick={() => fileRef.current?.click()} disabled={attaching}
         aria-label={t("attach")} data-testid="attach-file"
-        className="ad-btn ad-btn-ghost min-h-[44px] w-11 justify-center disabled:opacity-60">
+        className="ad-btn ad-btn-quiet ad-btn-icon shrink-0 disabled:opacity-60">
         {attaching
           ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden />
-          : <Paperclip className="h-5 w-5" aria-hidden />}
+          : <Paperclip className="h-5 w-5" strokeWidth={1.9} aria-hidden />}
       </button>
       <input ref={fileRef} type="file" accept={UPLOAD_ACCEPT} hidden tabIndex={-1}
         data-testid="attach-input"
@@ -112,34 +116,33 @@ export function AgentInput({ onSubmit, onStop, disabled, placeholder }: {
       <textarea ref={fieldRef} data-early-ask="panel" suppressHydrationWarning
         value={input} onChange={(e) => setInput(e.target.value)} rows={1}
         placeholder={placeholder ?? t("placeholder")} aria-label={t("inputLabel")}
-        onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); } }}
-        className="ad-field max-h-32 min-h-[44px] flex-1 resize-none px-2.5 py-2" />
+        onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); } }} />
       {disabled ? (
-        <button type="button" onClick={onStop} aria-label={t("stop")} className="ad-btn ad-btn-ghost min-h-[44px] w-11 justify-center">
-          <Square className="h-5 w-5" />
+        <button type="button" onClick={onStop} aria-label={t("stop")} className="ad-btn ad-btn-ghost ad-btn-icon shrink-0">
+          <Square className="h-4 w-4" aria-hidden />
         </button>
       ) : showMic ? (
         <button type="button" onClick={() => void toggleMic()} aria-pressed={mic === "recording"}
           aria-label={mic === "recording" ? t("listenStop") : t("listen")}
           disabled={mic === "starting" || mic === "transcribing"} data-testid="dictate"
-          className={`ad-btn min-h-[44px] w-11 justify-center disabled:opacity-60 ${mic === "recording" ? "ad-btn-accent" : "ad-btn-ghost"}`}>
+          className={`ad-btn ad-btn-icon shrink-0 disabled:opacity-60 ${mic === "recording" ? "ad-btn-accent" : "ad-btn-quiet"}`}>
           {mic === "transcribing"
             ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden />
             : mic === "recording"
-              ? <Square className="h-5 w-5" aria-hidden />
-              : <Mic className="h-5 w-5" aria-hidden />}
+              ? <Square className="h-4 w-4" aria-hidden />
+              : <Mic className="h-5 w-5" strokeWidth={1.9} aria-hidden />}
         </button>
       ) : (
         <button type="button" onClick={() => submit()} disabled={!input.trim()} aria-label={t("send")}
           data-early-send suppressHydrationWarning
-          className="ad-btn ad-btn-primary min-h-[44px] w-11 justify-center">
-          <Send className="h-5 w-5" />
+          className="ad-btn ad-btn-primary ad-btn-icon shrink-0">
+          <Send className="h-5 w-5" aria-hidden />
         </button>
       )}
     </div>
     {/* Same fixed disclaimer as the chat (audit 3.8): /dashboard is the screen
         a parent lands on, and it carried none before. */}
-    <ClinicalDisclaimer className="mt-2" />
+    <ClinicalDisclaimer className="mt-2 px-3" />
     </div>
   );
 }
