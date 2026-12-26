@@ -3,6 +3,7 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 
 import { eraseGuest } from "../browser";
 import { saveGuest } from "../guests";
+import { QA_HEADERS } from "../kit";
 import { GUEST_STATE, RUN_DIR, note } from "./page";
 
 // The battery's guest goes before the journey opens its own: never two
@@ -11,7 +12,9 @@ import { GUEST_STATE, RUN_DIR, note } from "./page";
 test("50 Borrar la invitada de la batería", async ({ browser, baseURL }) => {
   test.skip(!existsSync(GUEST_STATE()), "no battery guest");
   const state = JSON.parse(readFileSync(GUEST_STATE(), "utf8"));
-  const context = await browser.newContext({ baseURL, storageState: state });
+  // Test traffic like every other request of the run (kit.QA_HEADERS): this
+  // context went without the header until 2026-12-26.
+  const context = await browser.newContext({ baseURL, storageState: state, extraHTTPHeaders: { ...QA_HEADERS } });
   try {
     const page = await context.newPage();
     const res = await page.request.get("/api/auth/session");

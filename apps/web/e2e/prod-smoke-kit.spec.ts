@@ -240,3 +240,44 @@ test("an admin body is recognised by its figures, a refusal is not", () => {
   ]);
 });
 
+
+// --- every guest a run opens is erased (production run of 2026-12-26) --------
+
+test("a context the usability battery opens itself keeps the test-traffic header too", () => {
+  const dir = join(__dirname, "../e2e-prod/usability");
+  const opened = readdirSync(dir)
+    .filter((f) => f.endsWith(".ts"))
+    .flatMap((f) => {
+      const text = readFileSync(join(dir, f), "utf8");
+      return [...text.matchAll(/\.newContext\(([^)]*)\)/g)].map((m) => ({ f, args: m[1] }));
+    });
+  expect(opened.length).toBeGreaterThan(0);
+  for (const { f, args } of opened) expect(args, f).toContain("extraHTTPHeaders");
+});
+
+test("erasing from Settings is its own check, with its own guest, outside the chain of 2 and 3", () => {
+  // On 2026-12-26 check 2 failed, the serial chain skipped 3 and 4, and the
+  // Settings path went unchecked although the guest was erased by afterAll.
+  const dir = join(__dirname, "../e2e-prod");
+  const specs = readdirSync(dir).filter((f) => f.endsWith(".spec.ts"));
+  const holding = (prefix: string) =>
+    specs.filter((f) => readFileSync(join(dir, f), "utf8").includes(`test("${prefix} `));
+  expect(holding("2")).toEqual(["02-guest.spec.ts"]);
+  expect(holding("4")).toEqual(["04-erase.spec.ts"]);
+  const erase = readFileSync(join(dir, "04-erase.spec.ts"), "utf8");
+  expect(erase).toContain('getByTestId("landing-record")');
+  expect(erase).not.toContain('mode: "serial"');
+});
+
+test("a guest left behind by a crash is erased by the smoke run's teardown", () => {
+  expect(smokeConfig.globalTeardown).toBe("./teardown.ts");
+  const dir = join(__dirname, "../e2e-prod");
+  // Every check that opens a guest leaves her session where the teardown finds it,
+  // and every one after the first erases what a dead worker left before opening hers.
+  for (const f of readdirSync(dir).filter((x) => x.endsWith(".spec.ts"))) {
+    const text = readFileSync(join(dir, f), "utf8");
+    if (!text.includes('getByTestId("landing-record").click()')) continue;
+    expect(text, f).toContain("keepGuestSession(");
+    if (f !== "02-guest.spec.ts") expect(text, f).toContain("eraseLeftGuests(");
+  }
+});

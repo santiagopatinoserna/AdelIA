@@ -6,11 +6,13 @@ import {
   KEYBOARD_HEIGHT,
   LOCALES,
   SCHEMES,
+  TYPED_NOTE,
   VIEWPORTS,
   type FirstScreen,
   type Issue,
   budgetKey,
   overBudget,
+  panelSend,
 } from "./kit";
 import {
   errorIssues,
@@ -30,7 +32,8 @@ import {
 // guard before any model (the smoke suite's questions), so every later check
 // can open a real thread. Then, at every width, scheme and language, the
 // thread as she finds it after a reload: one tap on «Seguir la conversación»,
-// the urgency still on the first screen, nothing covered, the keyboard.
+// the urgency still on the first screen, nothing covered, the keyboard with a
+// note typed (never sent) and the send button it brings (kit.panelSend).
 
 const [FIRST, SECOND] = URGENT_QUESTIONS;
 const BUDGETS = budgets as Record<string, FirstScreen>;
@@ -121,13 +124,15 @@ for (const v of VIEWPORTS) {
             found.push({ kind: "safety-hidden", where, detail: "al seguir la conversación no se ve ningún 112 en la primera pantalla" });
           const kb = await keyboardProblems(
             page, "[data-testid=agent-canvas] textarea", v, KEYBOARD_HEIGHT(v),
-            ["[data-testid=agent-canvas] .ad-btn-primary"],
+            [panelSend(locale)],
             scheme === "light" ? `21-thread-${v.name}-${locale}-keyboard` : undefined,
+            TYPED_NOTE[locale],
           );
           found.push(...kb.map((detail) => ({ kind: "keyboard-covers" as const, where, detail })));
           found.push(...errorIssues(errors, where));
           issues(found);
           expect.soft(guard.turns, "no turn sent by resuming").toEqual([]);
+          expect.soft(guard.violations, "requests the model guard stopped").toEqual([]);
           expect(found, where).toEqual([]);
         } finally {
           await context.close();

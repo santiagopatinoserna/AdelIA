@@ -11,7 +11,7 @@ import {
   type JourneyStep,
   type Target,
   type Viewport,
-  smallTargets,
+  smallTargetIssues,
   stubTurnFor,
 } from "./kit";
 
@@ -123,8 +123,9 @@ export async function settle(page: Page): Promise<void> {
 type ProbeArgs =
   | { mode: "first-screen" }
   | { mode: "targets" }
-  | { mode: "covered" }
-  | { mode: "keyboard"; selector: string; alsoVisible: string[] };
+  | { mode: "covered"; scroll: boolean }
+  | { mode: "keyboard"; selector: string; alsoVisible: string[] }
+  | { mode: "parts"; parts: { name: string; selector: string }[] };
 
 /**
  * Every measure taken inside the page, in one self-contained function: it is
@@ -259,11 +260,30 @@ function probe(args: ProbeArgs): unknown {
       "[data-testid=agent-canvas] textarea, [data-testid=agent-canvas] .ad-btn-primary, " +
       "[data-testid=record-consult], [aria-pressed][aria-label]";
     const out: { by: string; control: string; main: boolean }[] = [];
+    const startY = scrollY;
     for (const el of controls()) {
+      // A page read by scrolling (Día a día): each control where she would
+      // press it, in the middle of the screen. The bottom bar over the fold
+      // is not a cover; a control nothing lets her press anywhere is.
+      if (args.scroll) el.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
       const hit = covering(el);
       if (hit) out.push({ by: describe(hit), control: nameOf(el), main: el.matches(MAIN) });
     }
+    if (args.scroll) scrollTo({ top: startY, behavior: "instant" });
     return out;
+  }
+
+  if (args.mode === "parts") {
+    // Where each part is, against the top of the bottom bar while it shows.
+    const bar = document.querySelector("nav[data-nav-lock]");
+    const barTop = bar && shown(bar) ? bar.getBoundingClientRect().top : innerHeight;
+    const seen = args.parts.map((p) => {
+      const el = document.querySelector(p.selector);
+      if (!el || !shown(el)) return { name: p.name, top: null, bottom: null };
+      const r = el.getBoundingClientRect();
+      return { name: p.name, top: r.top, bottom: r.bottom };
+    });
+    return { seen, limit: Math.min(barTop, innerHeight) };
   }
 
   // keyboard: the field (and what must stay with it) fully on screen, uncovered.
@@ -295,10 +315,29 @@ export async function tapTargets(page: Page): Promise<Target[]> {
 /**
  * Controls in view that something else sits on: the cookie banner, the bottom
  * bar, a sticky button. Five points of the visible part of each control are
- * probed; the first that lands on another element names it.
+ * probed; the first that lands on another element names it. With `scroll`,
+ * every control of the page is brought to the middle of the screen first.
  */
-export async function coveredControls(page: Page): Promise<{ by: string; control: string; main: boolean }[]> {
-  return (await page.evaluate(probe, { mode: "covered" } as ProbeArgs)) as { by: string; control: string; main: boolean }[];
+export async function coveredControls(
+  page: Page,
+  { scroll = false }: { scroll?: boolean } = {},
+): Promise<{ by: string; control: string; main: boolean }[]> {
+  return (await page.evaluate(probe, { mode: "covered", scroll } as ProbeArgs)) as {
+    by: string;
+    control: string;
+    main: boolean;
+  }[];
+}
+
+/** Where each part is on the first screen, and the line under which it is not seen. */
+export async function firstScreenParts(
+  page: Page,
+  parts: readonly { name: string; selector: string }[],
+): Promise<{ seen: { name: string; top: number | null; bottom: number | null }[]; limit: number }> {
+  return (await page.evaluate(probe, { mode: "parts", parts: [...parts] } as ProbeArgs)) as {
+    seen: { name: string; top: number | null; bottom: number | null }[];
+    limit: number;
+  };
 }
 
 export async function horizontalOverflow(page: Page): Promise<number> {
@@ -309,6 +348,8 @@ export async function horizontalOverflow(page: Page): Promise<number> {
  * The keyboard opens over the field: focus it, take KEYBOARD_HEIGHT off the
  * viewport the way `interactive-widget=resizes-content` does, let the browser
  * bring the field into view as a phone does, and say what she cannot see.
+ * `typed` is written into the field first (never sent): the panel's send
+ * button only exists once there is something to send.
  */
 export async function keyboardProblems(
   page: Page,
@@ -317,9 +358,11 @@ export async function keyboardProblems(
   keyboard: number,
   alsoVisible: string[] = [],
   shotName?: string,
+  typed?: string,
 ): Promise<string[]> {
   const field = page.locator(selector).first();
   await field.click();
+  if (typed !== undefined) await field.fill(typed);
   await page.setViewportSize({ width: v.width, height: v.height - keyboard });
   await page.waitForTimeout(400);
   await field.evaluate((el) => el.scrollIntoView({ block: "nearest" }));
@@ -347,13 +390,19 @@ export function needGuest(): void {
 
 // --- what every screen of the matrix is checked for ---------------------------
 
-/** 43.7 must not print as 44 in a line that says it is under 44. */
-const px = (n: number) => (Number.isInteger(Math.round(n * 10) / 10) ? String(Math.round(n)) : n.toFixed(1));
-
-/** Covered controls, sideways scrolling and small targets of the page as it is. */
-export async function screenIssues(page: Page, where: string): Promise<Issue[]> {
+/**
+ * Covered controls, sideways scrolling and small targets of the page as it is.
+ * For a page read by scrolling (Día a día) `scroll` measures each control in
+ * the middle of the screen and `countInline` counts the links in a sentence
+ * (kit.smallTargets says why).
+ */
+export async function screenIssues(
+  page: Page,
+  where: string,
+  { scroll = false, countInline = false }: { scroll?: boolean; countInline?: boolean } = {},
+): Promise<Issue[]> {
   const out: Issue[] = [];
-  for (const c of await coveredControls(page)) {
+  for (const c of await coveredControls(page, { scroll })) {
     // The cookie banner sits on the bottom of the landing until she answers
     // it; over a way in (the field, «Preguntar», recording) it is as bad as
     // anything else, over the rest it costs one tap.
@@ -362,8 +411,7 @@ export async function screenIssues(page: Page, where: string): Promise<Issue[]> 
   }
   const over = await horizontalOverflow(page);
   if (over > 1) out.push({ kind: "horizontal-scroll", where, detail: `la página es ${over} px más ancha que la pantalla` });
-  for (const t of smallTargets(await tapTargets(page)))
-    out.push({ kind: "small-target", where, detail: `«${t.name}» ${px(t.width)}x${px(t.height)}` });
+  out.push(...smallTargetIssues(await tapTargets(page), where, { countInline }));
   return out;
 }
 

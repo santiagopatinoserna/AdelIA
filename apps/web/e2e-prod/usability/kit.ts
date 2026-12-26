@@ -1,5 +1,8 @@
 import { basename, join, relative } from "node:path";
 
+import en from "../../messages/en.json";
+import es from "../../messages/es.json";
+import fr from "../../messages/fr.json";
 import { DEFAULT_BASE_URL } from "../kit";
 import fixtures from "./fixtures.json";
 
@@ -46,9 +49,53 @@ export const VIEWPORTS: readonly Viewport[] = [
   { name: "tablet", width: 768, height: 1024, phone: false },
 ];
 
+/** The three phones: the screens a mother reaches from the panel are measured there. */
+export const PHONES: readonly Viewport[] = VIEWPORTS.filter((v) => v.phone);
+
 export const SCHEMES = ["light", "dark"] as const;
 export const LOCALES = ["es", "en", "fr"] as const;
 export type Locale = (typeof LOCALES)[number];
+
+// --- controls found by their role and name ------------------------------------
+
+const CATALOGS = { es, en, fr } as const;
+
+/** A double-quoted CSS string: the selectors run in the page as plain CSS. */
+function cssString(s: string): string {
+  return `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+}
+
+/**
+ * The panel's send button, by its role and the name the catalog gives it. One
+ * field for everything (components/agent/agent-input.tsx): with the field
+ * empty its last control is the microphone, and the send button only exists
+ * once something is typed. The battery used to look for `.ad-btn-primary`
+ * in the empty field and found nothing (production run of 2026-12-26).
+ */
+export function panelSend(locale: Locale): string {
+  return `[data-testid=agent-canvas] button[aria-label=${cssString(CATALOGS[locale].agent.send)}]`;
+}
+
+/** Día a día's reminder field and its «Añadir», by role and name. */
+export function dailyReminderField(locale: Locale): string {
+  return `[data-testid=daily-todo] input[aria-label=${cssString(CATALOGS[locale].daily.todoWhat)}]`;
+}
+
+export function dailyReminderAdd(locale: Locale): string {
+  return `[data-testid=daily-todo] button[aria-label=${cssString(CATALOGS[locale].daily.todoSave)}]`;
+}
+
+/**
+ * What the keyboard check types into the panel's field before it looks: a
+ * note as she would write it, long enough to wrap at 360 px. Never sent; and
+ * if it ever left the browser the model guard would abort it, since it is
+ * neither a red flag of the suite nor a fixture (e2e/usability-kit.spec.ts).
+ */
+export const TYPED_NOTE: Record<Locale, string> = {
+  es: "Ha tomado 120 ml a las nueve y luego ha dormido casi dos horas seguidas",
+  en: "She had 120 ml at nine and then slept almost two hours in a row",
+  fr: "Elle a pris 120 ml à neuf heures puis a dormi presque deux heures d’affilée",
+};
 
 /**
  * The on-screen keyboard, as the height it takes away: about 40 % of a phone
@@ -97,9 +144,62 @@ export type Target = {
 
 export const MIN_TAP = 44;
 
-/** Controls under 44 px on either side (sub-pixel rounding forgiven). */
-export function smallTargets(targets: Target[], min = MIN_TAP): Target[] {
-  return targets.filter((t) => !t.inline && (t.width < min - 0.05 || t.height < min - 0.05));
+/**
+ * Controls under 44 px on either side (sub-pixel rounding forgiven). A link
+ * inside a sentence is left out unless `countInline`: on Día a día the links
+ * are the page's actions (note a vaccine, tell what is new, open CDC's page),
+ * each the only way to do that, and Hermes measured them at 24, 18 and 18 px
+ * on 2026-12-26. The other screens keep WCAG 2.5.8's exception.
+ */
+export function smallTargets(targets: Target[], min = MIN_TAP, countInline = false): Target[] {
+  return targets.filter(
+    (t) => (countInline || !t.inline) && (t.width < min - 0.05 || t.height < min - 0.05),
+  );
+}
+
+/** 43.7 must not print as 44 in a line that says it is under 44. */
+export const px = (n: number): string =>
+  Number.isInteger(Math.round(n * 10) / 10) ? String(Math.round(n)) : n.toFixed(1);
+
+/** The small targets as problems; a link inside a sentence says so. */
+export function smallTargetIssues(
+  targets: Target[],
+  where: string,
+  { countInline = false }: { countInline?: boolean } = {},
+): Issue[] {
+  return smallTargets(targets, MIN_TAP, countInline).map((t) => ({
+    kind: "small-target" as const,
+    where,
+    detail: `«${t.name}» ${px(t.width)}x${px(t.height)}${t.inline ? ", enlace dentro de una frase" : ""}`,
+  }));
+}
+
+// --- Día a día's first screen -------------------------------------------------
+
+/**
+ * «La primera pantalla no pide nada. Nombre, edad, las dos cifras y el juego
+ * caben en un móvil de 390x844 sin desplazar» (docs/specs/DIA_A_DIA.md). The
+ * battery holds it at the three phone widths.
+ */
+export const DAILY_FIRST_SCREEN: readonly { name: string; selector: string }[] = [
+  { name: "el nombre", selector: "main h1" },
+  { name: "la edad", selector: "[data-testid=daily-age]" },
+  { name: "las dos cifras", selector: "[data-testid=daily-glance]" },
+  { name: "el juego", selector: "[data-testid=daily-play]" },
+];
+
+/**
+ * The parts that are not whole on the first screen: missing (null), above
+ * its top or below `limit`, the top of the bottom bar (what sits under the
+ * bar is not seen) or the viewport's height when there is no bar.
+ */
+export function firstScreenMissing(
+  seen: { name: string; top: number | null; bottom: number | null }[],
+  limit: number,
+): string[] {
+  return seen
+    .filter((s) => s.top === null || s.bottom === null || s.top < -0.5 || s.bottom > limit + 0.5)
+    .map((s) => s.name);
 }
 
 // --- issues and their order ---------------------------------------------------
@@ -117,6 +217,7 @@ export const ISSUE_KINDS = {
   "keyboard-covers": { weight: 85, label: "Con el teclado abierto no ve lo que escribe" },
   "clarify-thumb": { weight: 80, label: "La tarjeta de aclaración no se usa bien con un pulgar" },
   "reading-order": { weight: 75, label: "La respuesta no empieza por lo que tiene que hacer" },
+  "first-screen-missing": { weight: 72, label: "Lo que esa pantalla promete no cabe en la primera pantalla" },
   "small-target": { weight: 70, label: "Zonas táctiles de menos de 44 px" },
   "horizontal-scroll": { weight: 65, label: "La página se desplaza de lado" },
   "banner-covers": { weight: 62, label: "El banner de cookies tapa algo hasta que lo contesta" },
