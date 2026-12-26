@@ -206,7 +206,10 @@ export function AccountSettingsView({
       </section>
       )}
 
-      <section className="mt-6 rounded-2xl border border-error-tint-line bg-error-tint p-5">
+      <section
+        data-testid="settings-danger"
+        className="mt-6 rounded-2xl border border-error-tint-line bg-error-tint p-5"
+      >
         <h2 className="flex items-center gap-2 font-display text-lg font-semibold text-error-text">
           <AlertTriangle className="h-4 w-4" strokeWidth={2.2} />
           {t("dangerTitle")}
@@ -215,6 +218,7 @@ export function AccountSettingsView({
         <label className="mt-4 flex min-h-[44px] cursor-pointer items-start gap-2.5 text-sm text-error-text">
           <input
             type="checkbox"
+            data-testid="settings-delete-ack"
             checked={acknowledged}
             onChange={(e) => setAcknowledged(e.target.checked)}
             className="mt-0.5 h-5 w-5 shrink-0 rounded accent-error"
@@ -225,6 +229,7 @@ export function AccountSettingsView({
           {isGuest ? tg("deleteConfirmLabel") : t("confirmLabel", { email })}
           <input
             id="confirm-delete"
+            data-testid="settings-delete-confirm"
             type="text"
             value={confirmText}
             onChange={(e) => setConfirmText(e.target.value)}
@@ -241,6 +246,7 @@ export function AccountSettingsView({
         <button
           type="button"
           onClick={deleteAccount}
+          data-testid="settings-delete"
           disabled={!armed || busy}
           className="ad-btn ad-btn-danger mt-4 min-h-[44px] px-4 py-2 text-sm font-medium"
           aria-busy={busy}

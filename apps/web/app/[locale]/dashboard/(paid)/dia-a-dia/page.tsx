@@ -131,8 +131,16 @@ export default async function DailyPage({
           <p>{day.disclaimer}</p>
           <p className="mt-2">
             {t("source")}{" "}
-            <a href={day.source.url} target="_blank" rel="noopener noreferrer" className="underline">
-              {day.source.name}
+            {/* Two lines in Spanish and French: inline, so it still breaks
+                after «Fuente:», and 44 px a line (globals.css, ad-tap-wrap). */}
+            <a
+              href={day.source.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="daily-source-link"
+              className="ad-tap-wrap underline"
+            >
+              <span>{day.source.name}</span>
             </a>
           </p>
         </div>

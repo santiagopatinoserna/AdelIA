@@ -268,8 +268,15 @@ function Todo({
                 <Syringe className="h-5 w-5 text-ink-soft" strokeWidth={1.9} />
               </span>
               <span className="min-w-0 flex-1">{vaccines}</span>
-              <Link href="/dashboard" className="shrink-0 font-medium text-primary-text underline">
-                {t("vaccinesCta")}
+              {/* 44 px for the thumb inside the row's 56 (it was 24): the
+                  padding is taken back by a margin, so the row keeps its
+                  height and the word its place. */}
+              <Link
+                href="/dashboard"
+                data-testid="daily-vaccines-link"
+                className="ad-tap-inline -mx-2 shrink-0 px-2 font-medium text-primary-text underline"
+              >
+                <span>{t("vaccinesCta")}</span>
               </Link>
             </li>
           )}
@@ -282,6 +289,7 @@ function Todo({
         <div className="flex items-center gap-2">
           <input
             ref={fieldRef}
+            data-testid="daily-todo-field"
             aria-label={t("todoWhat")}
             className="block min-h-12 min-w-0 flex-1 rounded-lg border border-line bg-surface px-4 text-base text-ink placeholder:text-ink-soft"
             value={text}
@@ -295,6 +303,7 @@ function Todo({
           />
           <button
             type="submit"
+            data-testid="daily-todo-add"
             className="ad-btn ad-btn-primary ad-btn-icon min-h-12 min-w-12 shrink-0 rounded-lg"
             aria-label={t("todoSave")}
             disabled={sending}
@@ -562,8 +571,16 @@ export function DailyBoard({ day, locale, head }: { day: DailyDTO; locale: strin
       {(day.reached || day.coming) && (
         <p className="mt-4 text-sm text-ink-soft">
           {t("tickHint")} {t("tellMore")}{" "}
-          <Link href="/dashboard" className="font-medium text-primary-text underline">
-            {t("tellMoreCta")}
+          {/* A word at the end of a sentence, 18 px tall, was the target
+              (usability run, 2026-12-26): the band around it is 44 and the
+              line does not see it. Wider by 8 px a side, since «Tell me» was
+              45 wide. */}
+          <Link
+            href="/dashboard"
+            data-testid="daily-tell-more"
+            className="ad-tap-inline -mx-2 px-2 font-medium text-primary-text underline"
+          >
+            <span>{t("tellMoreCta")}</span>
           </Link>
         </p>
       )}

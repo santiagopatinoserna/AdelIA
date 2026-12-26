@@ -113,7 +113,7 @@ export function AgentInput({ onSubmit, onStop, disabled, placeholder }: {
           if (file) void attach(file);
           e.target.value = ""; // the same file can be chosen again after an error
         }} />
-      <textarea ref={fieldRef} data-early-ask="panel" suppressHydrationWarning
+      <textarea ref={fieldRef} data-early-ask="panel" data-testid="agent-field" suppressHydrationWarning
         value={input} onChange={(e) => setInput(e.target.value)} rows={1}
         placeholder={placeholder ?? t("placeholder")} aria-label={t("inputLabel")}
         onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); } }} />
@@ -134,7 +134,7 @@ export function AgentInput({ onSubmit, onStop, disabled, placeholder }: {
         </button>
       ) : (
         <button type="button" onClick={() => submit()} disabled={!input.trim()} aria-label={t("send")}
-          data-early-send suppressHydrationWarning
+          data-early-send data-testid="agent-send" suppressHydrationWarning
           className="ad-btn ad-btn-primary ad-btn-icon shrink-0">
           <Send className="h-5 w-5" aria-hidden />
         </button>
